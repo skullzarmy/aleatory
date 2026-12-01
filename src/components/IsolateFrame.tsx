@@ -145,7 +145,11 @@ export function IsolateFrame({
             ref={ref}
             src={ISOLATE_ORIGIN}
             title={title}
-            sandbox="allow-scripts allow-downloads"
+            sandbox={
+                liveClock
+                    ? "allow-scripts allow-downloads allow-pointer-lock"
+                    : "allow-scripts allow-downloads"
+            }
             referrerPolicy="no-referrer"
             className={className ?? "h-full w-full border-0"}
         />

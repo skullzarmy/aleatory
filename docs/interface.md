@@ -673,7 +673,10 @@ session storage, so serve artwork from a separate host in a sandboxed frame
 whose policy forbids the network outright. That restriction should be the
 browser's, not your care: a piece that cannot reach the network cannot phone
 home, cannot load a tracker, and cannot be told anything by anyone after it
-was minted.
+was minted. Interactive viewers may include `allow-pointer-lock` alongside
+`allow-scripts` and `allow-downloads` so 3D and playable pieces can capture
+pointer movement on user click, while keeping `allow-same-origin` off and
+omitting `allow-pointer-lock` on capture and check frames.
 
 A viewer that only lists pieces needs even less. Everything in §8 is public
 chain data, so a gallery, a market page, or an artist's page can be built

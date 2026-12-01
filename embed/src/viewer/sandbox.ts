@@ -23,7 +23,12 @@ export function createSandbox(
     const doc = buildDocument(options);
 
     const iframe = document.createElement("iframe");
-    iframe.setAttribute("sandbox", "allow-scripts allow-downloads");
+    iframe.setAttribute(
+        "sandbox",
+        options.liveClock !== false
+            ? "allow-scripts allow-downloads allow-pointer-lock"
+            : "allow-scripts allow-downloads",
+    );
     iframe.setAttribute("title", "Aleatory Piece");
     iframe.style.border = "0";
     iframe.style.width = "100%";
