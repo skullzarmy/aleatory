@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BATCH, pendingIn } from "./provider.mts";
+import { BATCH, contractActivities, pendingIn, TzktRateLimitError } from "./provider.mts";
 import { formatBrowserErrors, render } from "./render.mts";
 import {
     isStuck,
@@ -245,6 +245,79 @@ async function main() {
                 }
             },
         );
+
+        await check(
+            "contractActivities batches addresses, retries 429, and paces concurrent reads",
+            async () => {
+                const realFetch = globalThis.fetch;
+                const genA = "KT1FNsrFeER6SQyFHfQ2zJqDvEts3CBkKSD1";
+                const genB = "KT1G8ivJQiXNTHBbCSwhTgjSjt5Jp3c8bv6m";
+                let attempts = 0;
+                const timestamps: number[] = [];
+
+                globalThis.fetch = async (input) => {
+                    timestamps.push(Date.now());
+                    attempts++;
+                    const url = new URL(typeof input === "string" ? input : input.toString());
+                    if (attempts === 1) {
+                        return new Response("too many requests", {
+                            status: 429,
+                            headers: { "retry-after": "0.05" },
+                        });
+                    }
+                    assert.equal(url.pathname, "/v1/contracts");
+                    assert.equal(url.searchParams.get("select"), "address,lastActivity");
+                    return Response.json([
+                        { address: genA, lastActivity: 12345 },
+                        { address: genB, lastActivity: 67890 },
+                    ]);
+                };
+
+                try {
+                    const [first, second] = await Promise.all([
+                        contractActivities([genA, genB, genA]),
+                        contractActivities([genB]),
+                    ]);
+                    assert.equal(first.get(genA), 12345);
+                    assert.equal(first.get(genB), 67890);
+                    assert.equal(second.get(genB), 67890);
+                    assert.equal(attempts, 3);
+                    // Concurrent calls are spaced by rate-keeper (250ms minimum interval).
+                    assert.ok(
+                        timestamps[timestamps.length - 1] - timestamps[0] >= 400,
+                        `expected pacing >= 400ms across 3 dispatches, got ${
+                            timestamps[timestamps.length - 1] - timestamps[0]
+                        }ms`,
+                    );
+                } finally {
+                    globalThis.fetch = realFetch;
+                }
+            },
+        );
+
+        await check("persistent 429 throws TzktRateLimitError", async () => {
+            const realFetch = globalThis.fetch;
+            const gen = "KT1FNsrFeER6SQyFHfQ2zJqDvEts3CBkKSD1";
+            let attempts = 0;
+
+            globalThis.fetch = async () => {
+                attempts++;
+                return new Response("rate limited", {
+                    status: 429,
+                    headers: { "retry-after": "0.01" },
+                });
+            };
+
+            try {
+                await assert.rejects(
+                    () => contractActivities([gen]),
+                    (err: unknown) => err instanceof TzktRateLimitError && err.status === 429,
+                );
+                assert.equal(attempts, 5);
+            } finally {
+                globalThis.fetch = realFetch;
+            }
+        });
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

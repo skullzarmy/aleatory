@@ -17,11 +17,13 @@ dotenv.config();
 
 const {
     BATCH,
+    contractActivities,
     generatorsServed,
     factoriesIgnored,
     pendingIn,
     prepare,
     commit,
+    TzktRateLimitError,
     UnrenderableCodeError,
 } = await import("./provider.mts");
 const { renderConfigFromEnv } = await import("./render.mts");
@@ -49,7 +51,9 @@ const BACKOFF_MAX_MS = 5 * 60_000;
 /** How many pieces may render and pin concurrently while the chain write confirms one at a time. */
 const PREPARE_CONCURRENCY = 2;
 /** How many generators to query on TzKT at once during a scan pass. */
-const SCAN_CONCURRENCY = 8;
+const SCAN_CONCURRENCY = 2;
+/** Re-verify an idle generator after this interval even if its activity level is unchanged. */
+const CLEAN_RESCAN_MS = 10 * 60_000;
 
 function log(msg: string) {
     console.log(`${new Date().toISOString()}  ${msg}`);
@@ -167,6 +171,7 @@ function listen(bind: string, port: number) {
 let backoff = BACKOFF_MIN_MS;
 let served: string[] = [];
 let servedAt = 0;
+const cleanAtActivity = new Map<string, { level: number; at: number }>();
 
 /**
  * Beaten on every piece of progress rather than once per pass.
@@ -191,14 +196,20 @@ while (!stopping) {
         }
 
         const startedAt = Date.now();
+        const activities =
+            served.length > 0
+                ? await contractActivities(served).catch(() => new Map<string, number>())
+                : new Map<string, number>();
+
         let published = 0;
         let failed = 0;
         let scanned = 0;
+        let unchanged = 0;
         let scanFailed = 0;
         let stuck = 0;
         for (let c = 0; c < served.length && !stopping; c += SCAN_CONCURRENCY) {
             const chunk = served.slice(c, c + SCAN_CONCURRENCY);
-            const active: { generator: string; scanKey: string }[] = [];
+            const active: { generator: string; scanKey: string; level?: number }[] = [];
             for (const generator of chunk) {
                 // Scan failures aren't per-piece, so track them under a "scan" pseudo-id.
                 const scanKey = keyFor(generator, "scan");
@@ -206,19 +217,32 @@ while (!stopping) {
                     stuck++;
                     continue;
                 }
-                active.push({ generator, scanKey });
+                const level = activities.get(generator);
+                const clean = cleanAtActivity.get(generator);
+                if (
+                    level !== undefined &&
+                    clean &&
+                    clean.level === level &&
+                    Date.now() - clean.at < CLEAN_RESCAN_MS
+                ) {
+                    unchanged++;
+                    continue;
+                }
+                active.push({ generator, scanKey, level });
             }
 
+            if (active.length === 0) continue;
             scanned += active.length;
             const results = await Promise.allSettled(
                 active.map(({ generator }) => pendingIn(generator)),
             );
 
             for (let g = 0; g < active.length && !stopping; g++) {
-                const { generator, scanKey } = active[g];
+                const { generator, scanKey, level } = active[g];
                 const settled = results[g];
                 if (settled.status === "rejected") {
                     scanFailed++;
+                    cleanAtActivity.delete(generator);
                     const e: unknown = settled.reason;
                     const message = e instanceof Error ? e.message : String(e);
                     if (e instanceof UnrenderableCodeError) {
@@ -227,6 +251,10 @@ while (!stopping) {
                         // hourly-forever churn a transient failure gets.
                         markPermanent(scanKey, message);
                         log(`scan ${generator}: unrenderable, will not retry: ${message}`);
+                    } else if (e instanceof TzktRateLimitError) {
+                        // A rate limit belongs to the indexer, so keep the generator out of
+                        // the one-hour stuck hold and let the next pass retry it.
+                        log(`scan ${generator}: ${message} (rate limited, retrying next pass)`);
                     } else {
                         const { attempts, justStuck } = recordFailure(scanKey, message);
                         log(`scan ${generator}: ${message} (${attempts}/${STUCK_AFTER})`);
@@ -242,6 +270,11 @@ while (!stopping) {
 
                 const waiting = settled.value;
                 recordSuccess(scanKey);
+                if (waiting.length === 0 && level !== undefined) {
+                    cleanAtActivity.set(generator, { level, at: Date.now() });
+                } else {
+                    cleanAtActivity.delete(generator);
+                }
                 pruneResolved(
                     generator,
                     waiting.map((p) => p.tokenId),
@@ -320,14 +353,15 @@ while (!stopping) {
             }
         }
 
-        // served.length, not scanned: an all-stuck pass leaves scanned at 0 too.
-        const blind = served.length > 0 && scanFailed === scanned;
+        // served.length, not scanned: an all-stuck pass leaves scanned at 0 too,
+        // while an all-idle pass skipped unchanged generators cleanly.
+        const blind = served.length > 0 && unchanged === 0 && scanFailed === scanned;
         beat({
             status: blind ? "down" : "up",
             msg: blind
                 ? `every scan failed (${scanned} generators)`
-                : `${scanned} scanned, ${scanFailed} scan failed, ${published} published, ` +
-                  `${failed} failed, ${stuck} stuck (skipped)`,
+                : `${scanned} scanned, ${unchanged} idle, ${scanFailed} scan failed, ` +
+                  `${published} published, ${failed} failed, ${stuck} stuck (skipped)`,
             ping: Date.now() - startedAt,
         });
         if (stuck > 0) {

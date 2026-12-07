@@ -6,6 +6,8 @@
  * One address is configured, the router, and everything else is read from it.
  */
 
+import RateKeeper from "rate-keeper";
+
 export type Network = "shadownet" | "mainnet";
 
 const TZKT: Record<Network, string> = {
@@ -31,10 +33,68 @@ export const router = () =>
 /** Ours. The router names the registry, and the registry lists every provider. */
 export const provider = () => process.env.ALEA_PROVIDER_ADDRESS || "";
 
+const TZKT_INTERVAL_MS = 250;
+const TZKT_QUEUE_ID = 201;
+const TZKT_ATTEMPTS = 5;
+const TZKT_TIMEOUT_MS = 15_000;
+const TZKT_RETRY_CAP_MS = 15_000;
+const TRANSIENT = new Set([408, 425, 429, 500, 502, 503, 504]);
+
+/**
+ * Shared queue pacing every TzKT read in this process at 4 req/s. The abort
+ * timer starts at dispatch so queued calls do not expire while waiting.
+ */
+const pacedTzktFetch = RateKeeper(
+    (url: string) => globalThis.fetch(url, { signal: AbortSignal.timeout(TZKT_TIMEOUT_MS) }),
+    TZKT_INTERVAL_MS,
+    { id: TZKT_QUEUE_ID },
+);
+
+function retryAfterMs(header: string | null): number | null {
+    if (!header) return null;
+    const sec = Number(header);
+    if (Number.isFinite(sec) && sec > 0) return Math.min(sec * 1000, TZKT_RETRY_CAP_MS);
+    const at = Date.parse(header);
+    if (Number.isFinite(at)) {
+        const delta = at - Date.now();
+        if (delta > 0) return Math.min(delta, TZKT_RETRY_CAP_MS);
+    }
+    return null;
+}
+
 export async function tzkt<T>(path: string): Promise<T> {
-    const res = await fetch(`${tzktApi()}${path}`);
-    if (!res.ok) throw new Error(`${path.split("?")[0]} answered ${res.status}`);
-    return (await res.json()) as T;
+    const url = `${tzktApi()}${path}`;
+    const label = path.split("?")[0];
+    let last: unknown;
+    let waitMs: number | null = null;
+
+    for (let attempt = 1; attempt <= TZKT_ATTEMPTS; attempt++) {
+        if (attempt > 1) {
+            const base = 500 * 2 ** (attempt - 2);
+            const delay = waitMs ?? base + Math.random() * base;
+            waitMs = null;
+            await new Promise((r) => setTimeout(r, delay));
+        }
+
+        let res: Response;
+        try {
+            res = await pacedTzktFetch(url);
+        } catch (e) {
+            last = e;
+            continue;
+        }
+
+        if (res.status === 204) return null as T;
+        if (res.ok) return (await res.json()) as T;
+        if (TRANSIENT.has(res.status)) {
+            if (res.status === 429) waitMs = retryAfterMs(res.headers.get("retry-after"));
+            last = new Error(`${label} answered ${res.status}`);
+            continue;
+        }
+        throw new Error(`${label} answered ${res.status}`);
+    }
+
+    throw last instanceof Error ? last : new Error(`${label} did not answer`);
 }
 
 export interface Addresses {
