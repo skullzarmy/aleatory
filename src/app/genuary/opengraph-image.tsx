@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { BRAND } from "@/lib/config";
 import { GENUARY } from "@/lib/genuary";
+import { hashSeed, renderOgGenerativeSvg } from "@/lib/genuary-art";
 import { renderLogo } from "@/lib/logo";
 
 export const size = { width: 1200, height: 630 };
@@ -8,9 +9,13 @@ export const contentType = "image/png";
 export const alt = GENUARY.meta.ogAlt;
 
 export default function Image() {
-    // Inlined as a data URI: satori renders this card and cannot fetch.
+    // Inlined as data URIs: satori renders this card and cannot fetch.
     const mark = `data:image/svg+xml;base64,${Buffer.from(
-        renderLogo({ size: 84, stroke: "#fafafa", label: "" }),
+        renderLogo({ size: 68, stroke: "#fafafa", label: "" }),
+    ).toString("base64")}`;
+
+    const backdrop = `data:image/svg+xml;base64,${Buffer.from(
+        renderOgGenerativeSvg(hashSeed("aleatory-genuary-2027-og")),
     ).toString("base64")}`;
 
     const host = BRAND.url.replace(/^https?:\/\//, "").replace(/\/$/, "");
@@ -21,61 +26,94 @@ export default function Image() {
                 width: "100%",
                 height: "100%",
                 display: "flex",
-                background: "#17191c",
+                position: "relative",
+                background: "#17181c",
                 color: "#fafafa",
                 fontFamily: "sans-serif",
+                overflow: "hidden",
             }}
         >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+                src={backdrop}
+                width={1200}
+                height={630}
+                alt=""
+                style={{ position: "absolute", top: 0, left: 0, width: 1200, height: 630 }}
+            />
+
             <div
                 style={{
-                    width: 14,
+                    width: 12,
                     height: "100%",
-                    background: "#3c67dd",
+                    background: "#ff6b47",
                     flexShrink: 0,
+                    position: "relative",
                 }}
             />
+
             <div
                 style={{
                     flex: 1,
                     display: "flex",
                     flexDirection: "column",
                     justifyContent: "space-between",
-                    padding: "64px 72px",
+                    padding: "56px 68px",
+                    position: "relative",
                 }}
             >
-                <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={mark} width={84} height={84} alt="" />
-                    <div style={{ fontSize: 34, fontWeight: 600, color: "#d4d4d8" }}>
+                    <img src={mark} width={68} height={68} alt="" />
+                    <div style={{ fontSize: 30, fontWeight: 600, color: "#e4e4e7" }}>
                         {BRAND.name}
                     </div>
                 </div>
 
-                <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 740 }}>
                     <div
                         style={{
-                            fontSize: 92,
-                            fontWeight: 700,
-                            letterSpacing: -2,
-                            lineHeight: 1.02,
+                            fontSize: 22,
+                            fontWeight: 600,
+                            letterSpacing: 3,
+                            color: "#ff6b47",
+                            textTransform: "uppercase",
                         }}
                     >
-                        {GENUARY.meta.title}
+                        {GENUARY.hero.startLabel}
                     </div>
-                    <div style={{ fontSize: 36, color: "#d4d4d8", maxWidth: 960 }}>
+
+                    <div
+                        style={{
+                            display: "flex",
+                            alignItems: "baseline",
+                            gap: 24,
+                            fontSize: 108,
+                            fontWeight: 700,
+                            letterSpacing: -4,
+                            lineHeight: 0.95,
+                        }}
+                    >
+                        <span>{GENUARY.hero.displayWord}</span>
+                        <span style={{ color: "#ff6b47" }}>{GENUARY.hero.displayYear}</span>
+                    </div>
+
+                    <div style={{ fontSize: 28, color: "#d4d4d8", marginTop: 6 }}>
                         {GENUARY.meta.ogTagline}
                     </div>
-                    <div style={{ display: "flex", gap: 14, marginTop: 8 }}>
+
+                    <div style={{ display: "flex", gap: 14, marginTop: 14 }}>
                         {GENUARY.howToEnter.exampleTags.map((tag) => (
                             <div
                                 key={tag}
                                 style={{
                                     display: "flex",
-                                    background: "#203777",
-                                    color: "#dae4fd",
+                                    background: "#421d15",
+                                    border: "2px solid #ff6b47",
+                                    color: "#ffb4a1",
                                     fontSize: 26,
-                                    fontWeight: 600,
-                                    padding: "8px 18px",
+                                    fontWeight: 700,
+                                    padding: "8px 20px",
                                     borderRadius: 8,
                                 }}
                             >
@@ -90,12 +128,12 @@ export default function Image() {
                         display: "flex",
                         justifyContent: "space-between",
                         alignItems: "center",
-                        fontSize: 26,
+                        fontSize: 24,
                         color: "#a1a1aa",
                     }}
                 >
                     <div>{GENUARY.meta.ogFooter}</div>
-                    <div>{`${host}${GENUARY.route}`}</div>
+                    <div style={{ color: "#e4e4e7" }}>{`${host}${GENUARY.route}`}</div>
                 </div>
             </div>
         </div>,

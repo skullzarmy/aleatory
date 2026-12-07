@@ -72,6 +72,12 @@ export default {
                     DEFAULT: "hsl(var(--success))",
                     foreground: "hsl(var(--success-foreground))",
                 },
+                genuary: {
+                    DEFAULT: "hsl(var(--genuary))",
+                    foreground: "hsl(var(--genuary-foreground))",
+                    soft: "hsl(var(--genuary-soft))",
+                    "soft-foreground": "hsl(var(--genuary-soft-foreground))",
+                },
             },
             borderRadius: {
                 lg: "var(--radius)",

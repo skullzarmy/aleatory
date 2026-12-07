@@ -1,5 +1,5 @@
 /**
- * Genuary 2027 event configuration, copy, and tag matching helpers.
+ * Genuary 2027 event configuration, copy, countdown, and tag matching helpers.
  */
 import { cleanTags } from "@provider/metadata";
 import { BRAND } from "./config";
@@ -25,6 +25,12 @@ export interface GenuaryCredit {
     readonly linkLabel: string;
 }
 
+export interface GenuaryStep {
+    readonly number: string;
+    readonly title: string;
+    readonly body: string;
+}
+
 export const GENUARY = {
     year: GENUARY_YEAR,
     days: GENUARY_DAYS,
@@ -41,15 +47,35 @@ export const GENUARY = {
         title: `Genuary ${GENUARY_YEAR}`,
         description: `Genuary ${GENUARY_YEAR} on ${BRAND.name}: 31 daily generative art prompts on Tezos, Jan 1 to 31. Open to everyone, verified on chain, supported by Art on Tezos.`,
         ogAlt: `Genuary ${GENUARY_YEAR} on ${BRAND.name}, Jan 1 to 31`,
-        ogTagline: "Jan 1 to 31 · 31 daily prompts on Tezos",
+        ogTagline: `on ${BRAND.name} · Jan 1 to 31 · 31 daily prompts on Tezos`,
         ogFooter: "Supported by Art on Tezos",
     },
 
     hero: {
+        eyebrow: "31 days of on-chain generative art",
+        displayWord: "GENUARY",
+        displayYear: String(GENUARY_YEAR),
         title: `Genuary ${GENUARY_YEAR} on ${BRAND.name}`,
-        subtitle: "Jan 1 to 31",
+        subtitle: `on ${BRAND.name} · Jan 1 to 31`,
         startLabel: "Jan 1, 2027 · 00:00 UTC",
-        summary: `Genuary is an annual generative art month: 31 daily prompts, one piece a day across January. ${BRAND.name} is hosting its own open, on-chain edition on Tezos. Publish a generator for any day, enter without asking, and verify every count and draw directly from chain state.`,
+        summary: `31 daily prompts, one permanent generator a day on Tezos. Anyone can enter without asking, and every count and draw is verifiable from chain state.`,
+        primaryCta: "Open Studio",
+        secondaryCta: "How to enter",
+        newSeedLabel: "New seed",
+    },
+
+    countdown: {
+        startsInLabel: "Starts in",
+        livePrefix: "Live now",
+        endedLabel: `Completed · Jan ${GENUARY_YEAR}`,
+    },
+
+    grid: {
+        heading: "The month",
+        subheading: `31 prompts, revealed daily at 00:00 UTC from Jan 1 through Jan 31, ${GENUARY_YEAR}.`,
+        lockedBadge: "Prompts to be revealed",
+        colophonTitle: "31 days",
+        colophonBody: "One prompt every day at 00:00 UTC. Every generator lives on Tezos.",
     },
 
     banner: {
@@ -62,8 +88,26 @@ export const GENUARY = {
     howToEnter: {
         heading: "How to enter",
         intro: `Publish a generator on ${BRAND.name} with two TZIP-21 tags: the event tag and the zero-padded day tag (${GENUARY_DAY_PREFIX}01 through ${GENUARY_DAY_PREFIX}31).`,
-        exampleLabel: "Example tags for Day 1",
+        steps: [
+            {
+                number: "01",
+                title: "Make a generator",
+                body: `Write a single-file sketch in ${BRAND.name} Studio or build locally with a starter kit.`,
+            },
+            {
+                number: "02",
+                title: "Add both tags",
+                body: `Include ${GENUARY_TAG} and the zero-padded day tag (${GENUARY_DAY_PREFIX}01 through ${GENUARY_DAY_PREFIX}31) in your generator metadata.`,
+            },
+            {
+                number: "03",
+                title: "Publish on chain",
+                body: "Deploy your generator to Tezos. Entry is automatic, open to everyone, and verified directly from chain state.",
+            },
+        ] as readonly GenuaryStep[],
+        exampleLabel: "Required tags (Day 1 example): click any tag to copy",
         exampleTags: [GENUARY_TAG, "day-01"] as const,
+        permanenceTitle: "Tags are permanent",
         permanenceWarning:
             "Tags cannot be added after publishing. Confirm both tags in Studio before you sign your deploy.",
         rules: [
@@ -123,13 +167,13 @@ export const GENUARY = {
         items: [
             {
                 name: "Genuary",
-                role: "The annual generative art month.",
+                role: "Annual generative art month",
                 href: "https://genuary.art",
                 linkLabel: "genuary.art",
             },
             {
                 name: "Art on Tezos",
-                role: "Prize funding, amplification, and design support.",
+                role: "Prize funding, amplification, and design support",
                 href: "https://x.com/artontezos_",
                 linkLabel: "@artontezos_",
             },
@@ -174,4 +218,36 @@ export function dayCutoffIso(day: number): string {
         throw new RangeError(`Genuary day must be an integer between 1 and ${GENUARY_DAYS}`);
     }
     return new Date(Date.UTC(GENUARY_YEAR, 0, day + 1, 0, 0, 0)).toISOString();
+}
+
+export type GenuaryClockState =
+    | {
+          readonly phase: "before";
+          readonly days: number;
+          readonly hours: number;
+          readonly minutes: number;
+      }
+    | { readonly phase: "live"; readonly day: number }
+    | { readonly phase: "after" };
+
+const START_MS = Date.parse(GENUARY.startsAtIso);
+const END_MS = Date.parse(GENUARY.endsAtIso);
+const MS_PER_MINUTE = 60_000;
+const MS_PER_HOUR = 3_600_000;
+const MS_PER_DAY = 86_400_000;
+
+/** Computes countdown state relative to Jan 1..31, 2027 UTC. */
+export function getGenuaryClockState(nowMs: number): GenuaryClockState {
+    if (nowMs < START_MS) {
+        const diff = START_MS - nowMs;
+        const days = Math.floor(diff / MS_PER_DAY);
+        const hours = Math.floor((diff % MS_PER_DAY) / MS_PER_HOUR);
+        const minutes = Math.floor((diff % MS_PER_HOUR) / MS_PER_MINUTE);
+        return { phase: "before", days, hours, minutes };
+    }
+    if (nowMs < END_MS) {
+        const day = Math.min(GENUARY_DAYS, Math.floor((nowMs - START_MS) / MS_PER_DAY) + 1);
+        return { phase: "live", day };
+    }
+    return { phase: "after" };
 }
