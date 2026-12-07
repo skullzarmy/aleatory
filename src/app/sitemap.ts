@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { unstable_cache } from "next/cache";
 import { BRAND } from "@/lib/config";
+import { GENUARY } from "@/lib/genuary";
 import { allFactories } from "@/lib/router";
 import {
     fetchGenerators,
@@ -71,6 +72,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const stat: MetadataRoute.Sitemap = (
         [
             [BRAND.url, "hourly", 1],
+            [`${BRAND.url}${GENUARY.route}`, "daily", 0.9],
             [`${BRAND.url}/mints`, "hourly", 0.9],
             [`${BRAND.url}/market`, "hourly", 0.8],
             [`${BRAND.url}/providers`, "weekly", 0.5],
