@@ -64,6 +64,15 @@ export function GenuaryBanner() {
                     >
                         {GENUARY.banner.cta}
                     </Link>
+                    <span aria-hidden="true" className="text-muted-foreground">
+                        ·
+                    </span>
+                    <Link
+                        href="/tezos"
+                        className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                    >
+                        New to Tezos?
+                    </Link>
                 </div>
                 <button
                     type="button"

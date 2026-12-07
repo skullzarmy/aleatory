@@ -228,12 +228,18 @@ export function GenuaryHero() {
                             <a
                                 href={GENUARY.links.dailyPromptsHref}
                                 target="_blank"
-                                rel="noreferrer"
+                                rel="noopener noreferrer"
                                 className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md border border-border bg-background/85 px-5 py-2.5 text-sm font-medium text-foreground backdrop-blur-sm transition-colors hover:bg-accent"
                             >
                                 {GENUARY.hero.secondaryCta}
                                 <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                             </a>
+                            <Link
+                                href="/tezos"
+                                className="inline-flex min-h-[44px] items-center px-2 text-sm font-medium text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
+                            >
+                                New to Tezos?
+                            </Link>
                         </div>
                     </div>
 

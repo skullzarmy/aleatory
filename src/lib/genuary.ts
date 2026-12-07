@@ -73,12 +73,17 @@ export const GENUARY = {
     startLabel: "Jan 1, 2027 · 00:00 UTC",
     bannerDismissKey: GENUARY_BANNER_DISMISS_KEY,
 
-    /** Public specs and follow URLs. Update follow links here if event handles change. */
+    /** Public specs, partner handles, and follow URLs. */
     links: {
         tagSpec: `${BRAND.repo}/blob/main/docs/genuary/tags.md`,
         drawSpec: `${BRAND.repo}/blob/main/docs/genuary/draw.md`,
         // Primary channel where daily prompts are posted; swap here if needed.
         dailyPromptsHref: BRAND.x,
+        artOnTezos: {
+            name: "Art on Tezos",
+            handle: "@artontezos_",
+            href: "https://x.com/artontezos_",
+        },
     },
 
     follow: [
@@ -138,7 +143,7 @@ export const GENUARY = {
         showAmounts: false as boolean,
         // Set when the public payout wallet address is finalized.
         payoutWallet: "",
-        summary: "Prizes every day, every week, and at the finale, funded by Art on Tezos.",
+        summary: "Prizes every day, every week, and at the finale, funded by",
         closer: "And whatever you make stays on chain, rendering, for as long as Tezos does.",
         tiers: [
             {
@@ -217,7 +222,7 @@ export const GENUARY = {
             {
                 id: "late",
                 question: "Can I enter a day late?",
-                answer: "Entries for Day N count until that day's draw cutoff at Jan N+1 00:00 UTC (Feb 1 00:00 UTC for Day 31).",
+                answer: "Daily draws run at the end of each day (Jan N+1 00:00 UTC), so a late entry misses that day's draw. Late entries tagged for Genuary still count toward the event; final eligibility rules for weekly and finale prizes will be posted by Dec 18 and this FAQ will be updated then.",
             },
             {
                 id: "collect",
@@ -237,7 +242,7 @@ export const GENUARY = {
             {
                 id: "payouts",
                 question: "How are winners paid?",
-                answer: "From one published wallet, within 7 days. This site displays results and never moves funds.",
+                answer: "Prizes are sent directly to the creator wallet that published the winning generator, from one published payout wallet, within 7 days. You will never have to log in, claim a prize, connect a wallet, or share a recovery phrase to get paid. Anyone asking you to claim a prize is trying to scam you.",
             },
         ] as readonly GenuaryFaqItem[],
     },

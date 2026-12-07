@@ -1,130 +1,171 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ArrowUpRight, ChevronDown } from "lucide-react";
 import { BRAND } from "@/lib/config";
+import { hashSeed, renderGenerativeSvg } from "@/lib/genuary-art";
+import { TEZOS_GUIDE } from "@/lib/tezos";
+import { TezosOnboarding } from "@/components/tezos/TezosOnboarding";
+import { ExploreTezosGrid } from "@/components/tezos/ExploreTezosGrid";
 
 export const metadata: Metadata = {
-    alternates: { canonical: "/tezos" },
-    title: "New to Tezos",
-    description:
-        "What a wallet is, what it costs, and why this runs on Tezos. Written for people who collect art and have never touched a blockchain.",
-    openGraph: { type: "website", title: "New to Tezos" },
+    alternates: { canonical: TEZOS_GUIDE.route },
+    title: TEZOS_GUIDE.meta.title,
+    description: TEZOS_GUIDE.meta.description,
+    openGraph: {
+        type: "website",
+        title: TEZOS_GUIDE.meta.title,
+        description: TEZOS_GUIDE.meta.description,
+        url: `${BRAND.url}${TEZOS_GUIDE.route}`,
+    },
 };
 
 export default function TezosPage() {
+    const heroArt = renderGenerativeSvg(hashSeed("aleatory-new-to-tezos-hero"), {
+        size: 360,
+        family: 1,
+        strokeScale: 1.3,
+    });
+
     return (
-        <div className="mx-auto max-w-2xl px-4 py-12">
-            <h1 className="text-2xl font-semibold tracking-tight">New to Tezos</h1>
-            <p className="mt-4 text-base leading-relaxed text-muted-foreground">
-                You do not need to care about blockchains to collect from here. You do need a wallet
-                and a few coins, which takes about ten minutes once. This page is the short version.
-            </p>
+        <div className="pb-16 sm:pb-20">
+            {/* Hero */}
+            <section
+                aria-label={TEZOS_GUIDE.meta.title}
+                className="mx-auto max-w-7xl px-4 pt-6 sm:pt-8"
+            >
+                <div className="relative overflow-hidden rounded-xl border border-border bg-card-background p-6 sm:p-10 lg:p-14">
+                    <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -right-10 top-1/2 hidden h-[360px] w-[360px] -translate-y-1/2 opacity-45 md:block lg:right-8 lg:opacity-65"
+                        // Deterministic static SVG generated from fixed seed.
+                        dangerouslySetInnerHTML={{ __html: heroArt }}
+                    />
 
-            <Section title="The energy question">
-                <p>
-                    Ask it first. The answer is that Tezos has never used proof of work, the mining
-                    process that made Bitcoin notorious. It settles by proof of stake, which does
-                    not race machines against each other and consumes a very small fraction of the
-                    energy per transaction.
-                </p>
-                <p>
-                    Minting a piece here is closer in energy terms to sending an email than to
-                    anything you have read about Bitcoin. If that objection was what kept you out,
-                    it does not apply to this chain.
-                </p>
-            </Section>
+                    <div className="relative max-w-2xl">
+                        <p className="inline-flex items-center gap-2 font-mono text-xs font-medium uppercase tracking-widest text-genuary">
+                            <span
+                                className="h-1.5 w-1.5 rounded-full bg-genuary"
+                                aria-hidden="true"
+                            />
+                            {TEZOS_GUIDE.hero.eyebrow}
+                        </p>
+                        <h1 className="mt-4 text-[clamp(2.5rem,6vw,4.75rem)] font-bold leading-[0.95] tracking-[-0.03em] text-foreground">
+                            {TEZOS_GUIDE.hero.title}
+                        </h1>
+                        <p className="mt-3 text-xl font-semibold text-genuary sm:text-2xl">
+                            {TEZOS_GUIDE.hero.subtitle}
+                        </p>
+                        <p className="mt-4 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
+                            {TEZOS_GUIDE.hero.summary}
+                        </p>
+                    </div>
+                </div>
+            </section>
 
-            <Section title="What a wallet actually is">
-                <p>
-                    Not an account. Nobody issues it, nobody can freeze it, and there is no password
-                    to reset. It is a key you hold, and the chain recognises anything signed with
-                    it.
-                </p>
-                <p>
-                    That cuts both ways. No company can lock you out, and no company can let you
-                    back in. Write your recovery phrase on paper, keep it somewhere you would keep a
-                    passport, and never type it into anything. Anyone who has it has everything in
-                    the wallet, permanently.
-                </p>
-                <p>
-                    Nobody legitimate will ever ask you for that phrase. Not us, not support, not an
-                    artist, not a moderator in a chat. Every single person who asks is stealing from
-                    you.
-                </p>
-            </Section>
+            {/* Pick your path + Steps 1 to 5 */}
+            <TezosOnboarding />
 
-            <Section title="Getting set up">
-                <p>
-                    Install a Tezos wallet. Temple is a browser extension and the usual starting
-                    point; Kukai runs in a browser too; Umami is a desktop app. Any of them works
-                    here.
-                </p>
-                <p>
-                    Then get some tez, the coin Tezos runs on. Most people buy it on an exchange and
-                    send it to their own wallet, and some wallets sell it to you directly. A small
-                    amount goes a long way: pieces here are usually priced in single-digit tez, and
-                    network fees are fractions of a cent.
-                </p>
-                <p>
-                    Come back, press connect, and approve. We see your wallet address, which is
-                    public anyway, and nothing else.
-                </p>
-            </Section>
+            {/* Explore Tezos */}
+            <ExploreTezosGrid />
 
-            <Section title="What you actually own">
-                <p>
-                    A record on a public ledger saying this piece is yours, which anybody can verify
-                    and nobody can quietly edit. Not a licence held in our database that ends when
-                    we do.
-                </p>
-                <p>
-                    For work from this platform the code that draws your piece is stored on the
-                    chain alongside it, so the artwork does not depend on a file surviving on
-                    somebody&rsquo;s server. You can sell it, keep it, or hold it and never open
-                    this site again.
-                </p>
-                <p>
-                    Owning the piece is not owning the copyright, in the same way that owning a
-                    print is not owning the right to reproduce it. Artists set their own terms
-                    beyond that.
-                </p>
-            </Section>
+            {/* What you own */}
+            <section
+                aria-labelledby="tezos-own-heading"
+                className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
+            >
+                <div className="rounded-xl border border-border bg-card-background p-6 sm:p-8">
+                    <h2
+                        id="tezos-own-heading"
+                        className="text-sm font-semibold uppercase tracking-wider text-genuary"
+                    >
+                        {TEZOS_GUIDE.ownership.heading}
+                    </h2>
+                    <div className="mt-4 grid grid-cols-1 gap-4 text-sm leading-relaxed text-foreground sm:text-base md:grid-cols-3">
+                        {TEZOS_GUIDE.ownership.sentences.map((sentence) => (
+                            <p key={sentence}>{sentence}</p>
+                        ))}
+                    </div>
+                </div>
+            </section>
 
-            <Section title="Why this chain">
-                <p>
-                    Fees low enough that publishing a whole generator costs less than a coffee,
-                    which matters when the alternative prices artists out. Storage cheap enough to
-                    keep the artwork itself on the chain rather than a link to it. And a long,
-                    stubborn generative art community that was here well before we were.
-                </p>
-            </Section>
-
-            <div className="mt-12 flex flex-wrap gap-3 border-t border-border pt-8">
-                <Link
-                    href="/"
-                    className="rounded-md bg-alea-600 px-4 py-2 text-sm font-medium text-white hover:bg-alea-700"
+            {/* FAQ */}
+            <section
+                aria-labelledby="tezos-faq-heading"
+                className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
+            >
+                <h2
+                    id="tezos-faq-heading"
+                    className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
                 >
-                    Look at the work
-                </Link>
-                <Link
-                    href="/about"
-                    className="rounded-md border border-border px-4 py-2 text-sm hover:bg-accent"
-                >
-                    How {BRAND.name} works
-                </Link>
-            </div>
+                    {TEZOS_GUIDE.faq.heading}
+                </h2>
+
+                <div className="mt-6 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card-background">
+                    {TEZOS_GUIDE.faq.items.map((item) => (
+                        <details key={item.id} className="group">
+                            <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 text-sm font-medium text-foreground transition-colors hover:bg-accent/40 sm:px-6 sm:text-base [&::-webkit-details-marker]:hidden">
+                                <span>{item.question}</span>
+                                <ChevronDown
+                                    className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-180"
+                                    aria-hidden="true"
+                                />
+                            </summary>
+                            <div className="px-5 pb-5 pt-1 text-sm leading-relaxed text-muted-foreground sm:px-6">
+                                <p>
+                                    {item.answer}
+                                    {item.link && (
+                                        <>
+                                            {" "}
+                                            <a
+                                                href={item.link.href}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
+                                            >
+                                                {item.link.label}
+                                            </a>
+                                            .
+                                        </>
+                                    )}
+                                </p>
+                            </div>
+                        </details>
+                    ))}
+                </div>
+            </section>
+
+            {/* Closing CTA row */}
+            <section aria-label="Next steps" className="mx-auto max-w-7xl px-4 pt-14 sm:pt-16">
+                <div className="flex flex-wrap items-center gap-3 border-t border-border pt-8">
+                    <Link
+                        href={TEZOS_GUIDE.closingCtas.genuary.href}
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-genuary px-5 py-2.5 text-sm font-semibold text-genuary-foreground transition-opacity hover:opacity-90"
+                    >
+                        {TEZOS_GUIDE.closingCtas.genuary.label}
+                    </Link>
+                    <a
+                        href={TEZOS_GUIDE.closingCtas.tezonia.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md border border-border bg-card-background px-5 py-2.5 text-sm font-medium text-foreground transition-colors hover:border-genuary hover:text-genuary"
+                    >
+                        {TEZOS_GUIDE.closingCtas.tezonia.label}
+                        <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                    </a>
+                    <Link
+                        href={TEZOS_GUIDE.closingCtas.browse.href}
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border px-5 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                    >
+                        {TEZOS_GUIDE.closingCtas.browse.label}
+                    </Link>
+                    <Link
+                        href={TEZOS_GUIDE.closingCtas.about.href}
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border px-5 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                    >
+                        {TEZOS_GUIDE.closingCtas.about.label}
+                    </Link>
+                </div>
+            </section>
         </div>
-    );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-    return (
-        <section className="mt-10">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                {title}
-            </h2>
-            <div className="mt-3 space-y-3 text-sm leading-relaxed [&>p]:text-muted-foreground">
-                {children}
-            </div>
-        </section>
     );
 }

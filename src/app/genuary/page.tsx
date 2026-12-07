@@ -78,7 +78,16 @@ export default function GenuaryPage() {
                         {GENUARY.prizes.heading}
                     </h2>
                     <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-base">
-                        {GENUARY.prizes.summary}
+                        {GENUARY.prizes.summary}{" "}
+                        <a
+                            href={GENUARY.links.artOnTezos.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
+                        >
+                            {GENUARY.links.artOnTezos.name} ({GENUARY.links.artOnTezos.handle})
+                        </a>
+                        .
                     </p>
                 </div>
 

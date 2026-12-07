@@ -60,6 +60,16 @@ export function HowToEnter() {
                             .
                         </p>
                     </div>
+                    <p className="text-xs text-muted-foreground">
+                        No wallet yet?{" "}
+                        <Link
+                            href="/tezos"
+                            className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
+                        >
+                            Start here
+                        </Link>
+                        .
+                    </p>
                 </li>
 
                 <li className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card-background p-6">

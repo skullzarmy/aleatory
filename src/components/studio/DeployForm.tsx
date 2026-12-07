@@ -11,6 +11,7 @@ import {
     type ReactElement,
 } from "react";
 import { useWallet } from "@/context/WalletContext";
+import Link from "next/link";
 import { addresses } from "@/lib/router";
 import { royaltyPreview, type RoyaltySplit } from "@provider/metadata";
 import { parseTez, shortAddress } from "@/lib/utils";
@@ -1307,30 +1308,40 @@ export function DeployForm({ providers, draft }: { providers: Provider[]; draft?
                 </p>
             </aside>
 
-            <button
-                type={address ? "submit" : "button"}
-                onClick={address ? undefined : () => void connect()}
-                disabled={stage !== null || checking}
-                className="w-full rounded-md bg-alea-600 px-3 py-2.5 text-sm font-medium text-white hover:bg-alea-700 disabled:opacity-60"
-            >
-                {!address
-                    ? "Connect to deploy"
-                    : stage
-                      ? stage === "sealing" || stage === "waiting-wallet"
-                          ? STAGE_LABEL[stage]
-                          : upload
-                            ? upload.step === "preparing"
-                                ? `Preparing chunk ${upload.chunk} of ${upload.of}…`
-                                : upload.step === "confirming"
-                                  ? `Confirming chunk ${upload.chunk} of ${upload.of} on chain…`
-                                  : `Waiting for signature on chunk ${upload.chunk} of ${upload.of}…`
-                            : STAGE_LABEL[stage]
-                      : checking
-                        ? "Checking royalty recipients…"
-                        : royaltyWarnings.length > 0
-                          ? "Deploy anyway"
-                          : "Deploy generator"}
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+                <button
+                    type={address ? "submit" : "button"}
+                    onClick={address ? undefined : () => void connect()}
+                    disabled={stage !== null || checking}
+                    className="flex-1 rounded-md bg-alea-600 px-3 py-2.5 text-sm font-medium text-white hover:bg-alea-700 disabled:opacity-60"
+                >
+                    {!address
+                        ? "Connect to deploy"
+                        : stage
+                          ? stage === "sealing" || stage === "waiting-wallet"
+                              ? STAGE_LABEL[stage]
+                              : upload
+                                ? upload.step === "preparing"
+                                    ? `Preparing chunk ${upload.chunk} of ${upload.of}…`
+                                    : upload.step === "confirming"
+                                      ? `Confirming chunk ${upload.chunk} of ${upload.of} on chain…`
+                                      : `Waiting for signature on chunk ${upload.chunk} of ${upload.of}…`
+                                : STAGE_LABEL[stage]
+                          : checking
+                            ? "Checking royalty recipients…"
+                            : royaltyWarnings.length > 0
+                              ? "Deploy anyway"
+                              : "Deploy generator"}
+                </button>
+                {!address && (
+                    <Link
+                        href="/tezos"
+                        className="shrink-0 text-xs font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                    >
+                        New to Tezos?
+                    </Link>
+                )}
+            </div>
 
             <p className="text-xs text-muted-foreground">
                 {signatures > 1
