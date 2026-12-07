@@ -17,6 +17,7 @@
 import { createHash } from "node:crypto";
 import { TezosToolkit } from "@taquito/taquito";
 import { InMemorySigner } from "@taquito/signer";
+import RateKeeper from "rate-keeper";
 
 const TZKT = process.env.TZKT_API || "https://api.shadownet.tzkt.io";
 const RPC = process.env.TEZOS_RPC || "https://rpc.tzkt.io/shadownet";
@@ -38,6 +39,10 @@ const KT1 = /^KT1[1-9A-HJ-NP-Za-km-z]{33}$/;
  * gateway error, which is worth retrying.
  */
 export class UnrenderableCodeError extends Error {}
+
+export class TzktRateLimitError extends Error {
+    readonly status = 429;
+}
 
 function addressList(value: string | undefined): string[] {
     return (value || "")
@@ -162,18 +167,75 @@ export interface PendingPiece {
     nameTrait?: string;
 }
 
+const TZKT_INTERVAL_MS = 250;
+const TZKT_QUEUE_ID = 101;
+const TZKT_ATTEMPTS = 5;
+const TZKT_RETRY_CAP_MS = 15_000;
+const TRANSIENT_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
+const CONTRACTS_BATCH = 100;
+
+/**
+ * Shared queue pacing every TzKT read in this process at 4 req/s. The abort
+ * timer starts at dispatch so queued calls do not expire while waiting.
+ */
+const pacedTzktFetch = RateKeeper(
+    (url: string) => globalThis.fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }),
+    TZKT_INTERVAL_MS,
+    { id: TZKT_QUEUE_ID },
+);
+
+function retryAfterMs(header: string | null): number | null {
+    if (!header) return null;
+    const sec = Number(header);
+    if (Number.isFinite(sec) && sec > 0) return Math.min(sec * 1000, TZKT_RETRY_CAP_MS);
+    const at = Date.parse(header);
+    if (Number.isFinite(at)) {
+        const delta = at - Date.now();
+        if (delta > 0) return Math.min(delta, TZKT_RETRY_CAP_MS);
+    }
+    return null;
+}
+
 async function tzkt<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
     const url = new URL(`${TZKT}${path}`);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
-    const res = await fetch(url.toString(), { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    // TzKT's answer for "that bigmap key does not exist": 204, empty body.
-    // `res.ok` is true for 204, so without this `res.json()` throws on the
-    // empty body — indistinguishable from a real failure to every caller
-    // that catches it, which is exactly how a transient outage ends up
-    // silently read as "this generator declares nothing."
-    if (res.status === 204) return null as T;
-    if (!res.ok) throw new Error(`TzKT ${res.status} ${path}`);
-    return (await res.json()) as T;
+    const href = url.toString();
+
+    let last: unknown;
+    let waitMs: number | null = null;
+
+    for (let attempt = 1; attempt <= TZKT_ATTEMPTS; attempt++) {
+        if (attempt > 1) {
+            const base = 500 * 2 ** (attempt - 2);
+            const delay = waitMs ?? base + Math.random() * base;
+            waitMs = null;
+            await new Promise((r) => setTimeout(r, delay));
+        }
+
+        let res: Response;
+        try {
+            res = await pacedTzktFetch(href);
+        } catch (e) {
+            last = e;
+            continue;
+        }
+
+        // TzKT answers 204 with an empty body for an absent bigmap key.
+        if (res.status === 204) return null as T;
+        if (res.ok) return (await res.json()) as T;
+        if (res.status === 429) {
+            waitMs = retryAfterMs(res.headers.get("retry-after"));
+            last = new TzktRateLimitError(`TzKT 429 ${path}`);
+            continue;
+        }
+        if (TRANSIENT_STATUS.has(res.status)) {
+            last = new Error(`TzKT ${res.status} ${path}`);
+            continue;
+        }
+        throw new Error(`TzKT ${res.status} ${path}`);
+    }
+
+    throw last instanceof Error ? last : new Error(`TzKT failed ${path}`);
 }
 
 function requireAddress(a: string, what: string): string {
@@ -233,25 +295,67 @@ function creatorsOf(storage: GeneratorStorage): string[] {
 }
 
 /**
+ * Latest activity block per contract, batched to stay under TzKT's row limit.
+ * Contract storage and bigmaps change only on transactions targeting the
+ * contract, so an unchanged block level guarantees no new mints or provider switches.
+ */
+export async function contractActivities(addresses: string[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    const unique = [...new Set(addresses.filter((a) => ADDRESS.test(a)))];
+    for (let i = 0; i < unique.length; i += CONTRACTS_BATCH) {
+        const batch = unique.slice(i, i + CONTRACTS_BATCH);
+        const rows = await tzkt<{ address?: string; lastActivity?: number }[]>("/v1/contracts", {
+            "address.in": batch.join(","),
+            limit: CONTRACTS_BATCH,
+            select: "address,lastActivity",
+        });
+        for (const row of rows) {
+            if (row.address && typeof row.lastActivity === "number") {
+                out.set(row.address, row.lastActivity);
+            }
+        }
+    }
+    return out;
+}
+
+const providerCache = new Map<string, { lastActivity: number; provider: string }>();
+
+/**
  * Generators this provider actually serves. Candidates come from contracts a
  * trusted factory originated and from `set_provider` events naming us, and each
  * one is confirmed against its own storage.
  */
 export async function generatorsServed(): Promise<string[]> {
-    const candidates = new Set<string>();
+    const activities = new Map<string, number>();
+    const unknownActivity = new Set<string>();
 
     // A generator deployed by a factory names its provider in its initial
     // storage and never emits `set_provider`, so an event scan alone never sees
     // a new generator until its artist happens to switch provider.
-    for (const factory of await generatorsFactories()) {
-        const originated = await tzkt<{ address: string }[]>("/v1/contracts", {
-            creator: factory,
-            limit: 500,
-            select: "address",
-        }).catch(() => []);
-        for (const row of originated) {
-            const addr = typeof row === "string" ? row : row.address;
-            if (addr && ADDRESS.test(addr)) candidates.add(addr);
+    const factories = await generatorsFactories();
+    if (factories.length > 0) {
+        let offset = 0;
+        for (;;) {
+            const originated = await tzkt<{ address?: string; lastActivity?: number }[]>(
+                "/v1/contracts",
+                {
+                    "creator.in": factories.join(","),
+                    limit: 500,
+                    offset,
+                    select: "address,lastActivity",
+                },
+            ).catch(() => []);
+            for (const row of originated) {
+                if (row.address && ADDRESS.test(row.address)) {
+                    if (typeof row.lastActivity === "number") {
+                        activities.set(row.address, row.lastActivity);
+                    } else {
+                        unknownActivity.add(row.address);
+                    }
+                }
+            }
+            if (originated.length < 500) break;
+            offset += originated.length;
         }
     }
 
@@ -264,23 +368,48 @@ export async function generatorsServed(): Promise<string[]> {
     }).catch(() => []);
     for (const e of events) {
         const addr = e.contract?.address;
-        if (addr && ADDRESS.test(addr)) candidates.add(addr);
+        if (addr && ADDRESS.test(addr) && !activities.has(addr)) {
+            unknownActivity.add(addr);
+        }
+    }
+
+    if (unknownActivity.size > 0) {
+        const extra = await contractActivities([...unknownActivity]).catch(
+            () => new Map<string, number>(),
+        );
+        for (const [addr, level] of extra) {
+            activities.set(addr, level);
+            unknownActivity.delete(addr);
+        }
     }
 
     // Storage is the authority. A generator that no longer names us has
     // switched away, and its old event is still in the stream.
     const served: string[] = [];
-    const list = [...candidates].filter((a) => !BLOCKED_GENERATORS.has(a));
-    for (let i = 0; i < list.length; i += 8) {
-        const chunk = list.slice(i, i + 8);
-        const storages = await Promise.all(
-            chunk.map((address) =>
-                tzkt<GeneratorStorage>(`/v1/contracts/${address}/storage`).catch(() => null),
-            ),
-        );
-        for (let j = 0; j < chunk.length; j++) {
-            if (storages[j]?.render?.provider === PROVIDER_ADDRESS) served.push(chunk[j]);
+    const list = [...new Set([...activities.keys(), ...unknownActivity])].filter(
+        (a) => !BLOCKED_GENERATORS.has(a),
+    );
+    for (const address of list) {
+        const level = activities.get(address);
+        const cached = providerCache.get(address);
+        if (cached && level !== undefined && cached.lastActivity === level) {
+            if (cached.provider === PROVIDER_ADDRESS) served.push(address);
+            continue;
         }
+        let current: string | null;
+        try {
+            current = await tzkt<string | null>(`/v1/contracts/${address}/storage`, {
+                path: "render.provider",
+            });
+        } catch {
+            if (cached?.provider === PROVIDER_ADDRESS) served.push(address);
+            continue;
+        }
+        const provider = typeof current === "string" ? current : "";
+        if (level !== undefined) {
+            providerCache.set(address, { lastActivity: level, provider });
+        }
+        if (provider === PROVIDER_ADDRESS) served.push(address);
     }
     return served;
 }

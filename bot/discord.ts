@@ -1,3 +1,4 @@
+import RateKeeper from "rate-keeper";
 import { render, type PlatformStats } from "./stats";
 
 /**
@@ -46,8 +47,22 @@ export function channelsFromEnv(raw = process.env.DISCORD_STAT_CHANNELS): StatCh
     }
 }
 
+const DISCORD_INTERVAL_MS = 500;
+const DISCORD_QUEUE_ID = 202;
+const DISCORD_TIMEOUT_MS = 15_000;
+
+const pacedDiscordFetch = RateKeeper(
+    (url: string, init?: RequestInit) =>
+        globalThis.fetch(url, {
+            ...init,
+            signal: AbortSignal.timeout(DISCORD_TIMEOUT_MS),
+        }),
+    DISCORD_INTERVAL_MS,
+    { id: DISCORD_QUEUE_ID },
+);
+
 function api(token: string, path: string, init?: RequestInit): Promise<Response> {
-    return fetch(`${API}${path}`, {
+    return pacedDiscordFetch(`${API}${path}`, {
         ...init,
         headers: {
             authorization: `Bot ${token}`,

@@ -1,4 +1,5 @@
 /** TzKT client. Everything the site shows comes through here. */
+import RateKeeper from "rate-keeper";
 import { tzktApi } from "./config";
 import { bytesToString } from "@/utils/ipfs";
 import { cleanTags } from "@provider/metadata";
@@ -73,6 +74,34 @@ function requireAddress(a: string): string {
  */
 const INDEXER_TIMEOUT_MS = 6_000;
 const INDEXER_ATTEMPTS = 5;
+const INDEXER_INTERVAL_MS = 100;
+const INDEXER_QUEUE_ID = 301;
+
+/**
+ * Shared queue pacing TzKT reads within one runtime instance at 10 req/s.
+ * The abort timer starts at dispatch so queued calls do not expire while waiting.
+ */
+const pacedIndexerFetch = RateKeeper(
+    (url: string, init: RequestInit) =>
+        globalThis.fetch(url, {
+            ...init,
+            signal: AbortSignal.timeout(INDEXER_TIMEOUT_MS),
+        }),
+    INDEXER_INTERVAL_MS,
+    { id: INDEXER_QUEUE_ID },
+);
+
+function parseRetryAfterMs(header: string | null): number | null {
+    if (!header) return null;
+    const sec = Number(header);
+    if (Number.isFinite(sec) && sec > 0) return Math.min(sec * 1000, 5_000);
+    const at = Date.parse(header);
+    if (Number.isFinite(at)) {
+        const delta = at - Date.now();
+        if (delta > 0) return Math.min(delta, 5_000);
+    }
+    return null;
+}
 
 /** Answers worth asking again about. Anything else is the indexer's real answer. */
 const TRANSIENT = new Set([408, 425, 429, 500, 502, 503, 504]);
@@ -97,19 +126,10 @@ export async function indexerFetch(url: string, init: RequestInit = {}): Promise
             await new Promise((r) => setTimeout(r, delay));
         }
         try {
-            const res = await fetch(url, {
-                ...init,
-                signal: AbortSignal.timeout(INDEXER_TIMEOUT_MS),
-            });
+            const res = await pacedIndexerFetch(url, init);
             if (!TRANSIENT.has(res.status)) return res;
             if (res.status === 429) {
-                const ra = res.headers.get("retry-after");
-                if (ra) {
-                    const sec = Number(ra);
-                    if (Number.isFinite(sec) && sec > 0) {
-                        retryAfterMs = Math.min(sec * 1000, 5_000);
-                    }
-                }
+                retryAfterMs = parseRetryAfterMs(res.headers.get("retry-after"));
             }
             last = new Error(`TzKT ${res.status}`);
         } catch (e) {
