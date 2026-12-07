@@ -8,6 +8,7 @@ import { OffersProvider } from "@/context/OffersContext";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
 import { MaintenanceBanner } from "@/components/layout/MaintenanceBanner";
+import { GenuaryBanner } from "@/components/layout/GenuaryBanner";
 import { BRAND } from "@/lib/config";
 
 const anybody = Anybody({ subsets: ["latin"], display: "swap" });
@@ -63,6 +64,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                         <OffersProvider>
                             <div className="flex min-h-screen flex-col bg-background">
                                 <MaintenanceBanner />
+                                <GenuaryBanner />
                                 <Header />
                                 {/* WCAG 2.4.1 Bypass Blocks. Visible only when focused. */}
                                 <a

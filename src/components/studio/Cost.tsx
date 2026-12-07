@@ -108,7 +108,7 @@ export function Cost({ html, editionSize }: { html: string; editionSize?: number
                             : `${plan.signatures}: the deploy, ${plan.chunks} chunks, and the seal`
                     }
                 />
-                <Row label="Per mint" value="around 0.05 ꜩ, paid by the collector" />
+                <Row label="Per mint" value="around 0.1 ꜩ, paid by the collector" />
             </dl>
 
             {plan.route === "walked" && (
