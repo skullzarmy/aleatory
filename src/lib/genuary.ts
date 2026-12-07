@@ -1,8 +1,10 @@
 /**
- * Genuary 2027 event configuration, copy, countdown, and tag matching helpers.
+ * Genuary 2027 event configuration, funnel copy, countdown, and tag matching helpers.
  */
 import { cleanTags } from "@provider/metadata";
 import { BRAND } from "./config";
+import { COST_PER_BYTE, ORIGINATION_OVERHEAD_BYTES } from "./plan";
+import { formatTez } from "./utils";
 
 export const GENUARY_YEAR = 2027;
 export const GENUARY_DAYS = 31;
@@ -10,6 +12,21 @@ export const GENUARY_TAG = "genuary27";
 export const GENUARY_DAY_PREFIX = "day-";
 export const GENUARY_ROUTE = "/genuary";
 export const GENUARY_BANNER_DISMISS_KEY = "aleatory:genuary-2027-banner-dismissed";
+
+/**
+ * Storage burn range for a typical small sketch (2 KB to 10 KB, matching the
+ * starter kits at ~7.5 to 9.8 KB), derived from `src/lib/plan.ts`.
+ */
+const TYPICAL_SKETCH_MIN_BYTES = 2_000;
+const TYPICAL_SKETCH_MAX_BYTES = 10_000;
+
+export function typicalPublishCostRangeTez(): { readonly min: string; readonly max: string } {
+    const minMutez = (ORIGINATION_OVERHEAD_BYTES + TYPICAL_SKETCH_MIN_BYTES) * COST_PER_BYTE;
+    const maxMutez = (ORIGINATION_OVERHEAD_BYTES + TYPICAL_SKETCH_MAX_BYTES) * COST_PER_BYTE;
+    return { min: formatTez(minMutez), max: formatTez(maxMutez) };
+}
+
+const PUBLISH_COST = typicalPublishCostRangeTez();
 
 export interface GenuaryPrizeTier {
     readonly id: "daily" | "weekly" | "finale";
@@ -23,12 +40,25 @@ export interface GenuaryCredit {
     readonly role: string;
     readonly href: string;
     readonly linkLabel: string;
+    readonly external: boolean;
+}
+
+export interface GenuaryFollowLink {
+    readonly label: string;
+    readonly href: string;
 }
 
 export interface GenuaryStep {
     readonly number: string;
     readonly title: string;
     readonly body: string;
+}
+
+export interface GenuaryFaqItem {
+    readonly id: string;
+    readonly question: string;
+    readonly answer: string;
+    readonly link?: { readonly label: string; readonly href: string; readonly external?: boolean };
 }
 
 export const GENUARY = {
@@ -39,28 +69,45 @@ export const GENUARY = {
     dayTagPrefix: GENUARY_DAY_PREFIX,
     startsAtIso: "2027-01-01T00:00:00Z",
     endsAtIso: "2027-02-01T00:00:00Z",
-    dateRange: "Jan 1 to 31",
+    dateRange: "Jan 1–31",
     startLabel: "Jan 1, 2027 · 00:00 UTC",
     bannerDismissKey: GENUARY_BANNER_DISMISS_KEY,
 
+    /** Public specs and follow URLs. Update follow links here if event handles change. */
+    links: {
+        tagSpec: `${BRAND.repo}/blob/main/docs/genuary/tags.md`,
+        drawSpec: `${BRAND.repo}/blob/main/docs/genuary/draw.md`,
+        // Primary channel where daily prompts are posted; swap here if needed.
+        dailyPromptsHref: BRAND.x,
+    },
+
+    follow: [
+        { label: "X", href: BRAND.x },
+        { label: "Bluesky", href: BRAND.bluesky },
+        { label: "Discord", href: BRAND.discord },
+        { label: "TezCity", href: BRAND.tezcity },
+    ] as readonly GenuaryFollowLink[],
+
     meta: {
         title: `Genuary ${GENUARY_YEAR}`,
-        description: `Genuary ${GENUARY_YEAR} on ${BRAND.name}: 31 daily generative art prompts on Tezos, Jan 1 to 31. Open to everyone, verified on chain, supported by Art on Tezos.`,
-        ogAlt: `Genuary ${GENUARY_YEAR} on ${BRAND.name}, Jan 1 to 31`,
-        ogTagline: `on ${BRAND.name} · Jan 1 to 31 · 31 daily prompts on Tezos`,
+        description: `A new generative art prompt every day in January on ${BRAND.name}. Make something, publish it on chain, win prizes.`,
+        ogAlt: `Genuary ${GENUARY_YEAR} on ${BRAND.name}, Jan 1–31`,
+        ogTagline: `on ${BRAND.name} · Jan 1–31 · Daily prompts on Tezos`,
         ogFooter: "Supported by Art on Tezos",
     },
 
     hero: {
-        eyebrow: "31 days of on-chain generative art",
+        eyebrow: `JAN 1–31, ${GENUARY_YEAR} · ON TEZOS`,
         displayWord: "GENUARY",
         displayYear: String(GENUARY_YEAR),
         title: `Genuary ${GENUARY_YEAR} on ${BRAND.name}`,
-        subtitle: `on ${BRAND.name} · Jan 1 to 31`,
+        subtitle: `on ${BRAND.name}`,
         startLabel: "Jan 1, 2027 · 00:00 UTC",
-        summary: `31 daily prompts, one permanent generator a day on Tezos. Anyone can enter without asking, and every count and draw is verifiable from chain state.`,
-        primaryCta: "Open Studio",
-        secondaryCta: "How to enter",
+        summary:
+            "A new generative art prompt every day in January. Make something, publish it on chain, win prizes.",
+        primaryCtaBefore: "How to enter",
+        primaryCtaLive: "Enter today's prompt",
+        secondaryCta: "Follow for daily prompts",
         newSeedLabel: "New seed",
     },
 
@@ -70,58 +117,19 @@ export const GENUARY = {
         endedLabel: `Completed · Jan ${GENUARY_YEAR}`,
     },
 
-    grid: {
-        heading: "The month",
-        subheading: `31 prompts, revealed daily at 00:00 UTC from Jan 1 through Jan 31, ${GENUARY_YEAR}.`,
-        lockedBadge: "Prompts to be revealed",
-        colophonTitle: "31 days",
-        colophonBody: "One prompt every day at 00:00 UTC. Every generator lives on Tezos.",
-    },
-
-    banner: {
-        label: `Genuary ${GENUARY_YEAR}`,
-        text: "31 daily generative art prompts on Tezos, Jan 1 to 31.",
-        cta: "Details & how to enter",
-        dismissLabel: `Dismiss Genuary ${GENUARY_YEAR} banner`,
-    },
-
-    howToEnter: {
-        heading: "How to enter",
-        intro: `Publish a generator on ${BRAND.name} with two TZIP-21 tags: the event tag and the zero-padded day tag (${GENUARY_DAY_PREFIX}01 through ${GENUARY_DAY_PREFIX}31).`,
-        steps: [
+    whoItsFor: {
+        heading: "Who it's for",
+        items: [
+            { text: "Anyone. No sign-up, no application, no approval." },
+            { text: "Enter one day or all 31." },
             {
-                number: "01",
-                title: "Make a generator",
-                body: `Write a single-file sketch in ${BRAND.name} Studio or build locally with a starter kit.`,
+                text: "Any tools you like, including AI-assisted code. Tell us how you made it if you want to.",
             },
             {
-                number: "02",
-                title: "Add both tags",
-                body: `Include ${GENUARY_TAG} and the zero-padded day tag (${GENUARY_DAY_PREFIX}01 through ${GENUARY_DAY_PREFIX}31) in your generator metadata.`,
+                text: "New to code?",
+                link: { label: "Start from a template.", href: "/templates" },
             },
-            {
-                number: "03",
-                title: "Publish on chain",
-                body: "Deploy your generator to Tezos. Entry is automatic, open to everyone, and verified directly from chain state.",
-            },
-        ] as readonly GenuaryStep[],
-        exampleLabel: "Required tags (Day 1 example): click any tag to copy",
-        exampleTags: [GENUARY_TAG, "day-01"] as const,
-        permanenceTitle: "Tags are permanent",
-        permanenceWarning:
-            "Tags cannot be added after publishing. Confirm both tags in Studio before you sign your deploy.",
-        rules: [
-            "Tag matching is case-insensitive and trimmed.",
-            "If a generator carries several day tags, it counts for the lowest day.",
-            "Collaborations credit every confirmed creator wallet.",
-            "Any tools are welcome, including LLM-assisted code. Entrants are encouraged to share how a piece was made.",
         ] as const,
-    },
-
-    theMonth: {
-        heading: "The month",
-        body: `31 days, one prompt released each day at 00:00 UTC from Jan 1 through Jan 31, ${GENUARY_YEAR}. Prompts will be revealed as the month opens.`,
-        status: "Prompts to be revealed",
     },
 
     prizes: {
@@ -130,54 +138,150 @@ export const GENUARY = {
         showAmounts: false as boolean,
         // Set when the public payout wallet address is finalized.
         payoutWallet: "",
-        summary:
-            "Daily random draws, weekly jury picks, and finale awards, funded by Art on Tezos.",
-        payoutNote:
-            "Payouts are sent manually from one published wallet. This site displays results and never moves funds.",
+        summary: "Prizes every day, every week, and at the finale, funded by Art on Tezos.",
+        closer: "And whatever you make stays on chain, rendering, for as long as Tezos does.",
         tiers: [
             {
                 id: "daily",
-                label: "Daily random draw",
-                summary:
-                    "One eligible entrant selected per day from a Tezos block hash, capped at two draw wins per wallet.",
-                amount: "31 × 30 tez",
+                label: "Daily draw",
+                summary: "One entrant each day wins at random. Every entry has a chance.",
+                amount: "30 tez / day",
             },
             {
                 id: "weekly",
-                label: "Weekly jury picks",
-                summary: "Five weekly selections chosen by the volunteer jury.",
-                amount: "5 × 200 tez",
+                label: "Weekly picks",
+                summary: "The jury's favorite each week.",
+                amount: "200 tez / week",
             },
             {
                 id: "finale",
-                label: "Finale awards",
-                summary: "Three end-of-month awards selected by the jury.",
+                label: "Finale",
+                summary: "Three awards for the month's best work.",
                 amount: "500 / 300 / 200 tez",
             },
         ] as readonly GenuaryPrizeTier[],
     },
 
+    howToEnter: {
+        heading: "How to enter",
+        steps: [
+            {
+                number: "1",
+                title: `Make a generator in ${BRAND.name} Studio, or start from a template.`,
+                body: "",
+            },
+            {
+                number: "2",
+                title: `Add two tags: ${GENUARY_TAG} and the day, like day-01.`,
+                body: "",
+            },
+            {
+                number: "3",
+                title: "Publish. You're in. No form, no submission.",
+                body: "",
+            },
+        ] as readonly GenuaryStep[],
+        exampleLabel: "Click a tag to copy",
+        exampleTags: [GENUARY_TAG, "day-01"] as const,
+        permanenceTitle: "Tags are permanent",
+        permanenceWarning: "Tags can't be added after you publish. Check both before you sign.",
+    },
+
+    grid: {
+        heading: "The month",
+        leadPrefix: "Prompts drop at 00:00 UTC each day.",
+        leadLinkLabel: "Follow us",
+        leadSuffix: "so you don't miss one.",
+        tileHoverPrefix: "Prompt drops Jan",
+    },
+
+    faq: {
+        heading: "FAQ",
+        items: [
+            {
+                id: "need",
+                question: "What do I need?",
+                answer: "A Tezos wallet and a little tez for the publishing fee.",
+                link: { label: "New to Tezos", href: "/tezos" },
+            },
+            {
+                id: "cost",
+                question: "How much does publishing cost?",
+                answer: `About ${PUBLISH_COST.min} to ${PUBLISH_COST.max} tez in Tezos storage burn for a typical 2 to 10 KB sketch, paid once when you publish. Studio shows the exact amount before you sign.`,
+            },
+            {
+                id: "every-day",
+                question: "Do I have to do every day?",
+                answer: "No.",
+            },
+            {
+                id: "late",
+                question: "Can I enter a day late?",
+                answer: "Entries for Day N count until that day's draw cutoff at Jan N+1 00:00 UTC (Feb 1 00:00 UTC for Day 31).",
+            },
+            {
+                id: "collect",
+                question: "Can I collect other people's entries?",
+                answer: "Yes, when the artist opens minting on their generator. Collectors pay the artist's price plus a small render fee.",
+            },
+            {
+                id: "entry",
+                question: "What counts as an entry?",
+                answer: `One generator with both ${GENUARY_TAG} and a day tag (day-01 through day-31). Matching is case-insensitive and trimmed, a generator with several day tags counts for its lowest day, and collaborations credit every confirmed creator.`,
+                link: {
+                    label: "Read the tag spec",
+                    href: `${BRAND.repo}/blob/main/docs/genuary/tags.md`,
+                    external: true,
+                },
+            },
+            {
+                id: "payouts",
+                question: "How are winners paid?",
+                answer: "From one published wallet, within 7 days. This site displays results and never moves funds.",
+            },
+        ] as readonly GenuaryFaqItem[],
+    },
+
     openByDesign: {
         heading: "Open by design",
-        body: "The tag format and block-hash draw method will be published openly so anyone can reproduce entry counts and verify every result from chain data.",
+        body: "Entries and the daily draw come straight from the blockchain. The rules and the draw script are public, so anyone can check every result.",
+        tagSpecLabel: "Tag spec",
+        drawMethodLabel: "Draw method",
     },
 
     credits: {
         heading: "Credits",
+        followHeading: "Follow",
         items: [
             {
                 name: "Genuary",
                 role: "Annual generative art month",
                 href: "https://genuary.art",
                 linkLabel: "genuary.art",
+                external: true,
             },
             {
                 name: "Art on Tezos",
-                role: "Prize funding, amplification, and design support",
+                role: "Prize funding and support",
                 href: "https://x.com/artontezos_",
                 linkLabel: "@artontezos_",
+                external: true,
+            },
+            {
+                name: BRAND.name,
+                role: "Organizer",
+                href: "/about",
+                linkLabel: BRAND.url.replace(/^https?:\/\//, "").replace(/\/$/, ""),
+                external: false,
             },
         ] as readonly GenuaryCredit[],
+    },
+
+    banner: {
+        label: `Genuary ${GENUARY_YEAR}`,
+        text: "A new generative art prompt every day in January on Tezos.",
+        cta: "How to enter",
+        dismissLabel: `Dismiss Genuary ${GENUARY_YEAR} banner`,
     },
 } as const;
 

@@ -91,6 +91,32 @@ test("hero and meta pull brand name from BRAND", () => {
     assert.ok(GENUARY.meta.ogAlt.includes(BRAND.name));
 });
 
+test("copy constraints: hero <= 20 words, no jargon above FAQ, no em dashes", () => {
+    const heroWords = GENUARY.hero.summary.trim().split(/\s+/).length;
+    assert.ok(heroWords <= 20, `hero summary has ${heroWords} words (max 20)`);
+
+    const aboveFaq = [
+        GENUARY.hero.eyebrow,
+        GENUARY.hero.subtitle,
+        GENUARY.hero.summary,
+        ...GENUARY.whoItsFor.items.map((i) => i.text),
+        GENUARY.prizes.summary,
+        GENUARY.prizes.closer,
+        ...GENUARY.prizes.tiers.map((t) => `${t.label} ${t.summary}`),
+        ...GENUARY.howToEnter.steps.map((s) => s.title),
+        GENUARY.howToEnter.permanenceWarning,
+        GENUARY.grid.leadPrefix,
+        GENUARY.grid.leadSuffix,
+    ].join(" ");
+
+    for (const term of ["TZIP-21", "zero-padded", "chain state", "generator metadata", "—"]) {
+        assert.ok(
+            !aboveFaq.toLowerCase().includes(term.toLowerCase()),
+            `forbidden term "${term}" found above FAQ`,
+        );
+    }
+});
+
 test("formatDayTag zero-pads days 1 through 31", () => {
     assert.equal(formatDayTag(1), "day-01");
     assert.equal(formatDayTag(9), "day-09");

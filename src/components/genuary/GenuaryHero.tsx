@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Pause, Play, Shuffle } from "lucide-react";
-import { GENUARY } from "@/lib/genuary";
+import { ArrowUpRight, Pause, Play, Shuffle } from "lucide-react";
+import { GENUARY, type GenuaryClockState } from "@/lib/genuary";
 import {
     ART_PALETTE_DARK,
     ART_PALETTE_LIGHT,
@@ -25,9 +25,14 @@ export function GenuaryHero() {
     const [seed, setSeed] = useState<number>(INITIAL_SEED);
     const [paused, setPaused] = useState(false);
     const [reducedMotion, setReducedMotion] = useState(false);
+    const [liveDay, setLiveDay] = useState<number | null>(null);
     const isDarkRef = useRef(true);
     const inViewRef = useRef(true);
     const sketch = useMemo(() => buildHeroSketch(seed), [seed]);
+
+    const handleClockChange = useCallback((state: GenuaryClockState) => {
+        setLiveDay(state.phase === "live" ? state.day : null);
+    }, []);
 
     // Batch initial client reads in one effect to avoid mount re-render cascades.
     useEffect(() => {
@@ -166,14 +171,12 @@ export function GenuaryHero() {
             className="mx-auto max-w-7xl px-4 pt-6 sm:pt-8"
         >
             <div className="relative overflow-hidden rounded-xl border border-border bg-card-background">
-                {/* Live generative sketch canvas */}
                 <canvas
                     ref={canvasRef}
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-0 h-full w-full"
                 />
 
-                {/* Soft directional scrim keeps display typography above AA contrast in both themes */}
                 <div
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-0 bg-gradient-to-r from-card-background via-card-background/90 to-card-background/25 sm:via-card-background/80 sm:to-transparent"
@@ -194,35 +197,46 @@ export function GenuaryHero() {
                             <span className="block text-genuary">{GENUARY.hero.displayYear}</span>
                         </h1>
 
-                        <p className="mt-4 text-lg font-medium text-foreground sm:text-xl">
+                        <p className="mt-3 text-lg font-medium text-foreground sm:text-xl">
                             {GENUARY.hero.subtitle}
                         </p>
 
-                        <div className="mt-5">
-                            <GenuaryCountdown />
-                        </div>
-
-                        <p className="mt-6 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+                        <p className="mt-4 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
                             {GENUARY.hero.summary}
                         </p>
 
+                        <div className="mt-6">
+                            <GenuaryCountdown onClockChange={handleClockChange} />
+                        </div>
+
                         <div className="mt-7 flex flex-wrap items-center gap-3">
-                            <Link
-                                href="/studio"
-                                className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-genuary px-5 py-2.5 text-sm font-semibold text-genuary-foreground transition-opacity hover:opacity-90"
-                            >
-                                {GENUARY.hero.primaryCta}
-                            </Link>
+                            {liveDay !== null ? (
+                                <Link
+                                    href={`/studio/new?genuary=${String(liveDay).padStart(2, "0")}`}
+                                    className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-genuary px-5 py-2.5 text-sm font-semibold text-genuary-foreground transition-opacity hover:opacity-90"
+                                >
+                                    {GENUARY.hero.primaryCtaLive}
+                                </Link>
+                            ) : (
+                                <a
+                                    href="#how-to-enter"
+                                    className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-genuary px-5 py-2.5 text-sm font-semibold text-genuary-foreground transition-opacity hover:opacity-90"
+                                >
+                                    {GENUARY.hero.primaryCtaBefore}
+                                </a>
+                            )}
                             <a
-                                href="#how-to-enter"
-                                className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border bg-background/85 px-5 py-2.5 text-sm font-medium text-foreground backdrop-blur-sm transition-colors hover:bg-accent"
+                                href={GENUARY.links.dailyPromptsHref}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md border border-border bg-background/85 px-5 py-2.5 text-sm font-medium text-foreground backdrop-blur-sm transition-colors hover:bg-accent"
                             >
                                 {GENUARY.hero.secondaryCta}
+                                <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                             </a>
                         </div>
                     </div>
 
-                    {/* Generative seed controls */}
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4">
                         <p className="font-mono text-xs text-muted-foreground">
                             seed <span className="text-foreground">{formatSeedHex(seed)}</span>

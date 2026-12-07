@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Check, Copy } from "lucide-react";
+import { BRAND } from "@/lib/config";
 import { GENUARY } from "@/lib/genuary";
 
 export function HowToEnter() {
@@ -28,39 +29,62 @@ export function HowToEnter() {
             aria-labelledby="genuary-enter-heading"
             className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
         >
-            <div className="max-w-2xl">
-                <h2
-                    id="genuary-enter-heading"
-                    className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
-                >
-                    {GENUARY.howToEnter.heading}
-                </h2>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-base">
-                    {GENUARY.howToEnter.intro}
-                </p>
-            </div>
+            <h2
+                id="genuary-enter-heading"
+                className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+            >
+                {GENUARY.howToEnter.heading}
+            </h2>
 
-            {/* Three numbered steps */}
             <ol className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
-                {GENUARY.howToEnter.steps.map((step) => (
-                    <li
-                        key={step.number}
-                        className="flex flex-col rounded-xl border border-border bg-card-background p-6"
-                    >
+                <li className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card-background p-6">
+                    <div>
                         <span className="font-mono text-2xl font-bold text-genuary">
-                            {step.number}
+                            {GENUARY.howToEnter.steps[0].number}
                         </span>
-                        <h3 className="mt-3 text-base font-semibold text-foreground">
-                            {step.title}
-                        </h3>
-                        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                            {step.body}
+                        <p className="mt-3 text-base font-medium leading-snug text-foreground">
+                            Make a generator in{" "}
+                            <Link
+                                href="/studio"
+                                className="underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
+                            >
+                                {BRAND.name} Studio
+                            </Link>
+                            , or{" "}
+                            <Link
+                                href="/templates"
+                                className="underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
+                            >
+                                start from a template
+                            </Link>
+                            .
                         </p>
-                    </li>
-                ))}
+                    </div>
+                </li>
+
+                <li className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card-background p-6">
+                    <div>
+                        <span className="font-mono text-2xl font-bold text-genuary">
+                            {GENUARY.howToEnter.steps[1].number}
+                        </span>
+                        <p className="mt-3 text-base font-medium leading-snug text-foreground">
+                            {GENUARY.howToEnter.steps[1].title}
+                        </p>
+                    </div>
+                </li>
+
+                <li className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card-background p-6">
+                    <div>
+                        <span className="font-mono text-2xl font-bold text-genuary">
+                            {GENUARY.howToEnter.steps[2].number}
+                        </span>
+                        <p className="mt-3 text-base font-medium leading-snug text-foreground">
+                            {GENUARY.howToEnter.steps[2].title}
+                        </p>
+                    </div>
+                </li>
             </ol>
 
-            {/* Large one-click copyable tags + permanent warning */}
             <div className="mt-6 rounded-xl border border-border bg-card-background p-6 sm:p-8">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="text-sm font-medium text-foreground">
@@ -131,34 +155,6 @@ export function HowToEnter() {
                         </strong>{" "}
                         {GENUARY.howToEnter.permanenceWarning}
                     </p>
-                </div>
-
-                <div className="mt-6 flex flex-col gap-4 border-t border-border/70 pt-5 lg:flex-row lg:items-center lg:justify-between">
-                    <ul className="grid grid-cols-1 gap-x-6 gap-y-1.5 text-xs text-muted-foreground sm:grid-cols-2">
-                        {GENUARY.howToEnter.rules.map((rule) => (
-                            <li key={rule} className="flex items-start gap-2">
-                                <span
-                                    className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-genuary"
-                                    aria-hidden="true"
-                                />
-                                <span>{rule}</span>
-                            </li>
-                        ))}
-                    </ul>
-                    <div className="flex shrink-0 flex-wrap gap-2.5">
-                        <Link
-                            href="/studio"
-                            className="inline-flex min-h-[40px] items-center justify-center rounded-md bg-genuary px-4 py-2 text-sm font-semibold text-genuary-foreground transition-opacity hover:opacity-90"
-                        >
-                            Open Studio
-                        </Link>
-                        <Link
-                            href="/templates"
-                            className="inline-flex min-h-[40px] items-center justify-center rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-                        >
-                            Starter kits
-                        </Link>
-                    </div>
                 </div>
             </div>
         </section>

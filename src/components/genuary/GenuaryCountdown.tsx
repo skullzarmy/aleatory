@@ -9,15 +9,23 @@ const pad2 = (n: number) => String(n).padStart(2, "0");
  * Renders the static UTC start date on SSR and switches to a live countdown
  * (or active January day) after mount so hydration stays clean.
  */
-export function GenuaryCountdown() {
+export function GenuaryCountdown({
+    onClockChange,
+}: {
+    onClockChange?: (state: GenuaryClockState) => void;
+} = {}) {
     const [clock, setClock] = useState<GenuaryClockState | null>(null);
 
     useEffect(() => {
-        const update = () => setClock(getGenuaryClockState(Date.now()));
+        const update = () => {
+            const next = getGenuaryClockState(Date.now());
+            setClock(next);
+            onClockChange?.(next);
+        };
         update();
         const timer = window.setInterval(update, 15_000);
         return () => window.clearInterval(timer);
-    }, []);
+    }, [onClockChange]);
 
     if (clock === null) {
         return (
@@ -69,10 +77,6 @@ export function GenuaryCountdown() {
                     </span>
                 ))}
             </div>
-            <span className="hidden h-4 w-px bg-border sm:inline-block" aria-hidden="true" />
-            <span className="font-mono text-xs text-muted-foreground">
-                {GENUARY.hero.startLabel}
-            </span>
         </div>
     );
 }

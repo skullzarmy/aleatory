@@ -11,7 +11,7 @@ export interface GenuaryDayTileMeta {
 /**
  * Reusable 31-day Genuary calendar grid.
  * Each day renders a deterministic generative SVG seeded from its day number.
- * Locked days stay dimmed and reveal "Jan N" on hover or keyboard focus.
+ * Locked tiles stay dimmed and reveal "Prompt drops Jan N" on hover or focus.
  */
 export function DayGrid({
     revealedThroughDay = 0,
@@ -30,22 +30,27 @@ export function DayGrid({
     return (
         <section
             aria-labelledby="genuary-month-heading"
-            className="mx-auto max-w-7xl px-4 pt-14 sm:pt-16"
+            className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
         >
-            <div className="flex flex-wrap items-end justify-between gap-4">
-                <div>
-                    <h2
-                        id="genuary-month-heading"
-                        className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+            <div>
+                <h2
+                    id="genuary-month-heading"
+                    className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+                >
+                    {GENUARY.grid.heading}
+                </h2>
+                <p className="mt-2 text-sm text-muted-foreground sm:text-base">
+                    {GENUARY.grid.leadPrefix}{" "}
+                    <a
+                        href={GENUARY.links.dailyPromptsHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
                     >
-                        {GENUARY.grid.heading}
-                    </h2>
-                    <p className="mt-1 text-sm text-muted-foreground">{GENUARY.grid.subheading}</p>
-                </div>
-                <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card-background px-3 py-1 font-mono text-xs font-medium text-muted-foreground">
-                    <Lock className="h-3.5 w-3.5 text-genuary" aria-hidden="true" />
-                    {GENUARY.grid.lockedBadge}
-                </span>
+                        {GENUARY.grid.leadLinkLabel}
+                    </a>{" "}
+                    {GENUARY.grid.leadSuffix}
+                </p>
             </div>
 
             <ol className="mt-6 grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3 md:grid-cols-6 lg:grid-cols-8">
@@ -64,7 +69,7 @@ export function DayGrid({
                                 href={meta?.href ?? "#how-to-enter"}
                                 aria-label={
                                     locked
-                                        ? `Day ${day}, unlocks Jan ${day} at 00:00 UTC`
+                                        ? `Day ${day}, ${GENUARY.grid.tileHoverPrefix} ${day}`
                                         : `Day ${day}, Jan ${day}`
                                 }
                                 className={`group relative flex h-full flex-col overflow-hidden rounded-lg border transition-colors ${
@@ -90,9 +95,9 @@ export function DayGrid({
                                     {locked && (
                                         <span
                                             aria-hidden="true"
-                                            className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/75 font-mono text-xs font-semibold text-foreground opacity-0 backdrop-blur-[2px] transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+                                            className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/80 px-2 text-center font-mono text-[11px] font-semibold leading-tight text-foreground opacity-0 backdrop-blur-[2px] transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
                                         >
-                                            Jan {day}
+                                            {GENUARY.grid.tileHoverPrefix} {day}
                                         </span>
                                     )}
                                 </div>
@@ -128,19 +133,6 @@ export function DayGrid({
                         </li>
                     );
                 })}
-
-                {/* 32nd colophon tile balances the 4x8 desktop gallery grid */}
-                <li
-                    aria-hidden="true"
-                    className="hidden flex-col justify-between rounded-lg border border-dashed border-border/80 bg-card-background/40 p-3 lg:flex"
-                >
-                    <span className="font-mono text-xs font-semibold uppercase tracking-wider text-genuary">
-                        {GENUARY.grid.colophonTitle}
-                    </span>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                        {GENUARY.grid.colophonBody}
-                    </p>
-                </li>
             </ol>
         </section>
     );
