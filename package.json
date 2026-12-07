@@ -94,14 +94,14 @@
         "tailwind-merge": "3.7.2"
     },
     "devDependencies": {
-        "@biomejs/biome": "2.6.9",
+        "@biomejs/biome": "2.6.10",
         "@netlify/plugin-nextjs": "5.16.10",
         "@tailwindcss/postcss": "4.3.5",
         "@taquito/signer": "^25.2.0",
         "@types/node": "26.6.11",
         "@types/react": "19.3.3",
         "@types/react-dom": "19.3.0",
-        "concurrently": "^10.0.7",
+        "concurrently": "^10.1.0",
         "dotenv": "18.0.10",
         "postcss": "^8.5.34",
         "tailwindcss": "4.3.5",
