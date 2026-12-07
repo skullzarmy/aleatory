@@ -17,7 +17,7 @@ operation that pays the artist.
 
 Against that, a publish costs roughly 0.0066 ꜩ in chain fees, plus whatever
 your rendering and pinning cost you off chain. The provider this site runs
-charges 0.05 ꜩ, so the chain-fee margin is about seven and a half to one.
+charges 0.1 ꜩ, so the chain-fee margin is about fifteen to one.
 That is not the whole picture, because a headless browser and a pinning
 service are not free, and it is the number to start from.
 
