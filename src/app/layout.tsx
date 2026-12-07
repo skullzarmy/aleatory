@@ -64,8 +64,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                         <OffersProvider>
                             <div className="flex min-h-screen flex-col bg-background">
                                 <MaintenanceBanner />
-                                <Header />
                                 <GenuaryBanner />
+                                <Header />
                                 {/* WCAG 2.4.1 Bypass Blocks. Visible only when focused. */}
                                 <a
                                     href="#main"

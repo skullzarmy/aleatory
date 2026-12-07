@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight, ChevronDown } from "lucide-react";
 import { BRAND } from "@/lib/config";
-import { hashSeed, renderGenerativeSvg } from "@/lib/genuary-art";
+import { ART_PALETTE_ALEA_CSS, hashSeed, renderGenerativeSvg } from "@/lib/genuary-art";
 import { TEZOS_GUIDE } from "@/lib/tezos";
 import { TezosOnboarding } from "@/components/tezos/TezosOnboarding";
 import { ExploreTezosGrid } from "@/components/tezos/ExploreTezosGrid";
@@ -24,6 +24,7 @@ export default function TezosPage() {
         size: 360,
         family: 1,
         strokeScale: 1.3,
+        palette: ART_PALETTE_ALEA_CSS,
     });
 
     return (
@@ -42,9 +43,9 @@ export default function TezosPage() {
                     />
 
                     <div className="relative max-w-2xl">
-                        <p className="inline-flex items-center gap-2 font-mono text-xs font-medium uppercase tracking-widest text-genuary">
+                        <p className="inline-flex items-center gap-2 font-mono text-xs font-medium uppercase tracking-widest text-alea-700 dark:text-alea-300">
                             <span
-                                className="h-1.5 w-1.5 rounded-full bg-genuary"
+                                className="h-1.5 w-1.5 rounded-full bg-alea-600"
                                 aria-hidden="true"
                             />
                             {TEZOS_GUIDE.hero.eyebrow}
@@ -52,7 +53,7 @@ export default function TezosPage() {
                         <h1 className="mt-4 text-[clamp(2.5rem,6vw,4.75rem)] font-bold leading-[0.95] tracking-[-0.03em] text-foreground">
                             {TEZOS_GUIDE.hero.title}
                         </h1>
-                        <p className="mt-3 text-xl font-semibold text-genuary sm:text-2xl">
+                        <p className="mt-3 text-xl font-semibold text-alea-700 dark:text-alea-300 sm:text-2xl">
                             {TEZOS_GUIDE.hero.subtitle}
                         </p>
                         <p className="mt-4 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
@@ -76,7 +77,7 @@ export default function TezosPage() {
                 <div className="rounded-xl border border-border bg-card-background p-6 sm:p-8">
                     <h2
                         id="tezos-own-heading"
-                        className="text-sm font-semibold uppercase tracking-wider text-genuary"
+                        className="text-sm font-semibold uppercase tracking-wider text-alea-700 dark:text-alea-300"
                     >
                         {TEZOS_GUIDE.ownership.heading}
                     </h2>
@@ -120,7 +121,7 @@ export default function TezosPage() {
                                                 href={item.link.href}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
+                                                className="font-medium text-foreground underline decoration-alea-600/60 underline-offset-4 hover:text-alea-700 dark:hover:text-alea-300"
                                             >
                                                 {item.link.label}
                                             </a>
@@ -138,26 +139,26 @@ export default function TezosPage() {
             <section aria-label="Next steps" className="mx-auto max-w-7xl px-4 pt-14 sm:pt-16">
                 <div className="flex flex-wrap items-center gap-3 border-t border-border pt-8">
                     <Link
-                        href={TEZOS_GUIDE.closingCtas.genuary.href}
-                        className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-genuary px-5 py-2.5 text-sm font-semibold text-genuary-foreground transition-opacity hover:opacity-90"
+                        href={TEZOS_GUIDE.closingCtas.studio.href}
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-alea-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-alea-700"
                     >
-                        {TEZOS_GUIDE.closingCtas.genuary.label}
+                        {TEZOS_GUIDE.closingCtas.studio.label}
                     </Link>
-                    <a
-                        href={TEZOS_GUIDE.closingCtas.tezonia.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md border border-border bg-card-background px-5 py-2.5 text-sm font-medium text-foreground transition-colors hover:border-genuary hover:text-genuary"
-                    >
-                        {TEZOS_GUIDE.closingCtas.tezonia.label}
-                        <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                    </a>
                     <Link
                         href={TEZOS_GUIDE.closingCtas.browse.href}
                         className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border px-5 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent"
                     >
                         {TEZOS_GUIDE.closingCtas.browse.label}
                     </Link>
+                    <a
+                        href={TEZOS_GUIDE.closingCtas.tezonia.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md border border-border bg-card-background px-5 py-2.5 text-sm font-medium text-foreground transition-colors hover:border-alea-600 hover:text-alea-700 dark:hover:text-alea-300"
+                    >
+                        {TEZOS_GUIDE.closingCtas.tezonia.label}
+                        <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                    </a>
                     <Link
                         href={TEZOS_GUIDE.closingCtas.about.href}
                         className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border px-5 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent"

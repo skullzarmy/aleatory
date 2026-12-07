@@ -30,7 +30,9 @@ export function GenuaryBanner() {
         [swatchSeed],
     );
 
-    if (pathname !== "/" || dismissed) return null;
+    if (dismissed || pathname === GENUARY.route || pathname?.startsWith(`${GENUARY.route}/`)) {
+        return null;
+    }
 
     function dismiss() {
         setDismissed(true);
@@ -63,15 +65,6 @@ export function GenuaryBanner() {
                         className="font-semibold text-genuary-soft-foreground underline underline-offset-4 hover:opacity-80"
                     >
                         {GENUARY.banner.cta}
-                    </Link>
-                    <span aria-hidden="true" className="text-muted-foreground">
-                        ·
-                    </span>
-                    <Link
-                        href="/tezos"
-                        className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
-                    >
-                        New to Tezos?
                     </Link>
                 </div>
                 <button

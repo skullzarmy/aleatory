@@ -1,6 +1,6 @@
 import { ArrowUpRight } from "lucide-react";
 import { Tzct } from "@/components/icons/Tzct";
-import { hashSeed, renderGenerativeSvg } from "@/lib/genuary-art";
+import { ART_PALETTE_ALEA_CSS, hashSeed, renderGenerativeSvg } from "@/lib/genuary-art";
 import { TEZOS_EXPLORE_ITEMS, TEZOS_GUIDE, TEZOS_WALLETS } from "@/lib/tezos";
 
 /**
@@ -35,6 +35,7 @@ export function ExploreTezosGrid() {
                                   size: 48,
                                   family: idx % 6,
                                   strokeScale: 0.9,
+                                  palette: ART_PALETTE_ALEA_CSS,
                               });
 
                     return (
@@ -45,8 +46,8 @@ export function ExploreTezosGrid() {
                                 rel="noopener noreferrer"
                                 className={`group flex h-full flex-col justify-between rounded-xl border p-5 transition-colors ${
                                     item.featured
-                                        ? "border-genuary bg-card-background hover:bg-genuary-soft/30"
-                                        : "border-border bg-card-background hover:border-genuary/70"
+                                        ? "border-alea-600 bg-card-background hover:bg-alea-100/40 dark:hover:bg-alea-900/25"
+                                        : "border-border bg-card-background hover:border-alea-600/70"
                                 }`}
                             >
                                 <div>
@@ -70,16 +71,16 @@ export function ExploreTezosGrid() {
                                                 />
                                             )}
                                             <div>
-                                                <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-genuary">
+                                                <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-alea-700 dark:text-alea-300">
                                                     {item.group}
                                                 </p>
-                                                <h3 className="text-base font-semibold text-foreground group-hover:text-genuary">
+                                                <h3 className="text-base font-semibold text-foreground group-hover:text-alea-700 dark:group-hover:text-alea-300">
                                                     {item.name}
                                                 </h3>
                                             </div>
                                         </div>
                                         <ArrowUpRight
-                                            className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-genuary"
+                                            className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-alea-700 dark:group-hover:text-alea-300"
                                             aria-hidden="true"
                                         />
                                     </div>
@@ -112,7 +113,7 @@ export function ExploreTezosGrid() {
                                 href={w.href}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-0.5 font-mono text-xs font-medium text-genuary underline underline-offset-4 hover:opacity-80"
+                                className="inline-flex items-center gap-0.5 font-mono text-xs font-medium text-alea-700 underline underline-offset-4 hover:opacity-80 dark:text-alea-300"
                             >
                                 {w.domain}
                                 <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />

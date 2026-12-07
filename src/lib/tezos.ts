@@ -1,15 +1,14 @@
 /**
- * New to Tezos (/tezos) content module, verified ecosystem directory, and cost helpers.
+ * New to Tezos (/tezos) evergreen content module, verified ecosystem directory, and cost helpers.
  */
 import { BRAND, OBJKT_URL } from "./config";
-import { GENUARY } from "./genuary";
 import { COST_PER_BYTE, ORIGINATION_OVERHEAD_BYTES } from "./plan";
 import { formatTez } from "./utils";
 
 export type TezosPathId = "collect" | "create";
 
 export interface TezosWalletOption {
-    readonly id: "temple" | "kukai" | "umami";
+    readonly id: "temple" | "kukai" | "umami" | "signet";
     readonly name: string;
     readonly kind: string;
     readonly summary: string;
@@ -61,8 +60,8 @@ export const TEZOS_WALLETS: readonly TezosWalletOption[] = [
     {
         id: "kukai",
         name: "Kukai",
-        kind: "Web wallet",
-        summary: "Runs straight in your browser with no extension install needed.",
+        kind: "Web & iOS app",
+        summary: "Runs straight in your browser with no extension needed, plus a full iOS app.",
         href: "https://wallet.kukai.app/",
         domain: "wallet.kukai.app",
     },
@@ -74,11 +73,19 @@ export const TEZOS_WALLETS: readonly TezosWalletOption[] = [
         href: "https://www.umamiwallet.com/",
         domain: "umamiwallet.com",
     },
+    {
+        id: "signet",
+        name: "Signet",
+        kind: "Open-source desktop",
+        summary: "Free, open-source Tezos desktop wallet for macOS, Windows, Linux, and FreeBSD.",
+        href: "https://signetwallet.org/",
+        domain: "signetwallet.org",
+    },
 ] as const;
 
 /**
  * Tezos art ecosystem directory. Adding a card is one entry here.
- * Every URL is verified live; internal/brand URLs come from `src/lib/config.ts`.
+ * Every URL is verified live; brand URLs come from `src/lib/config.ts`.
  */
 export const TEZOS_EXPLORE_ITEMS: readonly TezosExploreItem[] = [
     {
@@ -138,7 +145,7 @@ export const TEZOS_GUIDE = {
 
     meta: {
         title: "New to Tezos",
-        description: `Set up a Tezos wallet in about ten minutes to make on-chain generative art, enter Genuary ${GENUARY.year}, or collect on ${BRAND.name}.`,
+        description: `Set up a Tezos wallet in about ten minutes to publish on-chain generative art or collect on ${BRAND.name}.`,
     },
 
     hero: {
@@ -163,9 +170,9 @@ export const TEZOS_GUIDE = {
             },
             {
                 id: "create" as TezosPathId,
-                label: `I want to make art (and enter Genuary ${GENUARY.year})`,
-                steps: "Wallet → tez → connect → Studio → publish with Genuary tags",
-                summary: `Set up a wallet, publish a generator in ${BRAND.name} Studio, and tag it for Genuary.`,
+                label: "I want to make art",
+                steps: "Wallet → tez → connect → Studio → publish",
+                summary: `Set up a wallet, write a generator in ${BRAND.name} Studio, and publish it on chain.`,
                 targetHref: "#step-5-create",
             },
         ] as const,
@@ -190,9 +197,9 @@ export const TEZOS_GUIDE = {
             intro: "Tez (XTZ) is the coin Tezos runs on. Buy XTZ on an exchange available in your country and withdraw it to your wallet address, or buy directly inside a wallet that offers it.",
             costsHeading: "What things cost here",
             mintLabel: "Minting or collecting a piece",
-            mintValue: "Artist's price + ~0.05 tez",
+            mintValue: "Artist's price + 0.1 tez",
             mintNote:
-                "Typical network and render fee. Your wallet shows the exact total before you approve.",
+                "Includes the 0.1 tez render fee plus a small network fee. Your wallet shows the exact total before you approve.",
             publishSmallLabel: "Publishing a 5 KB generator",
             publishMediumLabel: "Publishing a 20 KB generator",
             publishNote:
@@ -205,7 +212,7 @@ export const TEZOS_GUIDE = {
             buttonLabel: "Connect wallet",
             connectingLabel: "Connecting...",
             connectedTitle: "You're connected",
-            connectedNote: "Your wallet is ready for Studio, Genuary, and collecting.",
+            connectedNote: "Your wallet is ready for Studio and collecting.",
         },
         step5: {
             number: "5",
@@ -220,12 +227,9 @@ export const TEZOS_GUIDE = {
             },
             create: {
                 heading: "For creators",
-                summary: `Build a generator in Studio, start from a template, or head straight to Genuary ${GENUARY.year}.`,
-                primary: { label: `Enter Genuary ${GENUARY.year}`, href: GENUARY.route },
-                secondary: [
-                    { label: "Open Studio", href: "/studio" },
-                    { label: "Starter kits", href: "/templates" },
-                ] as const,
+                summary: `Build a generator in ${BRAND.name} Studio or start from a template.`,
+                primary: { label: "Open Studio", href: "/studio" },
+                secondary: [{ label: "Starter kits", href: "/templates" }] as const,
             },
         },
     },
@@ -279,9 +283,9 @@ export const TEZOS_GUIDE = {
     },
 
     closingCtas: {
-        genuary: { label: `Enter Genuary ${GENUARY.year}`, href: GENUARY.route },
-        tezonia: { label: "Wander Tezonia", href: "https://tezonia.thetezos.com/" },
+        studio: { label: "Open Studio", href: "/studio" },
         browse: { label: "Look at the work", href: "/" },
+        tezonia: { label: "Wander Tezonia", href: "https://tezonia.thetezos.com/" },
         about: { label: `How ${BRAND.name} works`, href: "/about" },
     },
 } as const;

@@ -56,8 +56,13 @@ test("ownership section stays concise at three sentences", () => {
     assert.equal(TEZOS_GUIDE.ownership.sentences.length, 3);
 });
 
-test("prose avoids em dashes and hardcoded exchange names", () => {
+test("prose is evergreen (no Genuary mentions), avoids em dashes and hardcoded exchanges", () => {
     const allText = JSON.stringify({ TEZOS_GUIDE, TEZOS_WALLETS, TEZOS_EXPLORE_ITEMS });
+    assert.ok(
+        !/genuary/i.test(allText),
+        "Tezos guide should stay evergreen with no Genuary mentions",
+    );
+    assert.ok(TEZOS_GUIDE.steps.step3.mintValue.includes("0.1 tez"), "render fee reflects 0.1 tez");
     assert.ok(!allText.includes("—"), "em dash found in Tezos guide copy");
     for (const exchange of ["Coinbase", "Kraken", "Binance"]) {
         assert.ok(!allText.includes(exchange), `hardcoded exchange "${exchange}" found`);

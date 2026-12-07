@@ -76,8 +76,8 @@ export function TezosOnboarding() {
                                 onClick={() => setPath(opt.id)}
                                 className={`flex flex-col justify-between rounded-xl border p-6 text-left transition-colors ${
                                     selected
-                                        ? "border-genuary bg-card-background ring-1 ring-genuary"
-                                        : "border-border bg-card-background/80 hover:border-genuary/60"
+                                        ? "border-alea-600 bg-card-background ring-1 ring-alea-600"
+                                        : "border-border bg-card-background/80 hover:border-alea-600/60"
                                 }`}
                             >
                                 <div>
@@ -88,14 +88,14 @@ export function TezosOnboarding() {
                                         <span
                                             className={`rounded px-2 py-0.5 font-mono text-xs font-semibold ${
                                                 selected
-                                                    ? "bg-genuary text-genuary-foreground"
+                                                    ? "bg-alea-600 text-white"
                                                     : "bg-muted text-muted-foreground"
                                             }`}
                                         >
                                             {selected ? "Selected" : "Choose"}
                                         </span>
                                     </div>
-                                    <p className="mt-3 font-mono text-xs font-medium text-genuary sm:text-sm">
+                                    <p className="mt-3 font-mono text-xs font-medium text-alea-700 dark:text-alea-300 sm:text-sm">
                                         {opt.steps}
                                     </p>
                                     <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
@@ -118,14 +118,14 @@ export function TezosOnboarding() {
                         title={TEZOS_GUIDE.steps.step1.title}
                         intro={TEZOS_GUIDE.steps.step1.intro}
                     />
-                    <ul className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
+                    <ul className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                         {TEZOS_WALLETS.map((w) => (
                             <li
                                 key={w.id}
                                 className="flex flex-col justify-between rounded-xl border border-border bg-card-background p-6"
                             >
                                 <div>
-                                    <p className="font-mono text-xs font-semibold uppercase tracking-wider text-genuary">
+                                    <p className="font-mono text-xs font-semibold uppercase tracking-wider text-alea-700 dark:text-alea-300">
                                         {w.kind}
                                     </p>
                                     <h3 className="mt-2 text-lg font-semibold text-foreground">
@@ -139,7 +139,7 @@ export function TezosOnboarding() {
                                     href={w.href}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="mt-5 inline-flex min-h-[40px] items-center justify-between gap-2 rounded-md border border-border px-3.5 py-2 font-mono text-xs font-medium text-foreground transition-colors hover:border-genuary hover:text-genuary"
+                                    className="mt-5 inline-flex min-h-[40px] items-center justify-between gap-2 rounded-md border border-border px-3.5 py-2 font-mono text-xs font-medium text-foreground transition-colors hover:border-alea-600 hover:text-alea-700 dark:hover:text-alea-300"
                                 >
                                     <span>{w.domain}</span>
                                     <ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -190,7 +190,7 @@ export function TezosOnboarding() {
                             <div
                                 className={`rounded-lg border p-4 transition-colors ${
                                     path === "collect"
-                                        ? "border-genuary bg-genuary-soft/40"
+                                        ? "border-alea-600 bg-alea-100/50 dark:bg-alea-900/30"
                                         : "border-border/80 bg-background/50"
                                 }`}
                             >
@@ -208,7 +208,7 @@ export function TezosOnboarding() {
                             <div
                                 className={`rounded-lg border p-4 transition-colors ${
                                     path === "create"
-                                        ? "border-genuary bg-genuary-soft/40"
+                                        ? "border-alea-600 bg-alea-100/50 dark:bg-alea-900/30"
                                         : "border-border/80 bg-background/50"
                                 }`}
                             >
@@ -226,7 +226,7 @@ export function TezosOnboarding() {
                             <div
                                 className={`rounded-lg border p-4 transition-colors ${
                                     path === "create"
-                                        ? "border-genuary bg-genuary-soft/40"
+                                        ? "border-alea-600 bg-alea-100/50 dark:bg-alea-900/30"
                                         : "border-border/80 bg-background/50"
                                 }`}
                             >
@@ -286,7 +286,7 @@ export function TezosOnboarding() {
                                     type="button"
                                     onClick={() => void connect()}
                                     disabled={connecting}
-                                    className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-genuary px-5 py-2.5 text-sm font-semibold text-genuary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
+                                    className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-alea-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-alea-700 disabled:opacity-60"
                                 >
                                     <Wallet className="h-4 w-4" aria-hidden="true" />
                                     {connecting
@@ -316,12 +316,12 @@ export function TezosOnboarding() {
                             id="step-5-collect"
                             className={`flex flex-col justify-between rounded-xl border p-6 transition-colors ${
                                 path === "collect"
-                                    ? "border-genuary bg-card-background ring-1 ring-genuary"
+                                    ? "border-alea-600 bg-card-background ring-1 ring-alea-600"
                                     : "border-border bg-card-background"
                             }`}
                         >
                             <div>
-                                <h3 className="text-sm font-semibold uppercase tracking-wider text-genuary">
+                                <h3 className="text-sm font-semibold uppercase tracking-wider text-alea-700 dark:text-alea-300">
                                     {TEZOS_GUIDE.steps.step5.collect.heading}
                                 </h3>
                                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-base">
@@ -349,12 +349,12 @@ export function TezosOnboarding() {
                             id="step-5-create"
                             className={`flex flex-col justify-between rounded-xl border p-6 transition-colors ${
                                 path === "create"
-                                    ? "border-genuary bg-card-background ring-1 ring-genuary"
+                                    ? "border-alea-600 bg-card-background ring-1 ring-alea-600"
                                     : "border-border bg-card-background"
                             }`}
                         >
                             <div>
-                                <h3 className="text-sm font-semibold uppercase tracking-wider text-genuary">
+                                <h3 className="text-sm font-semibold uppercase tracking-wider text-alea-700 dark:text-alea-300">
                                     {TEZOS_GUIDE.steps.step5.create.heading}
                                 </h3>
                                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-base">
@@ -364,7 +364,7 @@ export function TezosOnboarding() {
                             <div className="mt-6 flex flex-wrap gap-3">
                                 <Link
                                     href={TEZOS_GUIDE.steps.step5.create.primary.href}
-                                    className="inline-flex min-h-[42px] items-center justify-center rounded-md bg-genuary px-4 py-2 text-sm font-semibold text-genuary-foreground transition-opacity hover:opacity-90"
+                                    className="inline-flex min-h-[42px] items-center justify-center rounded-md bg-alea-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-alea-700"
                                 >
                                     {TEZOS_GUIDE.steps.step5.create.primary.label}
                                 </Link>
@@ -400,7 +400,7 @@ function StepHeader({
     return (
         <div className="max-w-3xl">
             <div className="flex items-baseline gap-3">
-                <span className="font-mono text-xl font-bold text-genuary sm:text-2xl">
+                <span className="font-mono text-xl font-bold text-alea-700 dark:text-alea-300 sm:text-2xl">
                     Step {number}
                 </span>
                 <h2

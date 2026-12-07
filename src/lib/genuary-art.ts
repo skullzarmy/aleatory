@@ -28,13 +28,22 @@ export const ART_PALETTE_LIGHT: ArtPalette = {
     brand: "#3c67dd",
 };
 
-/** CSS-variable palette so static SSR SVGs adapt to light and dark themes cleanly. */
+/** CSS-variable palette for Genuary pages (vermilion event accent + Aleatory blue). */
 export const ART_PALETTE_CSS: ArtPalette = {
     bg: "transparent",
     ink: "hsl(var(--foreground))",
     muted: "hsl(var(--muted-foreground))",
     accent: "hsl(var(--genuary))",
     brand: "#3c67dd",
+};
+
+/** Evergreen Aleatory brand palette (royal blue + ink, no Genuary orange). */
+export const ART_PALETTE_ALEA_CSS: ArtPalette = {
+    bg: "transparent",
+    ink: "hsl(var(--foreground))",
+    muted: "hsl(var(--muted-foreground))",
+    accent: "#3c67dd",
+    brand: "#6084e9",
 };
 
 /** FNV-1a 32-bit string hash into a non-zero uint32 seed. */

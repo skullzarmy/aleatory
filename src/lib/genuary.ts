@@ -285,7 +285,7 @@ export const GENUARY = {
     banner: {
         label: `Genuary ${GENUARY_YEAR}`,
         text: "A new generative art prompt every day in January on Tezos.",
-        cta: "How to enter",
+        cta: "Tell me more",
         dismissLabel: `Dismiss Genuary ${GENUARY_YEAR} banner`,
     },
 } as const;
