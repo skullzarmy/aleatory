@@ -104,7 +104,7 @@ test("copy constraints: hero <= 20 words, no jargon above FAQ, no em dashes", ()
         GENUARY.prizes.closer,
         ...GENUARY.prizes.tiers.map((t) => `${t.label} ${t.summary}`),
         ...GENUARY.howToEnter.steps.map((s) => s.title),
-        GENUARY.howToEnter.permanenceWarning,
+        GENUARY.howToEnter.tip,
         GENUARY.grid.leadPrefix,
         GENUARY.grid.leadSuffix,
     ].join(" ");
@@ -115,6 +115,12 @@ test("copy constraints: hero <= 20 words, no jargon above FAQ, no em dashes", ()
             `forbidden term "${term}" found above FAQ`,
         );
     }
+
+    const allGenuaryCopy = JSON.stringify(GENUARY);
+    assert.ok(
+        !/permanent|can't be added|cannot be added/i.test(allGenuaryCopy),
+        "Genuary copy must not claim tags are permanent or cannot be added after publishing",
+    );
 });
 
 test("formatDayTag zero-pads days 1 through 31", () => {

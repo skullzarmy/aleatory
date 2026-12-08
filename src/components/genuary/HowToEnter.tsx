@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Check, Copy } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { BRAND } from "@/lib/config";
 import { GENUARY } from "@/lib/genuary";
 
@@ -127,20 +127,24 @@ export function HowToEnter() {
                                 key={tag}
                                 type="button"
                                 onClick={() => void copyValue(tag, tag)}
-                                className="group flex min-h-[64px] items-center justify-between gap-4 rounded-lg border-2 border-genuary/40 bg-genuary-soft px-5 py-3 text-left transition-colors hover:border-genuary"
+                                className="group flex min-h-[64px] items-center justify-between gap-4 rounded-lg border border-border bg-muted/60 px-5 py-3 text-left transition-colors hover:border-alea-600/60 hover:bg-accent/70 dark:bg-background/70"
                             >
-                                <code className="font-mono text-xl font-bold tracking-tight text-genuary-soft-foreground sm:text-2xl">
-                                    #{tag}
+                                <code className="font-mono text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+                                    <span className="text-muted-foreground">#</span>
+                                    {tag}
                                 </code>
-                                <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-xs font-medium text-genuary-soft-foreground">
+                                <span className="inline-flex shrink-0 items-center gap-1.5 rounded border border-border bg-background/80 px-2.5 py-1 font-mono text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">
                                     {isCopied ? (
                                         <>
-                                            <Check className="h-4 w-4" aria-hidden="true" />
+                                            <Check
+                                                className="h-3.5 w-3.5 text-success"
+                                                aria-hidden="true"
+                                            />
                                             Copied
                                         </>
                                     ) : (
                                         <>
-                                            <Copy className="h-4 w-4" aria-hidden="true" />
+                                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                                             Copy
                                         </>
                                     )}
@@ -154,18 +158,12 @@ export function HowToEnter() {
                     {copiedKey ? "Copied to clipboard." : ""}
                 </span>
 
-                <div className="mt-5 flex items-start gap-3 rounded-lg border border-warning/50 bg-warning/10 px-4 py-3.5">
-                    <AlertTriangle
-                        className="mt-0.5 h-5 w-5 shrink-0 text-warning"
-                        aria-hidden="true"
-                    />
-                    <p className="text-sm leading-relaxed text-foreground">
-                        <strong className="font-semibold text-warning">
-                            {GENUARY.howToEnter.permanenceTitle}:
-                        </strong>{" "}
-                        {GENUARY.howToEnter.permanenceWarning}
-                    </p>
-                </div>
+                <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+                    <strong className="font-medium text-foreground">
+                        {GENUARY.howToEnter.tipLabel}:
+                    </strong>{" "}
+                    {GENUARY.howToEnter.tip}
+                </p>
             </div>
         </section>
     );
