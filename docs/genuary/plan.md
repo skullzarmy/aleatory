@@ -26,7 +26,7 @@ Total estimated effort: **~4.5 days** for Must items (#1, #2, #3, #4, #7) plus *
   - Add a "Genuary 2027" toggle/day picker inside `src/app/studio/new/page.tsx` and `src/components/studio/MetadataPanel.tsx` / `src/components/studio/DeployForm.tsx`.
   - When enabled, pre-fill `genuary27` and `day-NN` into the draft's `tags` array through `TagInput`'s data model, replacing any existing `day-NN` tag when the user changes the selected day, and clamping gracefully so total tags never exceed `TagInput`'s 10-tag cap (if 9 or 10 non-Genuary tags already exist, surface an inline message showing how many tags to remove before adding both required tags, never silently dropping artist tags).
   - Default the selected day to today's UTC day during Jan 1 to 31, 2027, and to Day 1 before Jan 1, 2027.
-  - Display a clear pre-publish reminder in `src/components/studio/DeployForm.tsx` (and `src/components/studio/PreflightModal.tsx`) whenever a draft carries `genuary27`: tags are written at publish and cannot be added afterwards in Aleatory's UI.
+  - Display a clear pre-publish reminder in `src/components/studio/DeployForm.tsx` (and `src/components/studio/PreflightModal.tsx`) whenever a draft carries `genuary27`: `"Genuary entry? Check genuary27 and the day tag are both set."`
 - **Files touched**:
   - Existing: `src/components/studio/MetadataPanel.tsx`, `src/components/studio/DeployForm.tsx`, `src/components/studio/PreflightModal.tsx`, `src/app/studio/new/page.tsx`, `src/app/studio/page.tsx`
   - Phase 1 module (from PR #246): `(phase 1) src/lib/genuary.ts`, `(phase 1) src/lib/genuary.test.ts`
@@ -104,9 +104,9 @@ Total estimated effort: **~4.5 days** for Must items (#1, #2, #3, #4, #7) plus *
     - `--write` (writes `day-NN.json` and `day-NN.md`; without `--write`, dry-runs and prints to stdout only)
   - Execution pipeline:
     1. Query Router storage via TzKT to get deduplicated factory addresses.
-    2. Paginate all generators originated by those factories (`firstActivityTime < cutoff` and `>= start`, `code_sealed === true`).
-    3. Fetch each candidate generator's metadata `content` (at cutoff block or origination; see Gap #1) and confirmed creators (`collab.confirmed` or `[administrator]`) at cutoff block.
-    4. Filter with `parseGenuaryDay(tags) === N`.
+    2. Paginate all generators originated by those factories that are sealed (`code_sealed === true`) at day `N`'s cutoff block and were sealed on or after `--start` (`2027-01-01T00:00:00Z`).
+    3. Fetch each candidate generator's metadata `content` and confirmed creators (`collab.confirmed` or `[administrator]`) at day `N`'s cutoff block via TzKT historical big_map/storage queries.
+    4. Filter with `parseGenuaryDay(tags) === N`, excluding any generator that already qualified at an earlier day's cutoff (first qualifying day only).
     5. Read prior `day-01.json`..`day-(N-1).json` from `--results-dir` to count existing draw wins per wallet.
     6. Read committed invited-artist config (`(new) docs/genuary/invited.json`, valid when empty `[]`) to find anchor-day exclusions for day `N`.
     7. Exclude wallets with `wins >= 2` (`reason: "max-wins"`) and invited artists on their anchor day (`reason: "invited-anchor-day"`).
@@ -208,9 +208,9 @@ Total estimated effort: **~4.5 days** for Must items (#1, #2, #3, #4, #7) plus *
 
 Inspecting the contracts, indexer client, and site configuration surfaced the following gaps and conflicts between the brief and the live codebase:
 
-1. **Tags are immutable in Aleatory's UI, yet mutable at the contract level (`contract/aleatory.py`)**
-   - *Finding*: `AleatoryCollection.set_metadata(key, value)` refuses only `aleatory:libraries`, `aleatory:params`, and `aleatory:nameTrait`. An artist calling `set_metadata("content", ...)` directly on chain can retroactively add `genuary27` + `day-NN` to a pre-Genuary generator, or edit `day-01` to `day-02` after Day 1 closes to recycle one contract across multiple days.
-   - *Recommendation*: In the draw script and live hub, require `firstActivityTime >= 2027-01-01T00:00:00Z` (configurable for rehearsal) AND read `metadata["content"]` at the **origination** (or historical big_map value at the day's cutoff block via TzKT historical big_map API). That makes past draw results immutable even if a contract's `content` changes later.
+1. **Tag edits via `set_metadata("content", ...)` (`contract/aleatory.py`)**
+   - *Finding*: `AleatoryCollection.set_metadata(key, value)` refuses only `aleatory:libraries`, `aleatory:params`, and `aleatory:nameTrait`, so an artist can edit `metadata["content"]` after publishing.
+   - *Decision*: Keep the contract unchanged and count entries from chain history at each day's cutoff block (`Jan N+1 00:00 UTC`). A generator qualifies for day `N` only if at day `N`'s cutoff block it is sealed, was sealed on or after `2027-01-01T00:00:00Z`, and carries `genuary27` + `day-NN`. Each generator counts for one day only (the first day whose cutoff it qualified at), and edits after a cutoff never change past entries or results. Documented in [tags.md](tags.md).
 
 2. **`src/lib/blocklist.ts` currently blocks generators and providers, with no wallet list**
    - *Finding*: The brief states: *"Respect `src/lib/blocklist.ts` for display only. Never exclude a blocklisted wallet from the counts silently: note it in the draw output."* Today `src/lib/blocklist.ts` defines `BLOCKED_GENERATORS` (`KT1...`) and `BLOCKED_PROVIDERS`, with no wallet blocklist.
@@ -262,7 +262,7 @@ Inspecting the contracts, indexer client, and site configuration surfaced the fo
 
 - [ ] **Approve this plan** (and confirm priority/cuts if timeline tightens before Dec 20).
 - [ ] **Confirm draw & entry rules**:
-  - Origination window (`>= 2027-01-01T00:00:00Z`) and reading tags/creators at cutoff block (or origination) to prevent retroactive `set_metadata` edits.
+  - ~~Origination window (`>= 2027-01-01T00:00:00Z`) and reading tags/creators at cutoff block to prevent retroactive `set_metadata` edits~~ (decided: sealed on or after `2027-01-01T00:00:00Z`, read at cutoff block, first qualifying day only; documented in [tags.md](tags.md)).
   - Sealed required, paused allowed for entry counting.
   - Unpadded `N` (`"1"`..`"31"`) in `sha256(seed + ':' + N)`.
   - Draw script format: zero-install `.mjs` (runs with plain `node` on Node 20+) or `(new) scripts/genuary-draw.ts` (runs via `npx tsx` / Node 22.6+).

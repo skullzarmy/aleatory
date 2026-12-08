@@ -40,11 +40,14 @@ Tag matching follows `cleanTags` in `provider/metadata.ts`:
 
 A generator counts for at most one day. If a generator carries several valid `day-NN` tags (for example `day-05` and `day-02`), it counts for the **lowest** day (`day-02`).
 
-## Where tags live and permanence
+## Where tags live and cutoff rules
 
-Tags are written into the generator's TZIP-21 metadata document (`metadata["content"].tags`) when the generator is published, and carried forward into its pending and rendered piece metadata.
+Tags live in the generator's TZIP-21 metadata document (`metadata["content"].tags`), written when the generator is published and carried into its pending and rendered piece metadata. An artist can update `metadata["content"]` via the collection contract's `set_metadata("content", ...)` entrypoint, so Genuary counts entries from **chain history at each day's cutoff block**:
 
-Aleatory's interface provides no way to add or edit tags after publishing. Verify both tags in Studio before signing the deploy transaction.
+- A generator is an entry for day `N` if, at day `N`'s cutoff block (`Jan N+1 00:00 UTC`, or `Feb 1 00:00 UTC` for Day 31), it is sealed (`code_sealed === true`), was sealed on or after `2027-01-01 00:00 UTC`, and carries both `genuary27` and `day-NN`.
+- A generator counts for **one day only**: the first day whose cutoff it qualified at. Retagging later does not move it or enter it twice.
+- Edits after a day's cutoff never change that day's entries or result.
+- If several valid `day-NN` tags are present at a cutoff, the lowest day applies.
 
 ## Entrants and collaborations
 

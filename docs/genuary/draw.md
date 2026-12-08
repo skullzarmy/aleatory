@@ -6,7 +6,7 @@ For entry tag rules, see [tags.md](tags.md).
 
 ## Draw method
 
-1. Entrants for day N are the distinct creator wallets with at least one entry for day N, published before the draw cutoff (default **Jan N+1 00:00 UTC**, kept in config).
+1. Entrants for day N are the distinct confirmed creator wallets with at least one generator that qualifies for day N at day N's cutoff block (default **Jan N+1 00:00 UTC**, kept in config): sealed on or after `2027-01-01 00:00 UTC`, carrying `genuary27` and `day-NN` at that cutoff block, and not already counted for an earlier day (see [tags.md](tags.md)).
 2. Remove wallets that already have 2 draw wins, and invited artists on their own anchor days. The invited-artist list and anchor days live in a committed config file; an empty list is valid.
 3. Sort the remaining addresses ascending (plain string compare).
 4. Seed: the hash of the first block with timestamp ≥ the cutoff.
