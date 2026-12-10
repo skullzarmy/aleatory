@@ -12,6 +12,7 @@ import {
     GENUARY_TAG,
     dayCutoffIso,
     formatDayTag,
+    formatTotalPoolLine,
     getGenuaryClockState,
     parseGenuaryDay,
 } from "./genuary";
@@ -80,7 +81,12 @@ function readThemeVars(varName: string): { light: string; dark: string } {
 
 console.log("\nGenuary 2027\n");
 
-test("prize amounts are hidden by default and structure matches 31 daily, 4 weekly, 1 grand", () => {
+test("totalPool is shown via showTotal while per-tier amounts stay hidden behind showAmounts", () => {
+    assert.equal(GENUARY.prizes.totalPool, "3,000 tez");
+    assert.equal(GENUARY.prizes.showTotal, true);
+    assert.equal(formatTotalPoolLine(), "3,000 tez in prizes");
+    assert.equal(formatTotalPoolLine({ totalPool: "3,000 tez", showTotal: false }), null);
+
     assert.equal(GENUARY.prizes.showAmounts, false);
     assert.deepEqual(
         GENUARY.prizes.tiers.map((t) => [t.id, t.amount]),

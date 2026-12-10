@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { X } from "lucide-react";
-import { GENUARY } from "@/lib/genuary";
+import { GENUARY, formatTotalPoolLine } from "@/lib/genuary";
 import { hashSeed, randomSeed, renderGenerativeSvg } from "@/lib/genuary-art";
 
 const INITIAL_SWATCH_SEED = hashSeed("aleatory-genuary-2027-banner");
@@ -43,6 +43,8 @@ export function GenuaryBanner() {
         }
     }
 
+    const totalPoolLine = formatTotalPoolLine();
+
     return (
         <aside
             aria-label={GENUARY.banner.label}
@@ -59,7 +61,15 @@ export function GenuaryBanner() {
                     <span className="rounded bg-genuary px-2 py-0.5 font-mono text-xs font-semibold text-genuary-foreground">
                         {GENUARY.banner.label}
                     </span>
-                    <span>{GENUARY.banner.text}</span>
+                    <span>
+                        {GENUARY.banner.text}
+                        {totalPoolLine && (
+                            <>
+                                {" "}
+                                <strong className="font-semibold">{totalPoolLine}.</strong>
+                            </>
+                        )}
+                    </span>
                     <Link
                         href={GENUARY.route}
                         className="font-semibold text-genuary-soft-foreground underline underline-offset-4 hover:opacity-80"

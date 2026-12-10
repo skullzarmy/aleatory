@@ -103,7 +103,7 @@ export const GENUARY = {
 
     meta: {
         title: `Genuary ${GENUARY_YEAR}`,
-        description: `A new generative art prompt every day in January on ${BRAND.name}. Make something, publish it on chain, win prizes.`,
+        description: `A daily generative art prompt in January on ${BRAND.name}. Make something, publish on chain, win from a 3,000 tez prize pool.`,
         ogAlt: `Genuary ${GENUARY_YEAR} on ${BRAND.name}, Jan 1–31`,
         ogTagline: `on ${BRAND.name} · Jan 1–31 · Daily prompts on Tezos`,
         ogFooter: "Supported by Art on Tezos",
@@ -117,7 +117,7 @@ export const GENUARY = {
         subtitle: `on ${BRAND.name}`,
         startLabel: "Jan 1, 2027 · 00:00 UTC",
         summary:
-            "A new generative art prompt every day in January. Make something, publish it on chain, win prizes.",
+            "A daily generative art prompt in January. Make something, publish on chain, win from a 3,000 tez prize pool.",
         primaryCtaBefore: "How to enter",
         primaryCtaLive: "Enter today's prompt",
         secondaryCta: "Follow for daily prompts",
@@ -147,11 +147,13 @@ export const GENUARY = {
 
     prizes: {
         heading: "Prizes",
-        // Keep false until prize amounts are confirmed for public announcement.
+        totalPool: "3,000 tez",
+        showTotal: true as boolean,
+        // Keep false until per-tier prize amounts are confirmed for public announcement.
         showAmounts: false as boolean,
         // Set when the public payout wallet address is finalized.
         payoutWallet: "",
-        summary: "Prizes every day, every week, and a grand prize, funded by",
+        summary: "Every day, every week, and a grand prize, funded by",
         closer: "And whatever you make stays on chain, rendering, for as long as Tezos does.",
         weeks: [
             { week: 1, label: "Week 1", range: "Jan 1–7", startDay: 1, endDay: 7 },
@@ -305,6 +307,13 @@ export const GENUARY = {
 } as const;
 
 const DAY_TAG_RE = /^day-(0[1-9]|[12]\d|3[01])$/;
+
+/** Returns the public total prize headline when `showTotal` is enabled. */
+export function formatTotalPoolLine(
+    prizes: { readonly totalPool: string; readonly showTotal: boolean } = GENUARY.prizes,
+): string | null {
+    return prizes.showTotal ? `${prizes.totalPool} in prizes` : null;
+}
 
 /** Zero-padded day tag for day 1..31, e.g. `day-01`. */
 export function formatDayTag(day: number): string {
