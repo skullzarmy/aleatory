@@ -291,6 +291,18 @@ for (const key of Object.keys(BRIDGE_SKETCHES).sort((a, b) => Number(a) - Number
             }
         }
     }
+    if (pair.span === 5 || pair.span === 7 || pair.span === 8) {
+        // Pick a deterministic seed drawing ~100 shapes to match the alt text.
+        for (let attempt = 0; attempt < 200; attempt++) {
+            const candidate = attempt === 0 ? seed : `${seed}:${attempt}`;
+            const { ops } = executeSketch(pair.reference, candidate);
+            const shapeCount = ops.length - 1; // minus background fillRect
+            if (shapeCount >= 95 && shapeCount <= 105) {
+                seed = candidate;
+                break;
+            }
+        }
+    }
     const png = pair.referenceGrid
         ? renderGridPng(pair.reference, seed, 600)
         : (() => {

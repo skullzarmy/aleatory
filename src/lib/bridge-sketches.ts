@@ -268,6 +268,123 @@ for (let row = 0; row < rows; row++) {
 alea.ready();
 `);
 
+const SPAN_5_START = wrapSketch(`
+// Canvas background color
+const background = "#f2efe8";
+// Three color palettes (each seed picks one)
+const palettes = [
+  ["#e4572e", "#2a9d8f", "#264653", "#e9c46a"],
+  ["#3d405b", "#e07a5f", "#81b29a", "#f2cc8f"],
+  ["#1d3557", "#e63946", "#457b9d", "#a8dadc"],
+];
+// Fewest shapes drawn on any seed
+const minCount = 60;
+// Most shapes drawn on any seed
+const maxCount = 200;
+// Smallest shape size
+const minSize = 14;
+// Largest shape size
+const maxSize = 84;
+// Random nudge applied to each shape
+const wobble = 24;
+// Chance (0 to 1) that a shape is a square instead of a circle
+const squareChance = 0.2;
+
+fillBackground(background);
+
+const paletteIndex = alea.randInt(0, palettes.length - 1);
+const palette = palettes[paletteIndex];
+const count = alea.randInt(minCount, maxCount);
+
+for (let i = 0; i < count; i++) {
+  const x = Math.max(100, Math.min(900, alea.randBetween(100, 900) + alea.randBetween(-wobble, wobble)));
+  const y = Math.max(100, Math.min(900, alea.randBetween(100, 900) + alea.randBetween(-wobble, wobble)));
+  const d = alea.randBetween(minSize, maxSize);
+  const c = alea.pick(palette);
+  if (alea.chance(squareChance)) {
+    square(x, y, d, c);
+  } else {
+    circle(x, y, d, c);
+  }
+}
+
+alea.ready();
+`);
+
+const SPAN_5_REF = wrapSketch(`
+// Canvas background color
+const background = "#f2efe8";
+// Three color palettes (each seed picks one)
+const palettes = [
+  ["#1b3b6f", "#e4572e", "#264653", "#f4a261"],
+  ["#1b3b6f", "#e4572e", "#2a9d8f", "#e9c46a"],
+  ["#1b3b6f", "#e4572e", "#3d5a80", "#ee6c4d"],
+];
+// Fewest shapes drawn on any seed
+const minCount = 75;
+// Most shapes drawn on any seed
+const maxCount = 135;
+// Smallest shape size
+const minSize = 14;
+// Largest shape size
+const maxSize = 84;
+// Random nudge applied to each shape
+const wobble = 24;
+// Chance (0 to 1) that a shape is a square instead of a circle
+const squareChance = 0.25;
+
+fillBackground(background);
+
+const paletteIndex = alea.randInt(0, palettes.length - 1);
+const palette = palettes[paletteIndex];
+const count = alea.randInt(minCount, maxCount);
+
+for (let i = 0; i < count; i++) {
+  const x = Math.max(100, Math.min(900, alea.randBetween(100, 900) + alea.randBetween(-wobble, wobble)));
+  const y = Math.max(100, Math.min(900, alea.randBetween(100, 900) + alea.randBetween(-wobble, wobble)));
+  const d = alea.randBetween(minSize, maxSize);
+  const c = alea.pick(palette);
+  if (alea.chance(squareChance)) {
+    square(x, y, d, c);
+  } else {
+    circle(x, y, d, c);
+  }
+}
+
+alea.ready();
+`);
+
+const FEATURES_SNIPPET = `const range = Math.max(1, maxCount - minCount);
+const density = count < minCount + range / 3 ? "Sparse" : count < minCount + (range * 2) / 3 ? "Balanced" : "Dense";
+alea.features({ Palette: paletteIndex + 1, Density: density });`;
+
+/** Adds Span 6's Palette and Density trait reporting to a Span 5 sketch when not already present. */
+export function injectSpan6Features(html: string): string {
+    if (/alea\.features\s*\(/.test(html)) return html;
+    if (/alea\.ready\s*\(\s*\)\s*;?/.test(html)) {
+        return html.replace(/(\s*alea\.ready\s*\(\s*\)\s*;?)/, `\n${FEATURES_SNIPPET}\n$1`);
+    }
+    return html.replace("</script>", `\n${FEATURES_SNIPPET}\n</script>`);
+}
+
+/** Removes alea.ready() for Span 7's broken-capture exercise. */
+export function stripAleaReady(html: string): string {
+    return html.replace(/\n?[ \t]*alea\.ready\s*\(\s*\)\s*;?[ \t]*(?=\n|$)/g, "");
+}
+
+/** Adds alea.ready() back at the end of the sketch script block. */
+export function addAleaReady(html: string): string {
+    if (/alea\.ready\s*\(\s*\)/.test(html)) return html;
+    return html.replace(/(\s*<\/script>)/, "\n\nalea.ready();\n</script>");
+}
+
+const SPAN_6_START = injectSpan6Features(SPAN_5_START);
+const SPAN_6_REF = injectSpan6Features(SPAN_5_REF);
+const SPAN_7_START = stripAleaReady(SPAN_6_START);
+const SPAN_7_REF = SPAN_6_REF;
+const SPAN_8_START = SPAN_6_START;
+const SPAN_8_REF = SPAN_6_REF;
+
 export const BRIDGE_SKETCHES: Record<number, BridgeSketchPair> = {
     1: {
         span: 1,
@@ -293,6 +410,31 @@ export const BRIDGE_SKETCHES: Record<number, BridgeSketchPair> = {
         reference: SPAN_4_START,
         // Verified by build-bridge.mts to draw exactly 3 gold squares.
         referenceSeed: "oobridge04goldthree0000000000000000000000000000019",
+    },
+    5: {
+        span: 5,
+        start: SPAN_5_START,
+        reference: SPAN_5_REF,
+        referenceSeed: "oobridge05coralblue0000000000000000000000000000005",
+    },
+    6: {
+        span: 6,
+        start: SPAN_6_START,
+        reference: SPAN_6_REF,
+        referenceSeed: "oobridge06sixteen000000000000000000000000000000006",
+        referenceGrid: true,
+    },
+    7: {
+        span: 7,
+        start: SPAN_7_START,
+        reference: SPAN_7_REF,
+        referenceSeed: "oobridge05coralblue0000000000000000000000000000005",
+    },
+    8: {
+        span: 8,
+        start: SPAN_8_START,
+        reference: SPAN_8_REF,
+        referenceSeed: "oobridge05coralblue0000000000000000000000000000005",
     },
 };
 

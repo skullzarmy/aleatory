@@ -21,7 +21,12 @@ import {
     type BridgeInteractionFlags,
 } from "@/lib/bridge-detect";
 import { emptySpanProgress, loadBridgeProgress, updateBridgeProgress } from "@/lib/bridge-progress";
-import { getBridgeSketch } from "@/lib/bridge-sketches";
+import {
+    addAleaReady,
+    getBridgeSketch,
+    injectSpan6Features,
+    stripAleaReady,
+} from "@/lib/bridge-sketches";
 import { BridgeLayout, useBridgeViewport, type CompactTab } from "./BridgeLayout";
 import { BridgeSeedGrid, shortSeed } from "./BridgeSeedGrid";
 import { LessonPane } from "./LessonPane";
@@ -100,8 +105,25 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
                     const existing = await getDraft(progress.pieceDraftId);
                     if (existing && !cancelled) {
                         pieceDraftIdRef.current = existing.id;
-                        setDraft(existing);
-                        setStartingHtml(existing.html);
+                        let carriedHtml = existing.html;
+                        if (span.number === 6) {
+                            carriedHtml = injectSpan6Features(carriedHtml);
+                        } else if (span.number === 7 && !sp.span7Stripped) {
+                            carriedHtml = stripAleaReady(carriedHtml);
+                            updateBridgeProgress((cur) => ({
+                                ...cur,
+                                spans: {
+                                    ...cur.spans,
+                                    7: {
+                                        ...(cur.spans[7] ?? emptySpanProgress()),
+                                        span7Stripped: true,
+                                    },
+                                },
+                            }));
+                        }
+                        const carriedDraft = { ...existing, html: carriedHtml };
+                        setDraft(carriedDraft);
+                        setStartingHtml(carriedHtml);
                         setGridBaseSeed(existing.seed);
                         setHydrated(true);
                         return;
@@ -480,6 +502,14 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
             onReset={handleReset}
             onCopyContext={() => void handleCopyContext()}
             copiedContext={copiedContext}
+            onAddReady={
+                span.number === 7
+                    ? () => {
+                          setHtml(addAleaReady(draft.html));
+                          announce("Added alea.ready() to your code.");
+                      }
+                    : undefined
+            }
             onOpenTezos={() => setFlags((prev) => ({ ...prev, openedTezos: true }))}
             onSkipTezos={() => setFlags((prev) => ({ ...prev, skippedTezos: true }))}
             onOpenStudio={() => void handleOpenStudio()}
