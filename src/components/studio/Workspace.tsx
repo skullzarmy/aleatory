@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CodePane } from "./CodePane";
 import { Frame } from "./Frame";
@@ -12,13 +11,12 @@ import { Cost } from "./Cost";
 import { ParamsPanel } from "./ParamsPanel";
 import { MetadataPanel } from "./MetadataPanel";
 import { LibraryPicker } from "./LibraryPicker";
-import { useDeps } from "@/components/useDeps";
+import { useStudioWorkspace } from "./useStudioWorkspace";
 import { declaredIn } from "@/lib/libraries";
-import { getKind } from "@/lib/runtimes";
-import { saveDraft, randomSeed, checkDraftDetails, type Draft } from "@/lib/draft";
+import type { Draft } from "@/lib/draft";
 import { downloadText } from "@/lib/project";
 import { resolveParams } from "@/lib/params";
-import { detectParams, withParams } from "@/lib/detect";
+import { withParams } from "@/lib/detect";
 import { ArrowRight, Dice5, Download } from "lucide-react";
 
 /**
@@ -53,31 +51,26 @@ const TOOLS: { id: Tool; label: string }[] = [
 
 export function Workspace({ draft: initial }: { draft: Draft }) {
     const router = useRouter();
-    const [draft, setDraft] = useState(initial);
+    const {
+        draft,
+        update,
+        setHtml,
+        rollSeed,
+        persistNow,
+        values,
+        setValues,
+        saved,
+        error,
+        setError,
+        params,
+        deps,
+        depsReady,
+        depsError,
+        kind,
+        detailsStatus,
+    } = useStudioWorkspace(initial);
     const [tool, setTool] = useState<Tool>("preview");
-    const [values, setValues] = useState<Record<string, unknown>>({});
-    const [saved, setSaved] = useState(true);
     const [showPreflight, setShowPreflight] = useState(false);
-    // What the piece last threw. Cleared on every re-run, since the point of
-    // editing is that the previous error may be the one you just fixed.
-    const [error, setError] = useState<string | null>(null);
-
-    // Libraries the document declares, resolved once for the whole workspace
-    // and handed to every frame. A p5 sketch with no p5 draws nothing and says
-    // nothing about why, so the failure is surfaced rather than swallowed.
-    const { deps, ready: depsReady, error: depsError } = useDeps(draft.html);
-    const kind = getKind(draft.kindId);
-    const detailsStatus = useMemo(() => checkDraftDetails(draft), [draft]);
-
-    // Autosave. A draft that only survives an explicit save is a draft that
-    // gets lost.
-    useEffect(() => {
-        setSaved(false);
-        const t = setTimeout(() => {
-            void saveDraft(draft).then(() => setSaved(true));
-        }, 600);
-        return () => clearTimeout(t);
-    }, [draft]);
 
     // Code has its own column from lg up, so the tab is offered only below it.
     // Widening the window while that tab is open would otherwise leave the
@@ -90,37 +83,11 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
         return () => wide.removeEventListener("change", snap);
     }, []);
 
-    const update = useCallback((patch: Partial<Draft>) => {
-        setDraft((d) => ({ ...d, ...patch }));
-    }, []);
-
-    /**
-     * The declared parameters, read from the document every time it changes.
-     *
-     * Derived, never stored. The panel below writes them back into the file
-     * with `withParams`, exactly as the library picker writes its meta tags,
-     * so there is one source of truth and it is the artist's own document.
-     * ALEATORY-001 says a generator declares its own parameters; keeping a
-     * second copy beside it is what made a paste read nothing and what would
-     * make an export disagree with the panel.
-     */
-    const params = useMemo(() => detectParams(draft.html)?.params ?? [], [draft.html]);
-
-    const setHtml = useCallback(
-        (html: string) => {
-            setError(null);
-            update({ html });
-        },
-        [update],
-    );
-
     const handlePreflightPassed = useCallback(async () => {
-        const updated = { ...draft, preflightPassedHtml: draft.html };
-        setDraft(updated);
-        await saveDraft(updated);
+        await persistNow({ preflightPassedHtml: draft.html });
         setShowPreflight(false);
         router.push(`/studio/${draft.id}/publish`);
-    }, [draft, router]);
+    }, [draft.html, draft.id, persistNow, router]);
 
     return (
         // Full height, not a column of content. This is a workbench.
@@ -242,7 +209,7 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
                             </code>
                             <button
                                 type="button"
-                                onClick={() => update({ seed: randomSeed() })}
+                                onClick={rollSeed}
                                 className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs hover:bg-accent"
                             >
                                 <Dice5 size={12} aria-hidden />
@@ -353,12 +320,7 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
                                     values={values}
                                     onCompleted={(passed) => {
                                         if (passed) {
-                                            const updated = {
-                                                ...draft,
-                                                preflightPassedHtml: draft.html,
-                                            };
-                                            setDraft(updated);
-                                            void saveDraft(updated);
+                                            void persistNow({ preflightPassedHtml: draft.html });
                                         }
                                     }}
                                 />

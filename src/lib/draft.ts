@@ -61,6 +61,8 @@ export interface Draft {
     pendingUpload?: string;
     /** The HTML code that passed pre-flight checks. */
     preflightPassedHtml?: string;
+    /** Origin of this draft when created from a guided flow such as The Bridge. */
+    source?: "bridge";
 }
 
 /**
