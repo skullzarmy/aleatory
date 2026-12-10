@@ -113,7 +113,7 @@ export function PublishShell({ providers }: { providers: Provider[] }) {
                     <button
                         type="button"
                         onClick={() => setShowPreflight(true)}
-                        className="mt-3 inline-flex items-center rounded-md bg-destructive px-3 py-2 text-xs font-medium text-white hover:bg-destructive/90 coarse-touch-target"
+                        className="mt-3 inline-flex items-center rounded-md bg-destructive px-3 py-2 text-xs font-medium text-destructive-foreground hover:bg-destructive/90 coarse-touch-target"
                     >
                         Run pre-flight checks
                     </button>

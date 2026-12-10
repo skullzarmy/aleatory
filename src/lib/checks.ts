@@ -151,6 +151,9 @@ export function runOnce({
     return new Promise((resolve) => {
         const started = performance.now();
         const frame = document.createElement("iframe");
+        frame.title = "Conformance check runner";
+        frame.setAttribute("aria-hidden", "true");
+        frame.tabIndex = -1;
         frame.setAttribute("sandbox", "allow-scripts allow-downloads");
         frame.setAttribute("referrerpolicy", "no-referrer");
         frame.style.cssText =

@@ -29,6 +29,47 @@ export interface EditorTipBanner {
  * HTML is not valid HTML, so redrawing per keystroke shows the preview mostly
  * unfinished tags. Direct swatch picks and number drags commit live.
  */
+const lightContrastTheme = EditorView.theme({
+    "&": {
+        backgroundColor: "#ffffff",
+        color: "#17191c",
+    },
+    ".cm-gutters": {
+        backgroundColor: "#f4f5f7",
+        color: "#4b5263",
+        borderRight: "1px solid #d4d7de",
+    },
+    ".cm-activeLine": {
+        backgroundColor: "#f0f4ff",
+    },
+    ".cm-activeLineGutter": {
+        backgroundColor: "#e6ecfc",
+        color: "#17191c",
+    },
+});
+
+const darkContrastTheme = EditorView.theme(
+    {
+        "&": {
+            backgroundColor: "#16181e",
+            color: "#f4f4f6",
+        },
+        ".cm-gutters": {
+            backgroundColor: "#13151a",
+            color: "#9aa5b8",
+            borderRight: "1px solid #2b2f3a",
+        },
+        ".cm-activeLine": {
+            backgroundColor: "#1f232d",
+        },
+        ".cm-activeLineGutter": {
+            backgroundColor: "#1f232d",
+            color: "#f4f4f6",
+        },
+    },
+    { dark: true },
+);
+
 export function CodePane({
     value,
     onChange,
@@ -55,6 +96,7 @@ export function CodePane({
     tips?: readonly EditorTipBanner[];
 }) {
     const { resolvedTheme } = useTheme();
+    const [domIsDark, setDomIsDark] = useState(true);
     const [buffer, setBuffer] = useState(value);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
@@ -62,6 +104,16 @@ export function CodePane({
     const file = useRef<HTMLInputElement>(null);
     const cmRef = useRef<ReactCodeMirrorRef>(null);
     const exitSentinelRef = useRef<HTMLSpanElement>(null);
+
+    useEffect(() => {
+        const read = () => setDomIsDark(document.documentElement.classList.contains("dark"));
+        read();
+        const obs = new MutationObserver(read);
+        obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+        return () => obs.disconnect();
+    }, [resolvedTheme]);
+
+    const isDark = domIsDark;
 
     useEffect(() => {
         setBuffer(value);
@@ -125,6 +177,11 @@ export function CodePane({
         ariaLabel,
         lineWrapping,
     ]);
+
+    const editorTheme = useMemo(
+        () => (isDark ? [oneDark, darkContrastTheme] : lightContrastTheme),
+        [isDark],
+    );
 
     async function load(f: File) {
         setBusy(true);
@@ -241,7 +298,7 @@ export function CodePane({
                     value={buffer}
                     onChange={setBuffer}
                     extensions={extensions}
-                    theme={resolvedTheme === "light" ? "light" : oneDark}
+                    theme={editorTheme}
                     height="100%"
                     style={{ height: "100%", fontSize }}
                     basicSetup={{

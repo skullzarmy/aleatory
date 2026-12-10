@@ -106,9 +106,14 @@ class ColorSwatchWidget extends WidgetType {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "cm-alea-swatch";
-        btn.style.backgroundColor = this.hex;
         btn.setAttribute("aria-label", `Change color, currently ${this.hex}`);
         btn.dataset.aleaSwatch = this.hex;
+
+        const chip = document.createElement("span");
+        chip.className = "cm-alea-swatch-chip";
+        chip.style.backgroundColor = this.hex;
+        chip.setAttribute("aria-hidden", "true");
+        btn.append(chip);
 
         const picker = document.createElement("input");
         picker.type = "color";
@@ -129,7 +134,7 @@ class ColorSwatchWidget extends WidgetType {
                 changes: { from: currentFrom, to: currentTo, insert: normalized },
             });
             currentTo = currentFrom + normalized.length;
-            btn.style.backgroundColor = normalized;
+            chip.style.backgroundColor = normalized;
             btn.setAttribute("aria-label", `Change color, currently ${normalized}`);
             btn.dataset.aleaSwatch = normalized;
             this.onLiveCommit?.(view.state.doc.toString());
