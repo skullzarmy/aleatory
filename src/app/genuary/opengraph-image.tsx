@@ -108,9 +108,9 @@ export default function Image() {
                                 key={tag}
                                 style={{
                                     display: "flex",
-                                    background: "#421d15",
-                                    border: "2px solid #ff6b47",
-                                    color: "#ffb4a1",
+                                    background: "#202328",
+                                    border: "1px solid #3f4450",
+                                    color: "#f4f4f5",
                                     fontSize: 26,
                                     fontWeight: 700,
                                     padding: "8px 20px",

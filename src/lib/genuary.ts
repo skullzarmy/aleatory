@@ -188,8 +188,8 @@ export const GENUARY = {
         ] as readonly GenuaryStep[],
         exampleLabel: "Click a tag to copy",
         exampleTags: [GENUARY_TAG, "day-01"] as const,
-        permanenceTitle: "Tags are permanent",
-        permanenceWarning: "Tags can't be added after you publish. Check both before you sign.",
+        tipLabel: "Tip",
+        tip: "add both tags before you publish.",
     },
 
     grid: {
@@ -222,7 +222,7 @@ export const GENUARY = {
             {
                 id: "late",
                 question: "Can I enter a day late?",
-                answer: "Daily draws run at the end of each day (Jan N+1 00:00 UTC), so a late entry misses that day's draw. Late entries tagged for Genuary still count toward the event; final eligibility rules for weekly and finale prizes will be posted by Dec 18 and this FAQ will be updated then.",
+                answer: "Daily draws count generators sealed and tagged before that day's cutoff (Jan N+1 00:00 UTC), so a day-01 generator sealed after Day 1's cutoff misses Day 1's draw and shows as a late entry. Final eligibility rules for weekly and finale prizes will be posted by Dec 18 and this FAQ will be updated then.",
             },
             {
                 id: "collect",
@@ -232,7 +232,7 @@ export const GENUARY = {
             {
                 id: "entry",
                 question: "What counts as an entry?",
-                answer: `One generator with both ${GENUARY_TAG} and a day tag (day-01 through day-31). Matching is case-insensitive and trimmed, a generator with several day tags counts for its lowest day, and collaborations credit every confirmed creator.`,
+                answer: `One generator with both ${GENUARY_TAG} and a day tag (day-01 through day-31), sealed on or after Jan 1 00:00 UTC. We count entries from the blockchain at the end of each day (00:00 UTC), so a generator counts for the first day it qualifies, once. Matching is case-insensitive and trimmed, a generator with several day tags counts for its lowest day, and collaborations credit every confirmed creator.`,
                 link: {
                     label: "Read the tag spec",
                     href: `${BRAND.repo}/blob/main/docs/genuary/tags.md`,
