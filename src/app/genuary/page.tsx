@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { BRAND } from "@/lib/config";
-import { GENUARY } from "@/lib/genuary";
+import { GENUARY, formatTotalPoolLine } from "@/lib/genuary";
 import { GenuaryHero } from "@/components/genuary/GenuaryHero";
 import { HowToEnter } from "@/components/genuary/HowToEnter";
 import { DayGrid } from "@/components/genuary/DayGrid";
@@ -26,6 +26,8 @@ export const metadata: Metadata = {
 };
 
 export default function GenuaryPage() {
+    const totalPoolLine = formatTotalPoolLine();
+
     return (
         <div className="pb-16 sm:pb-20">
             {/* 1. What is this? */}
@@ -73,10 +75,15 @@ export default function GenuaryPage() {
                 <div className="max-w-2xl">
                     <h2
                         id="genuary-prizes-heading"
-                        className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+                        className="text-xs font-semibold uppercase tracking-wider text-genuary"
                     >
                         {GENUARY.prizes.heading}
                     </h2>
+                    {totalPoolLine && (
+                        <p className="mt-2 text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+                            {totalPoolLine}
+                        </p>
+                    )}
                     <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-base">
                         {GENUARY.prizes.summary}{" "}
                         <a

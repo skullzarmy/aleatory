@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 import { BRAND } from "@/lib/config";
-import { GENUARY } from "@/lib/genuary";
+import { GENUARY, formatTotalPoolLine } from "@/lib/genuary";
 import { hashSeed, renderOgGenerativeSvg } from "@/lib/genuary-art";
 import { renderLogo } from "@/lib/logo";
 
@@ -19,6 +19,7 @@ export default function Image() {
     ).toString("base64")}`;
 
     const host = BRAND.url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+    const totalPoolLine = formatTotalPoolLine();
 
     return new ImageResponse(
         <div
@@ -98,11 +99,24 @@ export default function Image() {
                         <span style={{ color: "#ff6b47" }}>{GENUARY.hero.displayYear}</span>
                     </div>
 
-                    <div style={{ fontSize: 28, color: "#d4d4d8", marginTop: 6 }}>
+                    <div style={{ fontSize: 28, color: "#d4d4d8", marginTop: 4 }}>
                         {GENUARY.meta.ogTagline}
                     </div>
 
-                    <div style={{ display: "flex", gap: 14, marginTop: 14 }}>
+                    {totalPoolLine && (
+                        <div
+                            style={{
+                                fontSize: 32,
+                                fontWeight: 700,
+                                color: "#ffffff",
+                                letterSpacing: -0.5,
+                            }}
+                        >
+                            {totalPoolLine}
+                        </div>
+                    )}
+
+                    <div style={{ display: "flex", gap: 14, marginTop: 8 }}>
                         {GENUARY.howToEnter.exampleTags.map((tag) => (
                             <div
                                 key={tag}
