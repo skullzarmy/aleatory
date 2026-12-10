@@ -215,10 +215,37 @@ body {
             border-left: 4px solid Highlight;
         }
 
+        .bridge-tab[aria-selected="true"]::after {
+            border-bottom-color: Highlight;
+        }
+
         :focus-visible {
             outline: 2px solid Highlight;
             outline-offset: 2px;
         }
+    }
+
+    /* Non-color border indicator for active tabs so selection holds in forced-colors mode (WCAG 1.4.1). */
+    .bridge-tab {
+        position: relative;
+        color: hsl(var(--muted-foreground));
+    }
+
+    .bridge-tab[aria-selected="true"] {
+        color: hsl(var(--foreground));
+    }
+
+    .bridge-tab[aria-selected="true"]::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        border-bottom: 3px solid #3c67dd;
+    }
+
+    .dark .bridge-tab[aria-selected="true"]::after {
+        border-bottom-color: #6084e9;
     }
 
     /* Netlify injects a 48px fixed Deploy Preview Drawer at the bottom of
