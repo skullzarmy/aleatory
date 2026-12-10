@@ -80,8 +80,25 @@ function readThemeVars(varName: string): { light: string; dark: string } {
 
 console.log("\nGenuary 2027\n");
 
-test("prize amounts are hidden by default", () => {
+test("prize amounts are hidden by default and structure matches 31 daily, 4 weekly, 1 grand", () => {
     assert.equal(GENUARY.prizes.showAmounts, false);
+    assert.deepEqual(
+        GENUARY.prizes.tiers.map((t) => [t.id, t.amount]),
+        [
+            ["daily", "30 tez / day"],
+            ["weekly", "250 tez / week"],
+            ["grand", "1,050 tez"],
+        ],
+    );
+    assert.deepEqual(
+        GENUARY.prizes.weeks.map((w) => [w.startDay, w.endDay]),
+        [
+            [1, 7],
+            [8, 14],
+            [15, 21],
+            [22, 31],
+        ],
+    );
 });
 
 test("hero and meta pull brand name from BRAND", () => {
@@ -121,6 +138,7 @@ test("copy constraints: hero <= 20 words, no jargon above FAQ, no em dashes", ()
         !/permanent|can't be added|cannot be added/i.test(allGenuaryCopy),
         "Genuary copy must not claim tags are permanent or cannot be added after publishing",
     );
+    assert.ok(!/\bfinale\b/i.test(allGenuaryCopy), "Genuary copy must use grand prize");
 });
 
 test("formatDayTag zero-pads days 1 through 31", () => {
