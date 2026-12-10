@@ -20,6 +20,7 @@ export function Frame({
     values,
     deps,
     className,
+    title = "Preview",
     onReady,
     onViolation,
     onError,
@@ -31,6 +32,7 @@ export function Frame({
     /** Library sources, already resolved, inlined ahead of the artist's code. */
     deps?: string[];
     className?: string;
+    title?: string;
     onReady?: () => void;
     onViolation?: (kind: string, detail: string) => void;
     onError?: (message: string) => void;
@@ -48,7 +50,7 @@ export function Frame({
             deps={deps}
             liveClock
             className={className}
-            title="Preview"
+            title={title}
             onReady={() => onReady?.()}
             onViolation={onViolation}
             onError={onError}
