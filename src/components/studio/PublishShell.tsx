@@ -10,6 +10,7 @@ import type { Provider } from "@/lib/providers";
 import { useDeps } from "@/components/useDeps";
 import { DeployForm } from "./DeployForm";
 import { PreflightModal } from "./PreflightModal";
+import { CoverPicker } from "./CoverPicker";
 
 // Validated here because a broken parameter declaration, once deployed, can't
 // be corrected: the fields on the deploy form marked permanent are permanent.
@@ -67,8 +68,41 @@ export function PublishShell({ providers }: { providers: Provider[] }) {
                 changed.
             </p>
 
+            {!draft.cover?.uri && (
+                <section
+                    aria-labelledby="publish-cover-heading"
+                    className="mt-6 rounded-lg border border-border bg-card-background p-4"
+                >
+                    <h2 id="publish-cover-heading" className="text-sm font-semibold">
+                        Choose a cover image
+                    </h2>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                        Pick a seed below and pin it as your generator&apos;s preview image before
+                        publishing.
+                    </p>
+                    <div className="mt-4">
+                        <CoverPicker
+                            html={draft.html}
+                            params={detectParams(draft.html)?.params ?? []}
+                            deps={deps}
+                            baseSeed={draft.seed}
+                            initialCover={draft.cover ?? null}
+                            onCaptured={(cover) => {
+                                const updated = { ...draft, cover: cover ?? undefined };
+                                setDraft(updated);
+                                void saveDraft(updated);
+                            }}
+                        />
+                    </div>
+                </section>
+            )}
+
             {(draft.preflightPassedHtml !== draft.html || !draft.cover?.uri) && (
-                <div className="mt-6 rounded-lg border border-destructive/40 bg-destructive/10 p-4">
+                <div
+                    role="region"
+                    aria-label="Pre-flight requirement"
+                    className="mt-6 rounded-lg border border-destructive/40 bg-destructive/10 p-4"
+                >
                     <p className="text-sm font-medium">Pre-flight checks required</p>
                     <p className="mt-1 text-xs text-muted-foreground">
                         {!draft.cover?.uri
@@ -79,7 +113,7 @@ export function PublishShell({ providers }: { providers: Provider[] }) {
                     <button
                         type="button"
                         onClick={() => setShowPreflight(true)}
-                        className="mt-3 inline-block rounded-md bg-destructive px-3 py-1.5 text-xs font-medium text-white hover:bg-destructive/90"
+                        className="mt-3 inline-flex items-center rounded-md bg-destructive px-3 py-2 text-xs font-medium text-white hover:bg-destructive/90 coarse-touch-target"
                     >
                         Run pre-flight checks
                     </button>
