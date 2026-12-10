@@ -80,9 +80,19 @@ interface DrawOp {
     hex: string;
 }
 
+function extractInlineScript(html: string): string | null {
+    const open = "<script>";
+    const close = "</script>";
+    const start = html.indexOf(open);
+    if (start === -1) return null;
+    const end = html.indexOf(close, start + open.length);
+    if (end === -1) return null;
+    return html.slice(start + open.length, end);
+}
+
 function executeSketch(html: string, seed: string): { ops: DrawOp[]; ready: boolean } {
-    const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(html);
-    if (!scriptMatch) throw new Error("No <script> block in sketch");
+    const scriptBody = extractInlineScript(html);
+    if (!scriptBody) throw new Error("No <script> block in sketch");
     const ops: DrawOp[] = [];
     let currentFill = "#000000";
     let pendingArc: { x: number; y: number; r: number } | null = null;
@@ -147,7 +157,7 @@ function executeSketch(html: string, seed: string): { ops: DrawOp[]; ready: bool
             getElementById: () => canvas,
         },
     };
-    vm.runInNewContext(scriptMatch[1], sandbox);
+    vm.runInNewContext(scriptBody, sandbox);
     return { ops, ready: wasReady() };
 }
 

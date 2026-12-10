@@ -44,8 +44,18 @@ vm.runInNewContext(`${coreSrc}\nthis.xmur3 = xmur3; this.sfc32 = sfc32;`, coreSa
 const xmur3 = coreSandbox.xmur3 as (str: string) => () => number;
 const sfc32 = coreSandbox.sfc32 as (a: number, b: number, c: number, d: number) => () => number;
 
+function extractInlineScript(html: string): string | null {
+    const open = "<script>";
+    const close = "</script>";
+    const start = html.indexOf(open);
+    if (start === -1) return null;
+    const end = html.indexOf(close, start + open.length);
+    if (end === -1) return null;
+    return html.slice(start + open.length, end);
+}
+
 function runSketchInVm(html: string, seed: string) {
-    const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1];
+    const script = extractInlineScript(html);
     assert.ok(script, "sketch contains inline <script>");
     const ops: string[] = [];
     let ready = false;
@@ -305,8 +315,9 @@ test("every /bridge link stays on aleatory.art (aside from the Discord help link
     for (const file of files) {
         const src = readFileSync(file, "utf8");
         for (const m of src.matchAll(/href=["'](https?:\/\/[^"']+)["']/g)) {
+            const parsed = new URL(m[1]);
             assert.ok(
-                m[1].startsWith("https://aleatory.art"),
+                parsed.protocol === "https:" && parsed.hostname === "aleatory.art",
                 `unexpected external href "${m[1]}" in ${file}`,
             );
         }
