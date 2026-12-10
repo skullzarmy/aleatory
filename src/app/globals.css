@@ -113,9 +113,112 @@ body {
 
     /* 2.4.11 Focus Not Obscured. The header is sticky, so an element focused
        by keyboard would otherwise scroll to the top edge and land underneath
-       it. */
+       it. Reserve bottom space too when compact bottom tab bars are present. */
     :root {
         scroll-padding-top: 6rem;
+        scroll-padding-bottom: 5rem;
+    }
+
+    /* Touch targets at least 44x44px on coarse pointers (WCAG 2.5.8 & mobile ergonomics). */
+    @media (pointer: coarse) {
+        .coarse-touch-target {
+            min-height: 44px;
+            min-width: 44px;
+        }
+    }
+
+    /* CodeMirror interactive swatch, draggable number, setup bar, and step highlight styles. */
+    .cm-alea-swatch-wrap {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        vertical-align: middle;
+        margin-right: 0.35em;
+    }
+
+    .cm-alea-swatch {
+        position: relative;
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        min-width: 14px;
+        min-height: 14px;
+        border-radius: 3px;
+        border: 1.5px solid hsl(var(--foreground) / 0.55);
+        cursor: pointer;
+        vertical-align: middle;
+        forced-color-adjust: none;
+    }
+
+    @media (pointer: coarse) {
+        .cm-alea-swatch::before {
+            content: "";
+            position: absolute;
+            inset: -14px;
+        }
+    }
+
+    .cm-alea-swatch-input {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    .cm-alea-number {
+        cursor: ew-resize;
+        touch-action: pan-y;
+        text-decoration: underline dotted hsl(var(--foreground) / 0.55);
+        text-underline-offset: 3px;
+        border-radius: 2px;
+        padding: 0 1px;
+    }
+
+    .cm-alea-number:hover {
+        background-color: hsl(224 70% 55% / 0.18);
+    }
+
+    .cm-alea-step-line {
+        background-color: hsl(224 70% 55% / 0.12);
+        border-left: 3px solid #3c67dd;
+    }
+
+    .cm-alea-setup-bar {
+        padding: 4px 8px;
+        border-bottom: 1px solid hsl(var(--border));
+        background-color: hsl(var(--muted) / 0.55);
+    }
+
+    .cm-alea-setup-toggle {
+        font-family: inherit;
+        font-size: 12px;
+        color: hsl(var(--muted-foreground));
+        background: transparent;
+        border: 1px solid hsl(var(--border));
+        border-radius: 4px;
+        padding: 2px 8px;
+        cursor: pointer;
+    }
+
+    .cm-alea-setup-toggle:hover {
+        color: hsl(var(--foreground));
+    }
+
+    @media (forced-colors: active) {
+        .cm-alea-swatch {
+            border: 2px solid ButtonText;
+            forced-color-adjust: none;
+        }
+
+        .cm-alea-step-line {
+            border-left: 4px solid Highlight;
+        }
+
+        :focus-visible {
+            outline: 2px solid Highlight;
+            outline-offset: 2px;
+        }
     }
 
     /* Netlify injects a 48px fixed Deploy Preview Drawer at the bottom of
