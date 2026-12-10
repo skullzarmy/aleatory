@@ -29,10 +29,18 @@ export function typicalPublishCostRangeTez(): { readonly min: string; readonly m
 const PUBLISH_COST = typicalPublishCostRangeTez();
 
 export interface GenuaryPrizeTier {
-    readonly id: "daily" | "weekly" | "finale";
+    readonly id: "daily" | "weekly" | "grand";
     readonly label: string;
     readonly summary: string;
     readonly amount: string;
+}
+
+export interface GenuaryWeek {
+    readonly week: 1 | 2 | 3 | 4;
+    readonly label: string;
+    readonly range: string;
+    readonly startDay: number;
+    readonly endDay: number;
 }
 
 export interface GenuaryCredit {
@@ -143,8 +151,14 @@ export const GENUARY = {
         showAmounts: false as boolean,
         // Set when the public payout wallet address is finalized.
         payoutWallet: "",
-        summary: "Prizes every day, every week, and at the finale, funded by",
+        summary: "Prizes every day, every week, and a grand prize, funded by",
         closer: "And whatever you make stays on chain, rendering, for as long as Tezos does.",
+        weeks: [
+            { week: 1, label: "Week 1", range: "Jan 1–7", startDay: 1, endDay: 7 },
+            { week: 2, label: "Week 2", range: "Jan 8–14", startDay: 8, endDay: 14 },
+            { week: 3, label: "Week 3", range: "Jan 15–21", startDay: 15, endDay: 21 },
+            { week: 4, label: "Week 4", range: "Jan 22–31", startDay: 22, endDay: 31 },
+        ] as readonly GenuaryWeek[],
         tiers: [
             {
                 id: "daily",
@@ -155,14 +169,14 @@ export const GENUARY = {
             {
                 id: "weekly",
                 label: "Weekly picks",
-                summary: "The jury's favorite each week.",
-                amount: "200 tez / week",
+                summary: "The jury's favorite each week (Jan 1–7, 8–14, 15–21, 22–31).",
+                amount: "250 tez / week",
             },
             {
-                id: "finale",
-                label: "Finale",
-                summary: "Three awards for the month's best work.",
-                amount: "500 / 300 / 200 tez",
+                id: "grand",
+                label: "Grand prize",
+                summary: "One award for the best work of the month.",
+                amount: "1,050 tez",
             },
         ] as readonly GenuaryPrizeTier[],
     },
@@ -222,7 +236,7 @@ export const GENUARY = {
             {
                 id: "late",
                 question: "Can I enter a day late?",
-                answer: "Daily draws count generators sealed and tagged before that day's cutoff (Jan N+1 00:00 UTC), so a day-01 generator sealed after Day 1's cutoff misses Day 1's draw and shows as a late entry. Final eligibility rules for weekly and finale prizes will be posted by Dec 18 and this FAQ will be updated then.",
+                answer: "Daily draws count generators sealed and tagged before that day's cutoff (Jan N+1 00:00 UTC), so a day-01 generator sealed after Day 1's cutoff misses Day 1's draw and shows as a late entry. Full rules for weekly picks and the grand prize will be posted with the announcement on Dec 28.",
             },
             {
                 id: "collect",
