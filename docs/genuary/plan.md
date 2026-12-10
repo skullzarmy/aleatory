@@ -48,7 +48,7 @@ Total estimated effort: **~4.5 days** for Must items (#1, #2, #3, #4, #7) plus *
     1. Event header + today's prompt card (during Jan 1 to 31 UTC) with direct "Enter Day N in Studio" CTA.
     2. 31-day grid showing all 31 days:
        - **Future days** (`day > todayUtc`): day number and `"Revealed Jan N"` (no prompt text ever sent in HTML or RSC payload).
-       - **Today & past days** (`day <= todayUtc`): prompt text, entry count (matching generators), entrant count (distinct confirmed creator wallets), daily draw winner badge when a result JSON exists, and weekly/finale jury pick badge when set.
+       - **Today & past days** (`day <= todayUtc`): prompt text, entry count (matching generators), entrant count (distinct confirmed creator wallets), daily draw winner badge when a result JSON exists, and weekly pick or grand prize badge when set.
        - Expanding or selecting a day (either inline disclosure or `/genuary?day=NN` / anchor section) renders the day's entry thumbnails reusing `src/components/generator/GeneratorCard.tsx` and `src/components/feed/AutoGrid.tsx` so cards match the main catalog.
     3. Display filtering: hide generators listed in `src/lib/blocklist.ts` from rendered cards while keeping on-chain counts honest (with a subtle footnote when any hidden generator is included in chain counts).
     4. Keep how-to-enter, rules, prizes (still respecting `showAmounts`), and credits accessible below the hub.
@@ -107,22 +107,20 @@ Total estimated effort: **~4.5 days** for Must items (#1, #2, #3, #4, #7) plus *
     2. Paginate all generators originated by those factories that are sealed (`code_sealed === true`) at day `N`'s cutoff block and were sealed on or after `--start` (`2027-01-01T00:00:00Z`).
     3. Fetch each candidate generator's metadata `content` and confirmed creators (`collab.confirmed` or `[administrator]`) at day `N`'s cutoff block via TzKT historical big_map/storage queries.
     4. Filter with `parseGenuaryDay(tags) === N`, excluding any generator that already qualified at an earlier day's cutoff (first qualifying day only).
-    5. Read prior `day-01.json`..`day-(N-1).json` from `--results-dir` to count existing draw wins per wallet.
-    6. Read committed invited-artist config (`(new) docs/genuary/invited.json`, valid when empty `[]`) to find anchor-day exclusions for day `N`.
-    7. Exclude wallets with `wins >= 2` (`reason: "max-wins"`) and invited artists on their anchor day (`reason: "invited-anchor-day"`).
-    8. Sort eligible addresses ascending (`a < b ? -1 : a > b ? 1 : 0`).
-    9. Query TzKT `/v1/blocks?timestamp.ge={cutoff}&sort.asc=level&limit=1` to obtain the first block with `timestamp >= cutoff` (fail clearly if the cutoff block has not been baked yet).
-    10. Compute `sha256(seed + ":" + N)` (UTF-8, lowercase hex) and `BigInt("0x" + digest) % BigInt(eligible.length)` (or reserve result if `eligible.length === 0`).
-    11. Print every input, exclusion, blocklist note, digest, index, and winner; when `--write` is passed, emit `day-NN.json` and a human-readable `day-NN.md` summary into `docs/genuary/results/`.
+    5. Read prior `day-01.json`..`day-(N-1).json` from `--results-dir` to count existing draw wins per wallet and carry forward any rollover from an empty prior day.
+    6. Exclude wallets with `wins >= 2` (`reason: "max-wins"`). Invited artists choose their own days and are eligible for every prize.
+    7. Sort eligible addresses ascending (`a < b ? -1 : a > b ? 1 : 0`).
+    8. Query TzKT `/v1/blocks?timestamp.ge={cutoff}&sort.asc=level&limit=1` to obtain the first block with `timestamp >= cutoff` (fail clearly if the cutoff block has not been baked yet).
+    9. Compute `sha256(seed + ":" + N)` (UTF-8, lowercase hex) and `BigInt("0x" + digest) % BigInt(eligible.length)` (if `eligible.length === 0`, record a rollover into day `N+1`, or into the grand prize on Day 31).
+    10. Print every input, exclusion, blocklist note, digest, index, rollover, and winner; when `--write` is passed, emit `day-NN.json` and a human-readable `day-NN.md` summary into `docs/genuary/results/`.
 - **Files touched**:
   - Existing: `package.json` (add draw & draw test scripts), `biome.json` (if keeping `.ts` under `scripts/`)
-  - Planned new: `(new) scripts/genuary-draw.ts` (or `.mts`), `(new) scripts/genuary-draw.test.ts`, `(new) docs/genuary/invited.json` (empty list initially), `(new) docs/genuary/results/README.md`
-- **Data source**: Public TzKT REST API (`https://api.tzkt.io` on mainnet, `https://api.shadownet.tzkt.io` on shadownet) + committed prior result files in `docs/genuary/results/` + committed invited-artist config. No keys or credentials required.
+  - Planned new: `(new) scripts/genuary-draw.ts` (or `.mts`), `(new) scripts/genuary-draw.test.ts`, `(new) docs/genuary/results/README.md`
+- **Data source**: Public TzKT REST API (`https://api.tzkt.io` on mainnet, `https://api.shadownet.tzkt.io` on shadownet) + committed prior result files in `docs/genuary/results/`. No keys or credentials required.
 - **Tests**: Deterministic unit tests with fixture chain data covering:
   - Sorting order and `BigInt` modulo arithmetic against precomputed SHA-256 test vectors
-  - 2-win cap exclusion across prior days
-  - Invited artist anchor-day exclusion (and eligibility on non-anchor days)
-  - Empty eligible list -> reserve outcome
+  - 2-win cap exclusion across prior days (`max-wins`)
+  - Empty eligible list -> rollover to next day's draw, and Day 31 rollover to grand prize
   - Multiple entries by one wallet on the same day -> counted once
   - Collaborative generator -> all confirmed creators entered, unconfirmed creators excluded
   - Blocklisted generator -> retained in counts with explicit `displayBlocked` note
@@ -176,16 +174,16 @@ Total estimated effort: **~4.5 days** for Must items (#1, #2, #3, #4, #7) plus *
 - **Approach**:
   - Define strict TypeScript schemas and JSON validation for:
     - Daily draw results: committed files `day-01.json`..`day-31.json` in `docs/genuary/results/` (written by Item #4).
-    - Weekly and finale jury picks: committed file `jury.json` in `docs/genuary/results/` holding `{ weekly: JuryPick[], finale: JuryPick[] }`, where each entry carries `id`, `label` (for example `"Week 1"`, `"1st Place"`), `wallet`, `generator`, `note`, `prize` (optional/gated by `showAmounts`), and optional `day` + `payoutOpHash`.
+    - Weekly picks and grand prize: committed file `jury.json` in `docs/genuary/results/` holding `{ weekly: JuryPick[], grand: JuryPick | null }` (4 weekly picks covering Jan 1–7, 8–14, 15–21, and 22–31, plus 1 grand prize), where each entry carries `id`, `label` (for example `"Week 1"`, `"Grand Prize"`), `wallet`, `generator`, `note`, `prize` (optional/gated by `showAmounts`), and optional `day` + `payoutOpHash`.
   - Load both daily results and `jury.json` server-side from disk (`node:fs`) in a pure results loader module, validating entries defensively so a partially populated or empty `jury.json` renders cleanly without breaking `/genuary`.
   - Render on `/genuary`:
     - Daily draw winners inline on each day's card and detail view, linking to the winning wallet (`/wallet/[address]`), the public verification summary (`docs/genuary/results/day-NN.md` on GitHub), and TzKT block hash.
-    - Dedicated "Jury picks & finale awards" section displaying weekly picks and finale awards with generator thumbnail/link, credited wallet (`AccountLink`), jury note, and prize (when `showAmounts` is enabled).
+    - Dedicated "Weekly picks & grand prize" section displaying weekly picks and the grand prize with generator thumbnail/link, credited wallet (`AccountLink`), jury note, and prize (when `showAmounts` is enabled).
 - **Files touched**:
   - Phase 1 modules: `(phase 1) src/app/genuary/page.tsx`, `(phase 1) src/lib/genuary.ts`
-  - Planned new: `(new) docs/genuary/results/jury.json` (initialized empty `{ "weekly": [], "finale": [] }`), `(new) src/lib/genuary-results.ts`, `(new) src/lib/genuary-results.test.ts`, `(new) src/components/genuary/ResultsSection.tsx`
+  - Planned new: `(new) docs/genuary/results/jury.json` (initialized empty `{ "weekly": [], "grand": null }`), `(new) src/lib/genuary-results.ts`, `(new) src/lib/genuary-results.test.ts`, `(new) src/components/genuary/ResultsSection.tsx`
 - **Data source**: Committed JSON files in `docs/genuary/results/` read server-side from the repo checkout; generator names/covers resolved via existing `src/lib/generator.ts` / `src/lib/tzkt.ts`.
-- **Tests**: Schema validation tests in `(new) src/lib/genuary-results.test.ts` (empty files, partial weeks, valid weekly/finale entries, invalid addresses rejected, prize amount visibility flag respected).
+- **Tests**: Schema validation tests in `(new) src/lib/genuary-results.test.ts` (empty files, partial weeks, valid weekly/grand entries, invalid addresses rejected, prize amount visibility flag respected).
 - **Risk**:
   - Next.js serverless packaging on Netlify might omit `docs/genuary/results/*.json` from the function bundle if loaded with dynamic `fs.readFileSync(path.join(...))` without `outputFileTracingIncludes` (or static imports). Mitigation: verify `next build` + Netlify trace includes `docs/genuary/results/**` (or configure `outputFileTracingIncludes` in `next.config.ts`), and test against a real `next build && next start` locally.
 - **Estimate**: 0.75 day.
@@ -195,10 +193,10 @@ Total estimated effort: **~4.5 days** for Must items (#1, #2, #3, #4, #7) plus *
 ## Sequencing and PR plan
 
 1. **PR A (Must, Item #3)**: Server-only prompt loader (`GENUARY_PROMPTS_JSON`) + `.env.example` + tests.
-2. **PR B (Must, Item #4)**: Standalone draw script + `(new) docs/genuary/invited.json` + `docs/genuary/results/` scaffold + tests.
+2. **PR B (Must, Item #4)**: Standalone draw script + `docs/genuary/results/` scaffold + tests.
 3. **PR C (Must, Item #7)**: Results loader + `jury.json` schema + tests.
 4. **PR D (Must, Item #2 + #7 UI)**: Paginated TzKT generator fetch + live `/genuary` 31-day hub displaying prompts, chain counts, entry cards, draw winners, and jury picks.
-5. **PR E (Must, Item #1)**: Studio Genuary pre-fill (from `/genuary` day cards and Studio UI) + pre-publish permanence warning + tests.
+5. **PR E (Must, Item #1)**: Studio Genuary pre-fill (from `/genuary` day cards and Studio UI) + pre-publish tag reminder + tests.
 6. **PR F (Should, Item #5)**: Participation tracker on `/genuary` (address / `.tez` lookup) and `/wallet/[address]`.
 7. **PR G (Should, Item #6)**: Genuary `ShareButtons` preset + per-generator Genuary OG image route.
 
@@ -270,6 +268,6 @@ Inspecting the contracts, indexer client, and site configuration surfaced the fo
 - [ ] **Event configuration values** (can stay placeholders until ready):
   - When prize amounts may be flipped public (`showAmounts: true`).
   - Public payout wallet address (`payoutWallet`).
-  - Jury names and invited-artist wallet addresses + anchor days (`invited.json`).
+  - Jury names and invited-artist names (for display/credits; invited artists choose their own days and are eligible for every prize).
   - Official Genuary 2027 prompt list (or fallback list) to populate `GENUARY_PROMPTS_JSON` in Netlify.
   - Any changes to Art on Tezos credit copy or links.

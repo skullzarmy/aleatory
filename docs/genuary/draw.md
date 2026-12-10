@@ -7,11 +7,11 @@ For entry tag rules, see [tags.md](tags.md).
 ## Draw method
 
 1. Entrants for day N are the distinct confirmed creator wallets with at least one generator that qualifies for day N at day N's cutoff block (default **Jan N+1 00:00 UTC**, kept in config): sealed on or after `2027-01-01 00:00 UTC`, carrying `genuary27` and `day-NN` at that cutoff block, and not already counted for an earlier day (see [tags.md](tags.md)).
-2. Remove wallets that already have 2 draw wins, and invited artists on their own anchor days. The invited-artist list and anchor days live in a committed config file; an empty list is valid.
+2. Remove wallets that already have 2 draw wins. Invited artists choose their own days and are eligible for every prize.
 3. Sort the remaining addresses ascending (plain string compare).
 4. Seed: the hash of the first block with timestamp ≥ the cutoff.
 5. Winner index = `BigInt('0x' + sha256(seed + ':' + N)) % count`.
-6. If there are no eligible entrants, there's no winner, and the prize goes to the reserve.
+6. If there are no eligible entrants, there's no winner, and that day's prize rolls into the next day's draw (Day 31's prize rolls into the grand prize).
 
 ## Exact encoding and verification rules
 
@@ -43,7 +43,7 @@ Each daily draw run prints and records:
 - The day number `N`, UTC cutoff timestamp, Tezos block level, block timestamp, and block hash (`seed`).
 - Every factory queried (deduplicated from the Router contract).
 - Every matching entry (generator address, origination time, tags, confirmed creators, and whether the generator is on `src/lib/blocklist.ts` for display hiding).
-- The full entrant list before exclusions, every excluded wallet with its exact reason (`max-wins` or `invited-anchor-day`), and the final sorted eligible list.
-- The computed SHA-256 digest, winner index, and winning wallet (or reserve notice when `count === 0`).
+- The full entrant list before exclusions, every excluded wallet with its exact reason (`max-wins`), and the final sorted eligible list.
+- The computed SHA-256 digest, winner index, and winning wallet (or rollover notice when `count === 0`, rolling into day `N+1` or the grand prize on Day 31).
 
 `src/lib/blocklist.ts` governs website display only. On-chain entries are never silently omitted from counts or draws; any entry matching the display blocklist is flagged explicitly in the draw output.
