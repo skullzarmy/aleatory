@@ -318,6 +318,7 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
                                     seed={draft.seed}
                                     params={params}
                                     values={values}
+                                    showModeToggle
                                     onCompleted={(passed) => {
                                         if (passed) {
                                             void persistNow({ preflightPassedHtml: draft.html });
