@@ -97,7 +97,7 @@
     },
     "devDependencies": {
         "@biomejs/biome": "2.6.10",
-        "@netlify/plugin-nextjs": "5.16.10",
+        "@netlify/plugin-nextjs": "5.16.11",
         "@tailwindcss/postcss": "4.3.5",
         "@taquito/signer": "^25.2.0",
         "@types/node": "26.6.11",
