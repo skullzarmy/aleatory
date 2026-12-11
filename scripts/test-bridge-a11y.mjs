@@ -130,8 +130,22 @@ const ISOLATE_CSP = [
 ].join("; ");
 
 const server = spawn("npx", ["next", "start", "-H", "127.0.0.1", "-p", String(PORT)], {
-    stdio: "pipe",
+    stdio: "ignore",
+    detached: true,
 });
+
+function killGroup(child) {
+    if (!child?.pid) return;
+    try {
+        process.kill(-child.pid, "SIGTERM");
+    } catch {
+        try {
+            child.kill("SIGTERM");
+        } catch {
+            // Already exited.
+        }
+    }
+}
 
 const violations = [];
 let checksRun = 0;
@@ -150,7 +164,7 @@ try {
         ...(process.platform === "linux" ? ["--no-sandbox", "--disable-dev-shm-usage"] : []),
         "about:blank",
     ];
-    const chrome = spawn(CHROME, chromeFlags, { stdio: "ignore" });
+    const chrome = spawn(CHROME, chromeFlags, { stdio: "ignore", detached: true });
 
     try {
         await waitForUrl(`http://127.0.0.1:${debugPort}/json/version`);
@@ -795,10 +809,10 @@ try {
 
         cdp.close();
     } finally {
-        chrome.kill("SIGTERM");
+        killGroup(chrome);
     }
 } finally {
-    server.kill("SIGTERM");
+    killGroup(server);
 }
 
 console.log(`\nCompleted ${checksRun} responsive + axe-core WCAG 2.2 AA audits.`);
@@ -807,3 +821,4 @@ if (violations.length > 0) {
     process.exit(1);
 }
 console.log("ZERO violations across all viewports, themes, tabs, and Studio publish path.\n");
+process.exit(0);
