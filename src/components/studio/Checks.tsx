@@ -4,11 +4,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Circle, Info, Loader2 } from "lucide-react";
 import type { ParamSpec } from "@/lib/params";
 import { executeChecks, INITIAL_CHECKS, type Check, type CheckStatus } from "@/lib/checks";
+import {
+    checksKey,
+    createAutoRunController,
+    diffCheckPassingChanges,
+    type PlainCheckId,
+} from "@/lib/checks-autorun";
 import { BRIDGE_PLAIN_CHECKS } from "@/lib/bridge-content";
 import { COST_PER_BYTE, ORIGINATION_OVERHEAD_BYTES } from "@/lib/plan";
 import { formatTez } from "@/lib/utils";
-
-type PlainCheckId = "determinism" | "network" | "capture";
 
 function plainCopyFor(id: PlainCheckId, status: CheckStatus): { label: string; detail: string } {
     const entry = BRIDGE_PLAIN_CHECKS[id];
@@ -56,7 +60,10 @@ export function Checks({
     const [checks, setChecks] = useState<Check[]>(INITIAL_CHECKS);
     const [running, setRunning] = useState(false);
     const [plainMode, setPlainMode] = useState(plainLanguage);
-    const prevStatuses = useRef<Record<string, CheckStatus>>({});
+    const prevPassingRef = useRef<Record<string, boolean>>({});
+
+    const callbacksRef = useRef({ onCompleted, onResults, onCheckChange });
+    callbacksRef.current = { onCompleted, onResults, onCheckChange };
 
     useEffect(() => {
         setPlainMode(plainLanguage);
@@ -79,39 +86,54 @@ export function Checks({
                 deps,
                 onUpdate: setChecks,
             });
-            for (const item of results) {
-                const prev = prevStatuses.current[item.id];
-                const isPassing = item.status === "pass" || item.status === "warn";
-                const wasPassing = prev === "pass" || prev === "warn";
-                if (
-                    (item.id === "determinism" || item.id === "network" || item.id === "capture") &&
-                    prev !== item.status &&
-                    (prev !== undefined || item.status === "pass" || item.status === "fail")
-                ) {
-                    if (prev === undefined || isPassing !== wasPassing) {
-                        const label = BRIDGE_PLAIN_CHECKS[item.id].label;
-                        onCheckChange?.(label, isPassing);
-                    }
-                }
-                prevStatuses.current[item.id] = item.status;
+            const { nextPassing, changes } = diffCheckPassingChanges(
+                prevPassingRef.current,
+                results,
+            );
+            prevPassingRef.current = nextPassing;
+            for (const change of changes) {
+                callbacksRef.current.onCheckChange?.(
+                    BRIDGE_PLAIN_CHECKS[change.id].label,
+                    change.passing,
+                );
             }
-            onResults?.(results);
+            callbacksRef.current.onResults?.(results);
             const passed =
                 results.length > 0 &&
                 results.every((c) => c.status === "pass" || c.status === "warn");
-            onCompleted?.(passed);
+            callbacksRef.current.onCompleted?.(passed);
         } finally {
             setRunning(false);
         }
-    }, [html, seed, params, values, deps, onCompleted, onResults, onCheckChange]);
+    }, [html, seed, params, values, deps]);
+
+    const runRef = useRef(run);
+    runRef.current = run;
+
+    const controllerRef = useRef<ReturnType<typeof createAutoRunController> | null>(null);
+    if (!controllerRef.current) {
+        controllerRef.current = createAutoRunController({
+            debounceMs: 800,
+            timer: {
+                setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+                clearTimeout: (handle) => window.clearTimeout(handle as number),
+            },
+            onRun: async () => {
+                await runRef.current();
+            },
+        });
+    }
 
     useEffect(() => {
-        if (!autoRun) return;
-        const timer = window.setTimeout(() => {
-            void run();
-        }, 500);
-        return () => window.clearTimeout(timer);
-    }, [autoRun, run]);
+        const controller = controllerRef.current;
+        controller?.mount();
+        return () => controller?.dispose();
+    }, []);
+
+    const key = checksKey(html, seed);
+    useEffect(() => {
+        controllerRef.current?.sync(autoRun, key);
+    }, [autoRun, key]);
 
     const plainItems = useMemo(() => {
         const ids: PlainCheckId[] = ["determinism", "network", "capture"];
@@ -148,7 +170,7 @@ export function Checks({
                     )}
                     <button
                         type="button"
-                        onClick={() => void run()}
+                        onClick={() => controllerRef.current?.runManual(key)}
                         disabled={running}
                         className="shrink-0 rounded-md bg-alea-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-alea-700 disabled:opacity-60 sm:text-sm coarse-touch-target"
                     >
