@@ -51,6 +51,24 @@ jobs:
       - name: Build
         run: npm run build
 
+  bridge-a11y:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Accessibility and responsive audit
+        run: npm run test:bridge-a11y
+
   contracts:
     # Only when they change. SmartPy needs Python and the scenarios take
     # minutes, which is a long time to sit in front of a documentation fix.

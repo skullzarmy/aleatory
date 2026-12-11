@@ -7,18 +7,33 @@
 import assert from "node:assert/strict";
 import { existsSync, globSync, readFileSync } from "node:fs";
 import vm from "node:vm";
+import { EditorState, Transaction } from "@codemirror/state";
+import {
+    buildBridgeEditorExtensions,
+    clampDraggedNumber,
+} from "../components/studio/editorExtensions";
 import {
     BRIDGE_GLOSSARY,
     BRIDGE_SPANS,
     BRIDGE_TOTAL_SPANS,
     bridgeSpanTitle,
+    firstStepForGlossaryTerm,
 } from "./bridge-content";
 import {
+    BRIDGE_SETUP_MARKER,
     EMPTY_INTERACTION_FLAGS,
     evaluateSpanCompletion,
     parseSketchVariables,
 } from "./bridge-detect";
-import { emptyProgress, getResumeSpan, getSpanStatus } from "./bridge-progress";
+import {
+    applySpanReset,
+    emptyProgress,
+    getResumeSpan,
+    getSpanStatus,
+    recordSpanEntrySketch,
+} from "./bridge-progress";
+import { checksKey, createAutoRunController, diffCheckPassingChanges } from "./checks-autorun";
+import type { Check } from "./checks";
 import {
     BRIDGE_SKETCHES,
     addAleaReady,
@@ -27,10 +42,25 @@ import {
 } from "./bridge-sketches";
 
 let failures = 0;
-function test(name: string, fn: () => void) {
+const pending: Promise<void>[] = [];
+function test(name: string, fn: () => void | Promise<void>) {
     try {
-        fn();
-        console.log(`  ok   ${name}`);
+        const res = fn();
+        if (res && typeof (res as Promise<void>).then === "function") {
+            pending.push(
+                (res as Promise<void>)
+                    .then(() => {
+                        console.log(`  ok   ${name}`);
+                    })
+                    .catch((e) => {
+                        failures++;
+                        console.log(`  FAIL ${name}`);
+                        console.log(`       ${e instanceof Error ? e.message : String(e)}`);
+                    }),
+            );
+        } else {
+            console.log(`  ok   ${name}`);
+        }
     } catch (e) {
         failures++;
         console.log(`  FAIL ${name}`);
@@ -203,15 +233,35 @@ test("step completion rules stay unticked on starting sketches and fire when sol
 
     // Span 3
     const s3 = BRIDGE_SKETCHES[3];
-    const s3Solved = s3.reference.replace("#e4572e", "#112233");
     assert.deepEqual(
         evaluateSpanCompletion({
             spanNumber: 3,
-            currentHtml: s3Solved,
+            currentHtml: s3.start,
             startingHtml: s3.start,
             flags: EMPTY_INTERACTION_FLAGS,
         }),
-        { "s3-wobble": true, "s3-sizes": true, "s3-colors": true },
+        { "s3-wobble": false, "s3-sizes": false, "s3-match": false },
+    );
+    const s3EqualSizes = s3.start
+        .replace("const minSize = 20;", "const minSize = 50;")
+        .replace("const maxSize = 80;", "const maxSize = 50;");
+    assert.deepEqual(
+        evaluateSpanCompletion({
+            spanNumber: 3,
+            currentHtml: s3EqualSizes,
+            startingHtml: s3.start,
+            flags: EMPTY_INTERACTION_FLAGS,
+        }),
+        { "s3-wobble": false, "s3-sizes": true, "s3-match": true },
+    );
+    assert.deepEqual(
+        evaluateSpanCompletion({
+            spanNumber: 3,
+            currentHtml: s3.reference,
+            startingHtml: s3.start,
+            flags: { ...EMPTY_INTERACTION_FLAGS, sizesMatchedEqual: true },
+        }),
+        { "s3-wobble": true, "s3-sizes": true, "s3-match": true },
     );
 
     // Span 4
@@ -324,5 +374,267 @@ test("every /bridge link stays on aleatory.art (aside from the Discord help link
     }
 });
 
-console.log(failures === 0 ? "\nAll Bridge checks passed.\n" : `\n${failures} failure(s).\n`);
-process.exit(failures === 0 ? 0 : 1);
+test("start this step over keeps the artist's entry sketch on steps 5 to 8 and resets 1 to 4 to built-in", () => {
+    const artistStep5 = BRIDGE_SKETCHES[5].start.replace("#1d3557", "#112233");
+    const step6Entry = injectSpan6Features(artistStep5);
+    const { nextProgress: entered, resolvedEntryHtml } = recordSpanEntrySketch(
+        emptyProgress(),
+        6,
+        step6Entry,
+    );
+    assert.equal(resolvedEntryHtml, step6Entry);
+
+    // Simulate editing on step 6, then pressing "Start this step over".
+    const edited = step6Entry.replace("const minCount = 60;", "const minCount = 95;");
+    const afterEdit = {
+        ...entered,
+        spans: {
+            ...entered.spans,
+            6: {
+                ...entered.spans[6],
+                html: edited,
+                ticks: { "s6-goal": true },
+            },
+        },
+    };
+    const { nextProgress: afterReset, resetHtml } = applySpanReset(
+        afterEdit,
+        6,
+        BRIDGE_SKETCHES[6].start,
+    );
+    assert.equal(resetHtml, step6Entry, "step 6 reset restores the step 6 entry sketch");
+    assert.equal(afterReset.spans[6].html, step6Entry);
+    assert.equal(afterReset.spans[6].entryHtml, step6Entry);
+    assert.deepEqual(afterReset.spans[6].ticks, {});
+
+    // Steps 1 to 4 reset to their built-in starting sketch.
+    const { resetHtml: span2Reset } = applySpanReset(afterReset, 2, BRIDGE_SKETCHES[2].start);
+    assert.equal(span2Reset, BRIDGE_SKETCHES[2].start);
+});
+
+test("setup lock blocks user edits and drag-and-drop while allowing full-document replace", () => {
+    const doc = BRIDGE_SKETCHES[1].start;
+    const markerIdx = doc.indexOf(BRIDGE_SETUP_MARKER);
+    assert.ok(markerIdx > 0, "sketch has setup marker");
+    const editableStart = doc.indexOf("\n", markerIdx) + 1;
+    const state = EditorState.create({
+        doc,
+        extensions: buildBridgeEditorExtensions({ setupEndMarker: BRIDGE_SETUP_MARKER }),
+    });
+
+    // 1. Typing in setup is blocked.
+    const typed = state.update({
+        changes: { from: 5, to: 5, insert: "X" },
+        annotations: Transaction.userEvent.of("input.type"),
+    });
+    assert.equal(typed.state.doc.toString(), doc, "typing in setup must be blocked");
+
+    // 2. Deleting in setup is blocked.
+    const deleted = state.update({
+        changes: { from: 0, to: 10, insert: "" },
+        annotations: Transaction.userEvent.of("delete.backward"),
+    });
+    assert.equal(deleted.state.doc.toString(), doc, "deleting in setup must be blocked");
+
+    // 3. Drag-and-drop into setup (move.drop) is blocked.
+    const dropped = state.update({
+        changes: [
+            { from: editableStart + 2, to: editableStart + 6, insert: "" },
+            { from: 12, to: 12, insert: "drop" },
+        ],
+        annotations: Transaction.userEvent.of("move.drop"),
+    });
+    assert.equal(dropped.state.doc.toString(), doc, "drag-and-drop into setup must be blocked");
+
+    // 4. Partial change without userEvent touching setup is blocked.
+    const partial = state.update({
+        changes: { from: 10, to: 15, insert: "hack" },
+    });
+    assert.equal(partial.state.doc.toString(), doc, "partial edit touching setup must be blocked");
+
+    // 5. User paste replacing entire document (Select All + Paste) is blocked.
+    const pastedAll = state.update({
+        changes: { from: 0, to: doc.length, insert: "pasted" },
+        annotations: Transaction.userEvent.of("input.paste"),
+    });
+    assert.equal(pastedAll.state.doc.toString(), doc, "user full-doc paste must be blocked");
+
+    // 6. Editing below setup marker succeeds.
+    const validEdit = state.update({
+        changes: { from: editableStart, to: editableStart, insert: "// ok\n" },
+        annotations: Transaction.userEvent.of("input.type"),
+    });
+    assert.ok(validEdit.state.doc.toString().includes("// ok\n"));
+
+    // 7. External full-document replace (Start over / Import) succeeds.
+    const replacement = BRIDGE_SKETCHES[2].start;
+    const replaced = state.update({
+        changes: { from: 0, to: doc.length, insert: replacement },
+    });
+    assert.equal(replaced.state.doc.toString(), replacement);
+});
+
+test("clampDraggedNumber stops at zero for non-negative values and allows negative starts", () => {
+    assert.equal(clampDraggedNumber(0, -5), 0);
+    assert.equal(clampDraggedNumber(20, -10), 0);
+    assert.equal(clampDraggedNumber(0.05, -0.02), 0);
+    assert.equal(clampDraggedNumber(20, 35), 35);
+    assert.equal(clampDraggedNumber(-5, -12), -12);
+});
+
+test("glossary definitions are capitalized full sentences and map to derived steps", () => {
+    for (const entry of BRIDGE_GLOSSARY) {
+        assert.match(entry.definition, /^[A-Z]/, `${entry.id} starts with a capital letter`);
+        assert.match(entry.definition, /\.$/, `${entry.id} ends with a period`);
+        const step = firstStepForGlossaryTerm(entry.id);
+        assert.ok(step >= 1 && step <= BRIDGE_TOTAL_SPANS, `${entry.id} maps to step ${step}`);
+        assert.ok(
+            BRIDGE_SPANS[step - 1].glossaryTerms.includes(entry.id),
+            `${entry.id} appears in step ${step} glossaryTerms`,
+        );
+    }
+});
+
+test("Inside the code entries on steps 1 to 7 match real sketch lines and step 5+ omit wobble", () => {
+    for (const span of BRIDGE_SPANS) {
+        if (span.number <= 7) {
+            assert.ok(span.insideTheCode, `step ${span.number} has insideTheCode`);
+            const targetDoc =
+                span.number === 7
+                    ? BRIDGE_SKETCHES[7].reference
+                    : BRIDGE_SKETCHES[span.number].start;
+            for (const item of span.insideTheCode.items) {
+                for (const pat of item.matchLines) {
+                    assert.ok(
+                        targetDoc.includes(pat),
+                        `step ${span.number} insideTheCode pattern "${pat}" not found in sketch`,
+                    );
+                }
+            }
+        }
+        if (span.number >= 5) {
+            assert.ok(
+                !BRIDGE_SKETCHES[span.number].start.includes("wobble"),
+                `step ${span.number} start sketch must not contain wobble`,
+            );
+            assert.ok(
+                !BRIDGE_SKETCHES[span.number].reference.includes("wobble"),
+                `step ${span.number} reference sketch must not contain wobble`,
+            );
+        }
+    }
+});
+
+test("Checks autoRun runs once on load, ignores callback re-renders, debounces 800ms, and waits for in-flight runs", () => {
+    let nextId = 1;
+    const timers = new Map<number, { fn: () => void; ms: number }>();
+    const fakeTimer = {
+        setTimeout(fn: () => void, ms: number) {
+            const id = nextId++;
+            timers.set(id, { fn, ms });
+            return id;
+        },
+        clearTimeout(handle: unknown) {
+            timers.delete(handle as number);
+        },
+    };
+
+    const runs: { key: string; resolve: () => void }[] = [];
+    const controller = createAutoRunController({
+        debounceMs: 800,
+        timer: fakeTimer,
+        onRun: (key) =>
+            new Promise<void>((resolve) => {
+                runs.push({ key, resolve });
+            }),
+    });
+
+    const keyA = checksKey("<script>missingReady()</script>", "seed-1");
+    const keyB = checksKey("<script>missingReady(); alea.ready();</script>", "seed-1");
+    const keyC = checksKey("<script>missingReady(); alea.ready(); /* v3 */</script>", "seed-1");
+
+    // 1. Opening Step 7 runs once immediately on load.
+    controller.sync(true, keyA);
+    assert.equal(runs.length, 1, "runs once on initial load");
+    assert.equal(runs[0].key, keyA);
+
+    // Finish run 1.
+    runs[0].resolve();
+
+    // 2. Re-rendering with new callback props and unchanged html/seed starts NO new run.
+    // Wait a microtask tick so finally() runs first.
+    return Promise.resolve()
+        .then(() => {
+            controller.sync(true, keyA);
+            controller.sync(true, keyA);
+            assert.equal(runs.length, 1, "re-rendering with unchanged key starts no run");
+            assert.equal(timers.size, 0, "no pending debounce timer for unchanged key");
+
+            // 3. Editing html schedules one 800ms debounced run (rapid edits coalesce).
+            controller.sync(true, keyB);
+            assert.equal(timers.size, 1);
+            const [firstTimer] = [...timers.values()];
+            assert.equal(firstTimer.ms, 800);
+            controller.sync(true, keyC);
+            assert.equal(timers.size, 1, "rapid edits replace prior debounce timer");
+            assert.equal(runs.length, 1, "no immediate run before 800ms elapses");
+
+            // Fire the 800ms timer.
+            const [entry] = [...timers.entries()];
+            timers.delete(entry[0]);
+            entry[1].fn();
+            assert.equal(runs.length, 2, "runs once after 800ms idle");
+            assert.equal(runs[1].key, keyC);
+
+            // 4. Edit while a run is in progress: waits for completion, then schedules one follow-up run.
+            controller.sync(true, keyB);
+            assert.equal(runs.length, 2, "waits while in-flight run is executing");
+            assert.equal(timers.size, 0, "does not schedule while in-flight");
+            runs[1].resolve();
+            return Promise.resolve();
+        })
+        .then(() => {
+            assert.equal(
+                timers.size,
+                1,
+                "schedules follow-up after in-flight finishes with new key",
+            );
+            const [entry] = [...timers.entries()];
+            timers.delete(entry[0]);
+            entry[1].fn();
+            assert.equal(runs.length, 3);
+            assert.equal(runs[2].key, keyB);
+            runs[2].resolve();
+            return Promise.resolve();
+        })
+        .then(() => {
+            // No further runs once completed key matches current key.
+            assert.equal(timers.size, 0);
+            controller.dispose();
+        });
+});
+
+test("diffCheckPassingChanges announces only when passing state changes between completed runs", () => {
+    const mk = (captureStatus: Check["status"]): Check[] => [
+        { id: "determinism", label: "Determinism", status: "pass", detail: "" },
+        { id: "network", label: "Network", status: "pass", detail: "" },
+        { id: "capture", label: "Capture", status: captureStatus, detail: "" },
+    ];
+
+    // First completed run seeds baseline without announcing.
+    const r1 = diffCheckPassingChanges({}, mk("fail"));
+    assert.deepEqual(r1.changes, []);
+
+    // Second completed run with same failing capture emits nothing.
+    const r2 = diffCheckPassingChanges(r1.nextPassing, mk("fail"));
+    assert.deepEqual(r2.changes, []);
+
+    // Third completed run where capture flips to pass announces Capture passing.
+    const r3 = diffCheckPassingChanges(r2.nextPassing, mk("pass"));
+    assert.deepEqual(r3.changes, [{ id: "capture", passing: true }]);
+});
+
+void Promise.all(pending).then(() => {
+    console.log(failures === 0 ? "\nAll Bridge checks passed.\n" : `\n${failures} failure(s).\n`);
+    process.exit(failures === 0 ? 0 : 1);
+});

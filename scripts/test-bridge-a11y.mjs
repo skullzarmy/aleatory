@@ -3,14 +3,18 @@
  * for The Bridge (/bridge/*), Genuary doc routes, and Studio's publish path.
  *
  * Run against an existing `npm run build`:
- *   node scripts/test-bridge-a11y.mjs [--screenshots-dir <path>]
+ *   npm run test:bridge-a11y
+ *   node scripts/test-bridge-a11y.mjs [--screenshots-dir <path>] [--chrome <path>]
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 
 const PORT = 3462;
 const BASE = `http://127.0.0.1:${PORT}`;
+const require = createRequire(import.meta.url);
+
 const args = process.argv.slice(2);
 const chromeIdx = args.indexOf("--chrome");
 const CHROME =
@@ -18,23 +22,19 @@ const CHROME =
     [
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
         "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
         "/usr/bin/chromium",
         "/usr/bin/chromium-browser",
     ].find((p) => existsSync(p)) ||
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+    "google-chrome";
 
 const shotsIdx = args.indexOf("--screenshots-dir");
 const SHOTS_DIR = shotsIdx !== -1 && args[shotsIdx + 1] ? args[shotsIdx + 1] : null;
 if (SHOTS_DIR) mkdirSync(SHOTS_DIR, { recursive: true });
 
-async function loadAxeSource() {
-    const cache = "/tmp/aleatory-axe-core.min.js";
-    if (existsSync(cache)) return readFileSync(cache, "utf8");
-    const res = await fetch("https://unpkg.com/axe-core@4.10.2/axe.min.js");
-    if (!res.ok) throw new Error(`Failed to fetch axe-core: ${res.status}`);
-    const src = await res.text();
-    writeFileSync(cache, src);
-    return src;
+function loadAxeSource() {
+    const axePath = require.resolve("axe-core/axe.min.js");
+    return readFileSync(axePath, "utf8");
 }
 
 async function waitForUrl(url, timeoutMs = 25_000) {
@@ -109,7 +109,7 @@ class CDP {
     }
 }
 
-const axeSrc = await loadAxeSource();
+const axeSrc = loadAxeSource();
 const isolateHtmlBase64 = Buffer.from(
     readFileSync(join(process.cwd(), "isolate", "index.html"), "utf8"),
 ).toString("base64");
@@ -140,19 +140,17 @@ try {
     await waitForUrl(`${BASE}/bridge`);
 
     const debugPort = 9238;
-    const chrome = spawn(
-        CHROME,
-        [
-            "--headless=new",
-            `--remote-debugging-port=${debugPort}`,
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-gpu",
-            "--hide-scrollbars",
-            "about:blank",
-        ],
-        { stdio: "ignore" },
-    );
+    const chromeFlags = [
+        "--headless=new",
+        `--remote-debugging-port=${debugPort}`,
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-gpu",
+        "--hide-scrollbars",
+        ...(process.platform === "linux" ? ["--no-sandbox", "--disable-dev-shm-usage"] : []),
+        "about:blank",
+    ];
+    const chrome = spawn(CHROME, chromeFlags, { stdio: "ignore" });
 
     try {
         await waitForUrl(`http://127.0.0.1:${debugPort}/json/version`);
@@ -199,7 +197,7 @@ try {
             });
         }
 
-        async function openPage(path, width, height, theme, waitMs = 900) {
+        async function openPage(path, width, height, theme, waitMs = 800) {
             await setViewportAndTheme(width, height, theme);
             await cdp.send("Page.navigate", { url: `${BASE}${path}` });
             await new Promise((r) => setTimeout(r, waitMs));
@@ -231,7 +229,6 @@ try {
             const axeRes = await cdp.eval(`(async () => {
                 const res = await window.axe.run(document, {
                     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
-                    // CodeMirror manages internal ARIA/scroll regions outside our page markup; keep all page & widget checks active.
                     rules: {
                         'scrollable-region-focusable': { enabled: true },
                     },
@@ -274,7 +271,7 @@ try {
             console.log(`captured ${name}`);
         }
 
-        // 1. Audit core Bridge & docs pages across all viewports (320, 390, 768, 1024, 1440, 844x390 landscape)
+        // 1. Audit core Bridge pages across all viewports (320, 390, 768, 1024, 1440, 844x390 landscape)
         const viewports = [
             [320, 700],
             [390, 844],
@@ -286,23 +283,67 @@ try {
 
         for (const [w, h] of viewports) {
             for (const theme of ["dark", "light"]) {
-                await openPage("/bridge", w, h, theme, 600);
+                await openPage("/bridge", w, h, theme, 550);
                 await auditCurrent(`/bridge ${w}x${h} ${theme}`);
                 if ([390, 768, 1440].includes(w) && h > 400) {
                     await captureShot(`bridge-${w}-${theme}.png`, true);
                 }
 
-                await openPage("/bridge/done", w, h, theme, 600);
-                await auditCurrent(`/bridge/done ${w}x${h} ${theme}`);
+                await openPage("/bridge/glossary", w, h, theme, 550);
+                await auditCurrent(`/bridge/glossary ${w}x${h} ${theme}`);
                 if ([390, 768, 1440].includes(w) && h > 400) {
-                    await captureShot(`bridge-done-${w}-${theme}.png`, true);
+                    await captureShot(`bridge-glossary-${w}-${theme}.png`, true);
+                }
+
+                // Unpublished /bridge/done state
+                await openPage("/bridge/done", w, h, theme, 550);
+                await auditCurrent(`/bridge/done (unpublished) ${w}x${h} ${theme}`);
+                if (w === 1440 && h > 400) {
+                    await captureShot(`bridge-done-unpub-${w}-${theme}.png`, true);
                 }
             }
         }
 
-        // 2. Audit /bridge/glossary, /bridge/local, /docs/genuary-tags, /docs/genuary-draw, /studio
+        // 2. Verify /bridge/glossary links ("Learn it in Step N") and anchor scroll clearance
+        await openPage("/bridge/glossary", 1440, 900, "dark", 600);
+        const glossaryLinks = await cdp.eval(`(() => {
+            const rows = [...document.querySelectorAll('.glossary-row')];
+            return rows.map((row) => {
+                const link = row.querySelector('a[href^="/bridge/"]');
+                return {
+                    id: row.id,
+                    text: link?.textContent?.trim() || '',
+                    href: link?.getAttribute('href') || '',
+                };
+            });
+        })()`);
+        if (glossaryLinks.length !== 10) {
+            violations.push(`GLOSSARY expected 10 rows, found ${glossaryLinks.length}`);
+        }
+        for (const row of glossaryLinks) {
+            const m = /^Learn it in Step (\d+)$/.exec(row.text);
+            if (!m || row.href !== `/bridge/${m[1]}`) {
+                violations.push(`GLOSSARY bad link on #${row.id}: ${JSON.stringify(row)}`);
+            }
+        }
+
+        await openPage("/bridge/glossary#wallet", 1440, 900, "dark", 600);
+        const targetClear = await cdp.eval(`(() => {
+            const el = document.getElementById('wallet');
+            const header = document.querySelector('header');
+            if (!el) return { ok: false, reason: 'missing #wallet' };
+            const rect = el.getBoundingClientRect();
+            const headerBottom = header ? header.getBoundingClientRect().bottom : 0;
+            return { ok: rect.top >= headerBottom - 2, top: rect.top, headerBottom };
+        })()`);
+        if (!targetClear?.ok) {
+            violations.push(
+                `GLOSSARY anchor scroll blocked by header: ${JSON.stringify(targetClear)}`,
+            );
+        }
+
+        // 3. Audit /bridge/local, /docs/genuary-tags, /docs/genuary-draw, /studio
         for (const path of [
-            "/bridge/glossary",
             "/bridge/local",
             "/docs/genuary-tags",
             "/docs/genuary-draw",
@@ -314,19 +355,45 @@ try {
                 [1440, 900],
             ]) {
                 for (const theme of ["dark", "light"]) {
-                    await openPage(path, w, h, theme, 600);
+                    await openPage(path, w, h, theme, 550);
                     await auditCurrent(`${path} ${w}x${h} ${theme}`);
                 }
             }
         }
 
-        // 3. Audit Span 3 across all breakpoints & compact tabs + capture required screenshots
+        // 4. Audit Span 3 across all breakpoints & compact tabs + medium unmount check + 16 tab stops check
         for (const [w, h] of viewports) {
             for (const theme of ["dark", "light"]) {
-                await openPage("/bridge/3", w, h, theme, 900);
+                await openPage("/bridge/3", w, h, theme, 850);
                 await auditCurrent(`/bridge/3 (default) ${w}x${h} ${theme}`);
 
                 if (w < 768) {
+                    if (w === 390) {
+                        await captureShot(`span3-lesson-390-${theme}.png`, true);
+                        if (theme === "dark") {
+                            // Clicking an "Inside the code" item on compact switches to Code tab and highlights the line
+                            const compactJump = await cdp.eval(`(async () => {
+                                const btn = document.querySelector('[data-bridge-code-note="alea.randBetween(-wobble, wobble)"]');
+                                if (!btn) return { ok: false, reason: 'missing Inside the code button' };
+                                btn.click();
+                                await new Promise(r => setTimeout(r, 350));
+                                const codeActive = document.getElementById('bridge-compact-tab-code')?.getAttribute('aria-selected') === 'true';
+                                const hasFocusLine = Boolean(document.querySelector('.cm-alea-focus-line'));
+                                const newBadges = document.querySelectorAll('.cm-alea-new-badge').length;
+                                return { ok: codeActive && hasFocusLine && newBadges > 0, codeActive, hasFocusLine, newBadges };
+                            })()`);
+                            console.log(
+                                "compact Inside the code jump:",
+                                JSON.stringify(compactJump),
+                            );
+                            if (!compactJump?.ok) {
+                                violations.push(
+                                    `COMPACT CODE JUMP failed: ${JSON.stringify(compactJump)}`,
+                                );
+                            }
+                        }
+                    }
+
                     // Compact: switch to Code tab, audit & screenshot
                     await cdp.eval(`document.getElementById('bridge-compact-tab-code')?.click()`);
                     await new Promise((r) => setTimeout(r, 350));
@@ -337,11 +404,34 @@ try {
                     await cdp.eval(
                         `document.getElementById('bridge-compact-tab-preview')?.click()`,
                     );
-                    await new Promise((r) => setTimeout(r, 350));
+                    await new Promise((r) => setTimeout(r, 450));
                     await auditCurrent(`/bridge/3 (preview tab) ${w}x${h} ${theme}`);
                     if (w === 390) await captureShot(`span3-preview-390-${theme}.png`, false);
                 } else if (w === 768 && h > 400) {
+                    // Medium: Versions panel must stay unmounted until opened
+                    const beforeVersions = await cdp.eval(
+                        `document.querySelectorAll('[data-bridge-versions-grid] button').length`,
+                    );
+                    if (beforeVersions !== 0) {
+                        violations.push(
+                            `MEDIUM UNMOUNT failed (${theme}): expected 0 version buttons on initial load, got ${beforeVersions}`,
+                        );
+                    }
+                    await cdp.eval(
+                        `document.getElementById('bridge-medium-tab-versions')?.click()`,
+                    );
+                    await new Promise((r) => setTimeout(r, 500));
+                    const afterVersions = await cdp.eval(
+                        `document.querySelectorAll('[data-bridge-versions-grid] button').length`,
+                    );
+                    if (afterVersions !== 16) {
+                        violations.push(
+                            `MEDIUM VERSIONS failed (${theme}): expected 16 version buttons after opening tab, got ${afterVersions}`,
+                        );
+                    }
+                    await auditCurrent(`/bridge/3 (medium versions) ${w}x${h} ${theme}`);
                     await captureShot(`span3-768-${theme}.png`, false);
+
                     // Also test collapsed rail on medium
                     await cdp.eval(
                         `document.querySelector('button[aria-label="Hide lesson"]')?.click()`,
@@ -349,39 +439,104 @@ try {
                     await new Promise((r) => setTimeout(r, 200));
                     await auditCurrent(`/bridge/3 (medium collapsed) ${w}x${h} ${theme}`);
                 } else if (w === 1440) {
+                    if (theme === "dark") {
+                        // Clicking an "Inside the code" button on wide highlights the matching line + verify New badges
+                        const wideJump = await cdp.eval(`(async () => {
+                            const btn = document.querySelector('[data-bridge-code-note="alea.randBetween(-wobble, wobble)"]');
+                            if (!btn) return { ok: false, reason: 'missing Inside the code button' };
+                            btn.click();
+                            await new Promise(r => setTimeout(r, 250));
+                            const hasFocusLine = Boolean(document.querySelector('.cm-alea-focus-line'));
+                            const newBadges = document.querySelectorAll('.cm-alea-new-badge').length;
+                            return { ok: hasFocusLine && newBadges >= 6, hasFocusLine, newBadges };
+                        })()`);
+                        console.log("wide Inside the code jump:", JSON.stringify(wideJump));
+                        if (!wideJump?.ok) {
+                            violations.push(`WIDE CODE JUMP failed: ${JSON.stringify(wideJump)}`);
+                        }
+                    }
                     await captureShot(`span3-1440-${theme}.png`, false);
+                    if (theme === "dark") {
+                        // Verify version thumbnails are single clean controls: exactly 16 tabbable stops
+                        const stopsCheck = await cdp.eval(`(() => {
+                            const grid = document.querySelector('[data-bridge-versions-grid]');
+                            if (!grid) return { ok: false, reason: 'missing grid' };
+                            const buttons = [...grid.querySelectorAll('button')];
+                            const iframes = [...grid.querySelectorAll('iframe')];
+                            const tabbable = [...grid.querySelectorAll('a[href], button, input, select, textarea, iframe, [tabindex]')].filter((el) => {
+                                if (el.hasAttribute('disabled')) return false;
+                                const ti = el.getAttribute('tabindex');
+                                if (ti !== null && Number(ti) < 0) return false;
+                                return true;
+                            });
+                            const allIframesHidden = iframes.every((f) => f.getAttribute('aria-hidden') === 'true' && f.tabIndex === -1);
+                            const allLabelsOk = buttons.every((b) => /^Version with seed .+, open larger$/.test(b.getAttribute('aria-label') || ''));
+                            return {
+                                ok: buttons.length === 16 && tabbable.length === 16 && allIframesHidden && allLabelsOk,
+                                buttons: buttons.length,
+                                tabbable: tabbable.length,
+                                allIframesHidden,
+                                allLabelsOk,
+                            };
+                        })()`);
+                        console.log(
+                            "version thumbnails tab stops check:",
+                            JSON.stringify(stopsCheck),
+                        );
+                        if (!stopsCheck?.ok) {
+                            violations.push(
+                                `THUMBNAIL STOPS failed: ${JSON.stringify(stopsCheck)}`,
+                            );
+                        }
+                    }
                 }
             }
         }
 
-        // 4. Audit every remaining span (/bridge/1..8) at 1440 dark + light
+        // 5. Audit remaining spans (/bridge/1,2,4,5,6,7,8) at 1440 dark + light
         for (const n of [1, 2, 4, 5, 6, 7, 8]) {
             for (const theme of ["dark", "light"]) {
-                await openPage(`/bridge/${n}`, 1440, 900, theme, 800);
+                await openPage(`/bridge/${n}`, 1440, 900, theme, 750);
                 await auditCurrent(`/bridge/${n} 1440x900 ${theme}`);
             }
         }
 
-        // 5. Interactive + keyboard tests on Span 1 (stepper, swatch, quiz, live announcements, Escape exit, glossary popover)
-        await openPage("/bridge/1", 1440, 900, "dark", 1100);
+        // 6. Interactive + keyboard + NumberStepper focus tests on Span 1
+        await openPage("/bridge/1", 1440, 900, "dark", 900);
         const interactive = await cdp.eval(`(async () => {
             const swatch = document.querySelector('[data-alea-swatch]');
             const numEl = document.querySelector('[data-alea-var="size"]');
             if (!swatch || !numEl) return { ok: false, reason: 'missing swatch or number widget' };
 
-            // Tap number to open NumberStepper
+            // Tap number to open NumberStepper; focus must move to its slider
             numEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: 10, clientY: 10, button: 0 }));
             numEl.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: 10, clientY: 10, button: 0 }));
             await new Promise(r => setTimeout(r, 150));
 
+            const sliderFocused = document.activeElement?.tagName === 'INPUT' && document.activeElement?.type === 'range';
+
             const inc = document.querySelector('button[aria-label="Increase"]');
             if (!inc) return { ok: false, reason: 'NumberStepper did not open on tap' };
             inc.click();
-            await new Promise(r => setTimeout(r, 450));
+            await new Promise(r => setTimeout(r, 400));
 
-            // Close stepper via Escape and test Escape exits editor cleanly to sentinel
-            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            // Escape outside the adjuster must NOT close it
+            const outside = document.querySelector('h1');
+            outside?.setAttribute('tabindex', '-1');
+            outside?.focus();
+            outside?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            await new Promise(r => setTimeout(r, 100));
+            const stayedOpenOnOutsideEscape = Boolean(document.querySelector('input[type="range"][aria-label="size"]'));
+
+            // Escape INSIDE the adjuster closes it and returns focus to the editor
+            const slider = document.querySelector('input[type="range"][aria-label="size"]');
+            slider?.focus();
+            slider?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
             await new Promise(r => setTimeout(r, 120));
+            const closedOnInsideEscape = !document.querySelector('input[type="range"][aria-label="size"]');
+            const returnedToEditor = Boolean(document.activeElement?.closest('.cm-editor'));
+
+            // Escape inside CodeMirror exits to sentinel
             const cm = document.querySelector('.cm-content');
             cm?.focus();
             cm?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -397,33 +552,175 @@ try {
             const quizFeedback = document.body.textContent.includes('Right. Each line controls one thing.');
             const sizeStepDone = document.body.textContent.includes('Done: Change size until the circle feels right.');
             const editorUpdated = document.querySelector('.cm-content')?.textContent?.includes('const size = 301') || false;
-            return { ok: quizFeedback && sizeStepDone && editorUpdated && escapedEditor, liveText, quizFeedback, sizeStepDone, editorUpdated, escapedEditor };
+            return {
+                ok: sliderFocused && stayedOpenOnOutsideEscape && closedOnInsideEscape && returnedToEditor && escapedEditor && quizFeedback && sizeStepDone && editorUpdated,
+                sliderFocused,
+                stayedOpenOnOutsideEscape,
+                closedOnInsideEscape,
+                returnedToEditor,
+                escapedEditor,
+                liveText,
+                quizFeedback,
+                sizeStepDone,
+                editorUpdated,
+            };
         })()`);
         console.log("interactive span 1 check:", JSON.stringify(interactive));
         if (!interactive?.ok) {
             violations.push(`INTERACTIVE Span 1 failed: ${JSON.stringify(interactive)}`);
         }
 
-        // 5b. Glossary popover open + Escape close on Span 4 (contains 'seed')
-        await openPage("/bridge/4", 1440, 900, "dark", 900);
+        // 7. Glossary popover open + "More in the glossary" link + Escape close on Span 4
+        await openPage("/bridge/4", 1440, 900, "dark", 800);
         const glossaryCheck = await cdp.eval(`(async () => {
             const btn = [...document.querySelectorAll('button[aria-expanded]')].find(b => b.textContent?.toLowerCase() === 'seed');
             if (!btn) return { ok: false, reason: 'missing glossary button for seed' };
             btn.click();
             await new Promise(r => setTimeout(r, 100));
-            const opened = btn.getAttribute('aria-expanded') === 'true' && document.body.textContent.includes('a unique code given to each mint');
+            const moreLink = document.querySelector('a[href="/bridge/glossary#seed"]');
+            const hasCapitalDef = document.body.textContent.includes('A unique code given to each mint.');
+            const opened = btn.getAttribute('aria-expanded') === 'true' && hasCapitalDef && Boolean(moreLink);
             document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
             await new Promise(r => setTimeout(r, 100));
             const closed = btn.getAttribute('aria-expanded') === 'false';
-            return { ok: opened && closed, opened, closed };
+            return { ok: opened && closed, opened, closed, hasCapitalDef, hasMoreLink: Boolean(moreLink) };
         })()`);
         console.log("glossary popover check:", JSON.stringify(glossaryCheck));
         if (!glossaryCheck?.ok) {
             violations.push(`GLOSSARY popover failed: ${JSON.stringify(glossaryCheck)}`);
         }
 
-        // 6. Seed a Bridge draft in IndexedDB and audit Studio's /studio/[draft]/publish path
-        await openPage("/bridge/8", 1440, 900, "dark", 700);
+        // 8. Step 6 "Start this step over" test: fresh artist edits Step 5 -> enters Step 6 -> edits -> starts over
+        await cdp.eval(`localStorage.removeItem('aleatory:bridge:v1')`);
+        await openPage("/bridge/5", 1440, 900, "dark", 900);
+        // Customize Step 5 piece so Step 6 carries forward a non-default artist piece
+        await cdp.eval(`(async () => {
+            const numEl = document.querySelector('[data-alea-var="minCount"]');
+            if (numEl) {
+                numEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 2, clientX: 10, clientY: 10, button: 0 }));
+                numEl.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2, clientX: 10, clientY: 10, button: 0 }));
+                await new Promise(r => setTimeout(r, 150));
+                for (let i = 0; i < 5; i++) {
+                    document.querySelector('button[aria-label="Increase"]')?.click();
+                    await new Promise(r => setTimeout(r, 50));
+                }
+                await new Promise(r => setTimeout(r, 600));
+            }
+        })()`);
+
+        await openPage("/bridge/6", 1440, 900, "dark", 950);
+        const step6ResetCheck = await cdp.eval(`(async () => {
+            const beforeProgress = JSON.parse(localStorage.getItem('aleatory:bridge:v1') || '{}');
+            const entryHtml = beforeProgress?.spans?.[6]?.entryHtml || '';
+            const draftId = beforeProgress?.pieceDraftId || '';
+            if (!entryHtml || !entryHtml.includes('const minCount = 65;') || !entryHtml.includes('alea.features(')) {
+                return { ok: false, reason: 'missing customized step 6 entryHtml', hasEntry: Boolean(entryHtml), draftId };
+            }
+
+            // Edit on step 6 (change maxCount from 200 to 201)
+            const numEl = document.querySelector('[data-alea-var="maxCount"]');
+            if (!numEl) return { ok: false, reason: 'missing maxCount number' };
+            numEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 3, clientX: 10, clientY: 10, button: 0 }));
+            numEl.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 3, clientX: 10, clientY: 10, button: 0 }));
+            await new Promise(r => setTimeout(r, 120));
+            document.querySelector('button[aria-label="Increase"]')?.click();
+            await new Promise(r => setTimeout(r, 500));
+
+            const edited = document.querySelector('.cm-content')?.textContent?.includes('const maxCount = 201;') || false;
+
+            // Click "Start this step over"
+            const resetBtn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Start this step over'));
+            resetBtn?.click();
+            await new Promise(r => setTimeout(r, 600));
+
+            const afterProgress = JSON.parse(localStorage.getItem('aleatory:bridge:v1') || '{}');
+            const afterHtml = afterProgress?.spans?.[6]?.html || '';
+
+            // Read saved piece draft from IndexedDB ("aleatory-studio" / "drafts")
+            const savedDraftHtml = await new Promise((resolve) => {
+                const req = indexedDB.open('aleatory-studio');
+                req.onerror = () => resolve(null);
+                req.onsuccess = () => {
+                    const db = req.result;
+                    try {
+                        const tx = db.transaction('drafts', 'readonly');
+                        const get = tx.objectStore('drafts').get(afterProgress.pieceDraftId);
+                        get.onsuccess = () => resolve(get.result?.html ?? null);
+                        get.onerror = () => resolve(null);
+                    } catch {
+                        resolve(null);
+                    }
+                };
+            });
+
+            return {
+                ok: edited && afterHtml === entryHtml && savedDraftHtml === entryHtml,
+                edited,
+                progressMatchesEntry: afterHtml === entryHtml,
+                draftMatchesEntry: savedDraftHtml === entryHtml,
+            };
+        })()`);
+        console.log("step 6 reset check:", JSON.stringify(step6ResetCheck));
+        if (!step6ResetCheck?.ok) {
+            violations.push(`STEP 6 RESET failed: ${JSON.stringify(step6ResetCheck)}`);
+        }
+        await new Promise((r) => setTimeout(r, 900));
+        await captureShot("step6-after-reset-1440-dark.png", false);
+
+        // 8b. Step 7 auto-run stability: Capture fails once with no loop, then passes after "Add it for me"
+        await openPage("/bridge/7", 1440, 900, "dark", 900);
+        const step7Check = await cdp.eval(`(async () => {
+            const waitFor = async (pred, maxMs = 15000) => {
+                const start = Date.now();
+                while (Date.now() - start < maxMs) {
+                    if (pred()) return true;
+                    await new Promise(r => setTimeout(r, 150));
+                }
+                return false;
+            };
+            const btn = () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Run checks' || b.textContent === 'Running');
+
+            // Wait for initial auto-run to finish (two sequential 20s capture timeouts = ~40s when alea.ready() is missing)
+            const initialDone = await waitFor(() => document.body.textContent.includes('Needs attention') && btn()?.textContent === 'Run checks', 50000);
+            if (!initialDone) return { ok: false, reason: 'initial step 7 auto-run did not settle' };
+
+            // Observe for 2s: button must stay "Run checks" (never re-enter "Running")
+            let restarted = false;
+            for (let i = 0; i < 14; i++) {
+                await new Promise(r => setTimeout(r, 150));
+                if (btn()?.textContent === 'Running') { restarted = true; break; }
+            }
+            if (restarted) return { ok: false, reason: 'step 7 auto-run looped on failing sketch' };
+
+            // Open hints and click "Add it for me"
+            const hintBtn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Need a hint?'));
+            hintBtn?.click();
+            await new Promise(r => setTimeout(r, 100));
+            const addBtn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Add it for me'));
+            addBtn?.click();
+
+            // Wait for debounced auto-run (800ms + check execution) to turn Capture green and tick goal
+            const passed = await waitFor(() => document.body.textContent.includes('Done: Get all three checks green.'), 15000);
+            return { ok: initialDone && !restarted && passed, initialDone, restarted, passed };
+        })()`);
+        console.log("step 7 auto-run check:", JSON.stringify(step7Check));
+        if (!step7Check?.ok) {
+            violations.push(`STEP 7 AUTO-RUN failed: ${JSON.stringify(step7Check)}`);
+        }
+
+        // 9. Verify Step 8 has only "Open in Studio to publish" primary action and no "Finish The Bridge" link
+        await openPage("/bridge/8", 1440, 900, "dark", 750);
+        const step8Check = await cdp.eval(`(() => {
+            const hasFinishLink = Boolean(document.querySelector('a[href="/bridge/done"]'));
+            const openBtns = [...document.querySelectorAll('button')].filter(b => b.textContent?.includes('Open in Studio to publish'));
+            return { ok: !hasFinishLink && openBtns.length === 1, hasFinishLink, openBtnCount: openBtns.length };
+        })()`);
+        console.log("step 8 actions check:", JSON.stringify(step8Check));
+        if (!step8Check?.ok) {
+            violations.push(`STEP 8 ACTIONS failed: ${JSON.stringify(step8Check)}`);
+        }
+
+        // Handoff to Studio publish path & audit across breakpoints
         const publishUrl = await cdp.eval(`(async () => {
             const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Open in Studio to publish'));
             btn?.click();
@@ -441,13 +738,41 @@ try {
                 [1440, 900],
             ]) {
                 for (const theme of ["dark", "light"]) {
-                    await openPage(publishUrl, w, h, theme, 900);
+                    await openPage(publishUrl, w, h, theme, 850);
                     await auditCurrent(`Studio publish ${w}x${h} ${theme}`);
                 }
             }
         }
 
-        // 7. Verify offline zip + done OG image endpoints return HTTP 200
+        // 10. Test /bridge/done in published state with NO cover yet (renders artist's live saved Bridge draft)
+        await openPage("/bridge/done", 1440, 900, "dark", 600);
+        await cdp.eval(`(() => {
+            const p = JSON.parse(localStorage.getItem('aleatory:bridge:v1') || '{}');
+            p.published = {
+                address: 'KT1BridgePublishedExample1111111111111',
+                title: 'Solar Drift',
+                seed: 'bridge-solar-drift',
+                publishedAt: Date.now(),
+            };
+            localStorage.setItem('aleatory:bridge:v1', JSON.stringify(p));
+        })()`);
+        for (const theme of ["dark", "light"]) {
+            await openPage("/bridge/done", 1440, 900, theme, 900);
+            await auditCurrent(`/bridge/done (published, live draft no cover) 1440x900 ${theme}`);
+            const doneLiveCheck = await cdp.eval(`(() => {
+                const heading = document.querySelector('h1')?.textContent?.trim();
+                const iframe = document.querySelector('iframe[title="Solar Drift"]');
+                return { ok: heading === 'You crossed.' && Boolean(iframe), heading, hasLiveFrame: Boolean(iframe) };
+            })()`);
+            if (!doneLiveCheck?.ok) {
+                violations.push(
+                    `DONE LIVE PREVIEW failed (${theme}): ${JSON.stringify(doneLiveCheck)}`,
+                );
+            }
+            await captureShot(`bridge-done-nocover-1440-${theme}.png`, true);
+        }
+
+        // 11. Verify offline zip + done OG image endpoints return HTTP 200
         const zipRes = await fetch(`${BASE}/bridge/aleatory-bridge-sketches.zip`);
         if (!zipRes.ok) violations.push(`ZIP failed: ${zipRes.status}`);
         const ogRes = await fetch(`${BASE}/bridge/done/opengraph-image`);
@@ -462,7 +787,6 @@ try {
 
         if (cdp.consoleErrors.length > 0) {
             for (const err of cdp.consoleErrors) {
-                // Ignore network errors from third-party RPC/IPFS when offline; fail on JS/hydration errors.
                 if (/hydrat|mismatch|TypeError|ReferenceError|SyntaxError/i.test(err)) {
                     violations.push(`CONSOLE ${err}`);
                 }
