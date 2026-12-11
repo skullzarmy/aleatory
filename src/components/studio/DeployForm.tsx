@@ -661,14 +661,14 @@ export function DeployForm({ providers, draft }: { providers: Provider[]; draft?
                 <h2 className="text-lg font-semibold">{name} is on chain</h2>
                 {draft?.source === "bridge" && (
                     <div className="rounded-lg border border-alea-600/50 bg-card-background p-4">
-                        <p className="text-sm font-medium text-foreground">
-                            You finished The Bridge.
-                        </p>
+                        <h3 className="text-sm font-semibold text-foreground">
+                            Your first piece is live.
+                        </h3>
                         <Link
                             href="/bridge/done"
                             className="mt-2 inline-flex items-center rounded-md bg-alea-600 px-4 py-2 text-sm font-semibold text-white hover:bg-alea-700 coarse-touch-target"
                         >
-                            Continue to The Bridge
+                            Finish the Bridge
                         </Link>
                     </div>
                 )}

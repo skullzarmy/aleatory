@@ -26,6 +26,13 @@ export interface BridgeStepItem {
     readonly informational?: boolean;
 }
 
+export interface BridgeCodeNote {
+    readonly code: string;
+    readonly explanation: string;
+    /** Substring markers matched in the editable region for both jump-to-line and "New" gutter badges. */
+    readonly matchLines: readonly string[];
+}
+
 export interface BridgeSpanContent {
     readonly number: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
     readonly slug: string;
@@ -35,6 +42,10 @@ export interface BridgeSpanContent {
     readonly whereYoureHeadedAlt: string;
     readonly referenceImage: string;
     readonly intro: string;
+    readonly insideTheCode?: {
+        readonly lead: string;
+        readonly items: readonly BridgeCodeNote[];
+    };
     readonly mode: "steps" | "goal";
     readonly steps?: readonly BridgeStepItem[];
     readonly goal?: {
@@ -68,69 +79,71 @@ export interface GlossaryEntry {
     readonly definition: string;
 }
 
+export const BRIDGE_GLOSSARY_LEAD = "Ten words you'll meet in the Bridge, in plain language.";
+
 export const BRIDGE_GLOSSARY: readonly GlossaryEntry[] = [
     {
         id: "generator",
         term: "Generator",
         matchPatterns: ["generator", "generators"],
-        definition: "your piece's code. It makes a new artwork from each seed.",
+        definition: "Your piece's code. It makes a new artwork from each seed.",
     },
     {
         id: "seed",
         term: "Seed",
         matchPatterns: ["seed", "seeds"],
         definition:
-            "a unique code given to each mint. The same seed always draws the same picture.",
+            "A unique code given to each mint. The same seed always draws the same picture.",
     },
     {
         id: "piece",
         term: "Piece",
         matchPatterns: ["piece", "pieces"],
-        definition: "one artwork your generator made from one seed. What a collector owns.",
+        definition: "One artwork your generator made from one seed. What a collector owns.",
     },
     {
         id: "edition",
         term: "Edition",
         matchPatterns: ["editions", "edition"],
-        definition: "how many pieces can be minted from your generator.",
+        definition: "How many pieces can be minted from your generator.",
     },
     {
         id: "hex-code",
         term: "Hex code",
         matchPatterns: ["hex code", "hex codes"],
         definition:
-            "a color written as # and six characters, like #e4572e. Your design app shows the same codes.",
+            "A color written as # and six characters, like #e4572e. Your design app shows the same codes.",
     },
     {
         id: "alea",
         term: "alea",
         matchPatterns: ["alea"],
-        definition: "the tools Aleatory gives your code, like alea.pick and alea.ready.",
+        definition: "The tools Aleatory gives your code, like alea.pick and alea.ready.",
     },
     {
         id: "trait",
         term: "Trait",
         matchPatterns: ["traits", "trait"],
-        definition: "a label on each piece, like its palette, shown to collectors.",
+        definition: "A label on each piece, like its palette, shown to collectors.",
     },
     {
         id: "tez",
         term: "Tez",
         matchPatterns: ["tez"],
-        definition: "the currency of the Tezos blockchain.",
+        definition: "The currency of the Tezos blockchain.",
     },
     {
         id: "wallet",
         term: "Wallet",
         matchPatterns: ["wallet", "wallets"],
         definition:
-            "an app that holds your tez and signs for you. More like a key than an account.",
+            "An app that holds your tez and signs for you. More like a key than an account.",
     },
     {
         id: "publish-cost",
         term: "Publish cost",
         matchPatterns: ["publish cost", "cost"],
-        definition: "what the network charges once to store your code. Shown before you sign.",
+        definition: "What the network charges once to store your code. Shown before you sign.",
     },
 ] as const;
 
@@ -203,6 +216,32 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
         whereYoureHeadedAlt: "A large teal circle sitting left of center on a cream background.",
         referenceImage: "/bridge/ref/span-1.png",
         intro: "This is a canvas with a background and one circle, written as code. Each line is a choice you'd make in a design app: a color, a size, a position. Change one and the picture changes.",
+        insideTheCode: {
+            lead: "Here's what each line does.",
+            items: [
+                {
+                    code: 'const background = "#f2efe8";',
+                    explanation: "The color of the canvas, as a hex code.",
+                    matchLines: ["const background ="],
+                },
+                {
+                    code: "const color, const size, const x, const y",
+                    explanation:
+                        "The circle's color, its width, and where its center sits. The canvas is 1000 wide and 1000 tall, so 500, 500 is the middle.",
+                    matchLines: ["const color =", "const size =", "const x =", "const y ="],
+                },
+                {
+                    code: "fillBackground(background);",
+                    explanation: "Paints the whole canvas in your background color.",
+                    matchLines: ["fillBackground(background);"],
+                },
+                {
+                    code: "circle(x, y, size, color);",
+                    explanation: "Draws one circle, using the four choices above.",
+                    matchLines: ["circle(x, y, size, color);"],
+                },
+            ],
+        },
         mode: "steps",
         steps: [
             {
@@ -257,6 +296,42 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
             "A tight grid of small orange-red circles, twelve across and twelve down, on a cream background.",
         referenceImage: "/bridge/ref/span-2.png",
         intro: "In a design app, a pattern means duplicating a layer again and again. Here the pattern is described once and repeats on its own. Every circle in this grid comes from the same few lines.",
+        insideTheCode: {
+            lead: "Here's what's new in this step.",
+            items: [
+                {
+                    code: "const columns, const rows, const spacing",
+                    explanation: "How many circles across, how many down, and how far apart.",
+                    matchLines: ["const columns =", "const rows =", "const spacing ="],
+                },
+                {
+                    code: "const startX, const startY",
+                    explanation:
+                        "Where the first circle goes, worked out so the whole grid sits in the middle.",
+                    matchLines: ["const startX =", "const startY ="],
+                },
+                {
+                    code: "for (let row = 0; row < rows; row++)",
+                    explanation:
+                        "Repeat for every row. The line inside it does the same for every column, so the code in the middle runs once per circle.",
+                    matchLines: [
+                        "for (let row = 0; row < rows; row++)",
+                        "for (let col = 0; col < columns; col++)",
+                    ],
+                },
+                {
+                    code: "const gridX, const gridY",
+                    explanation:
+                        "This circle's spot on the grid: the start, plus one step of spacing for each column or row before it.",
+                    matchLines: ["const gridX =", "const gridY ="],
+                },
+                {
+                    code: "circle(gridX, gridY, size, color);",
+                    explanation: "Draws the circle at its spot.",
+                    matchLines: ["circle(gridX, gridY, size, color);"],
+                },
+            ],
+        },
         mode: "steps",
         steps: [
             {
@@ -300,11 +375,46 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
         slug: "03-the-brush-that-paints-differently",
         title: "The brush that paints differently",
         time: "8 min",
-        youllBeAbleTo: "use chance to vary size, color and position.",
+        youllBeAbleTo: "use chance to vary size and position.",
         whereYoureHeadedAlt:
-            "A loose grid of circles in four colors, each a different size and nudged slightly off the grid.",
+            "A loose grid of orange-red circles, each a different size and nudged slightly off the grid.",
         referenceImage: "/bridge/ref/span-3.png",
-        intro: "Now let chance in. Each circle gets its own size, color and nudge, chosen at random within limits you set, like a scatter brush that never makes the same stroke twice.",
+        intro: "Until now, every number was one you chose. Now you'll let chance choose some, inside limits you set. Aleatory gives your code a tool for this: alea.randBetween picks a number anywhere between two values. Every circle asks for its own number, so every circle comes out different.",
+        insideTheCode: {
+            lead: "Here's what's new in this step.",
+            items: [
+                {
+                    code: "const minSize, const maxSize",
+                    explanation: "The smallest and largest a circle can be. They replace size.",
+                    matchLines: ["const minSize =", "const maxSize ="],
+                },
+                {
+                    code: "const wobble",
+                    explanation:
+                        "How far each circle may drift from its spot. At 0, nothing drifts.",
+                    matchLines: ["const wobble ="],
+                },
+                {
+                    code: "alea.randBetween(-wobble, wobble)",
+                    explanation:
+                        "Your first chance tool. It picks a number anywhere between the two values you give it. Here it picks a drift left or right, then up or down.",
+                    matchLines: [
+                        "const nudgeX = alea.randBetween(-wobble, wobble);",
+                        "const nudgeY = alea.randBetween(-wobble, wobble);",
+                    ],
+                },
+                {
+                    code: "alea.randBetween(minSize, maxSize)",
+                    explanation: "The same tool again, picking a size between your two limits.",
+                    matchLines: ["const d = alea.randBetween(minSize, maxSize);"],
+                },
+                {
+                    code: "circle(gridX + nudgeX, gridY + nudgeY, d, color);",
+                    explanation: "Draws the circle at its spot plus its drift, at its random size.",
+                    matchLines: ["circle(gridX + nudgeX, gridY + nudgeY, d, color);"],
+                },
+            ],
+        },
         mode: "steps",
         steps: [
             {
@@ -314,13 +424,13 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
             },
             {
                 id: "s3-sizes",
-                text: "Lower minSize and raise maxSize.",
+                text: "Pull the sizes apart: lower minSize and raise maxSize.",
                 highlightVars: ["minSize", "maxSize"],
             },
             {
-                id: "s3-colors",
-                text: "Use the swatches in colors to make the palette yours.",
-                highlightVars: ["colors"],
+                id: "s3-match",
+                text: "Set minSize and maxSize to the same number. Every circle matches again. Then pull them apart however you like.",
+                highlightVars: ["minSize", "maxSize"],
             },
         ],
         quiz: {
@@ -330,17 +440,18 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
                     id: "grid",
                     label: "The circles sit in a perfect grid",
                     correct: true,
-                    feedback: "Right. Zero chance, zero wobble.",
+                    feedback: "Right. No room for chance, no drift.",
                 },
                 {
                     id: "disappear",
                     label: "The circles disappear",
                     correct: false,
-                    feedback: "They stay. They just stop moving off the grid.",
+                    feedback: "They stay. They just stop drifting off the grid.",
                 },
             ],
         },
-        whatYouLearned: "Chance is a material, like color. You decide how much to use.",
+        whatYouLearned:
+            "Chance is a material, like color. You set the limits; chance fills in the rest.",
         glossaryTerms: ["alea"],
     },
     {
@@ -350,9 +461,29 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
         time: "8 min",
         youllBeAbleTo: "explain what a seed is and control how rare something is.",
         whereYoureHeadedAlt:
-            "The loose grid of colored circles with three small gold squares scattered among them.",
+            "The loose grid of orange-red circles with three small gold squares scattered among them.",
         referenceImage: "/bridge/ref/span-4.png",
         intro: "Next to your preview are 16 versions of this piece. Each comes from a different seed, a code that steers every random choice. The same seed always draws exactly the same picture, on any computer, forever. When a collector mints your piece, they get their own seed, and their own version.",
+        insideTheCode: {
+            lead: "Here's what's new in this step.",
+            items: [
+                {
+                    code: "const goldChance",
+                    explanation:
+                        "How often something rare happens, from 0 (never) to 1 (always). 0.05 means about 1 in 20.",
+                    matchLines: ["const goldChance ="],
+                },
+                {
+                    code: "if (alea.chance(goldChance))",
+                    explanation:
+                        "Rolls the dice for each shape. When it comes up yes, the shape is a gold square. Otherwise it's a circle, as before.",
+                    matchLines: [
+                        "if (alea.chance(goldChance))",
+                        'square(gridX + nudgeX, gridY + nudgeY, d, "#d4af37");',
+                    ],
+                },
+            ],
+        },
         mode: "steps",
         steps: [
             {
@@ -403,6 +534,49 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
             "A scattered composition of about a hundred circles and squares in deep blue and coral.",
         referenceImage: "/bridge/ref/span-5.png",
         intro: "From here on, this is your piece. Start with what makes your work yours: your colors. Then set the limits: how sparse, how full, how big, how wild.",
+        insideTheCode: {
+            lead: "Here's what's new in this step.",
+            items: [
+                {
+                    code: "const palettes",
+                    explanation: "Three palettes, each a list of four colors.",
+                    matchLines: ["const palettes ="],
+                },
+                {
+                    code: "alea.randInt(0, palettes.length - 1)",
+                    explanation:
+                        "Like randBetween, but it picks whole numbers only. Here it picks one palette for the whole piece.",
+                    matchLines: [
+                        "const paletteIndex = alea.randInt(0, palettes.length - 1);",
+                        "const palette = palettes[paletteIndex];",
+                    ],
+                },
+                {
+                    code: "alea.randInt(minCount, maxCount)",
+                    explanation: "Picks how many shapes this piece gets.",
+                    matchLines: ["const count = alea.randInt(minCount, maxCount);"],
+                },
+                {
+                    code: "for (let i = 0; i < count; i++)",
+                    explanation:
+                        "Repeats once per shape. It's the same idea as the grid, with a single count.",
+                    matchLines: ["for (let i = 0; i < count; i++)"],
+                },
+                {
+                    code: "alea.randBetween(100, 900)",
+                    explanation: "A random spot, kept 100 units clear of each edge.",
+                    matchLines: [
+                        "const x = alea.randBetween(100, 900);",
+                        "const y = alea.randBetween(100, 900);",
+                    ],
+                },
+                {
+                    code: "alea.pick(palette)",
+                    explanation: "Picks one color from this piece's palette.",
+                    matchLines: ["const c = alea.pick(palette);"],
+                },
+            ],
+        },
         mode: "goal",
         goal: {
             id: "s5-goal",
@@ -413,7 +587,6 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
                 "maxCount",
                 "minSize",
                 "maxSize",
-                "wobble",
                 "squareChance",
             ],
             hints: [
@@ -441,7 +614,7 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
             ],
         },
         whatYouLearned: "In generative art, style lives in the rules.",
-        glossaryTerms: ["piece", "seed"],
+        glossaryTerms: ["generator", "piece", "seed"],
     },
     {
         number: 6,
@@ -453,11 +626,27 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
             "Sixteen versions of the scattered composition side by side, each different and all clearly the same artist's work.",
         referenceImage: "/bridge/ref/span-6.png",
         intro: "Look at your piece the way a curator would. Any of these 16 could end up in a collector's hands. If one doesn't feel like yours, your rules allow too much. Tighten them until every version is one you'd sign.",
+        insideTheCode: {
+            lead: "Here's what's new in this step.",
+            items: [
+                {
+                    code: "const density",
+                    explanation:
+                        "Names how full this piece came out (Sparse, Balanced or Dense), based on where its count landed between your limits.",
+                    matchLines: ["const density ="],
+                },
+                {
+                    code: "alea.features({ Palette: paletteIndex + 1, Density: density })",
+                    explanation: "Tells Aleatory the traits collectors see for this piece.",
+                    matchLines: ["alea.features({ Palette: paletteIndex + 1, Density: density });"],
+                },
+            ],
+        },
         mode: "goal",
         goal: {
             id: "s6-goal",
             text: "Every version you see is one you'd sign.",
-            highlightVars: ["minCount", "maxCount", "minSize", "maxSize", "wobble", "squareChance"],
+            highlightVars: ["minCount", "maxCount", "minSize", "maxSize", "squareChance"],
             hints: [
                 "Find the weakest version and ask what caused it. Too empty? Raise minCount. Too busy? Lower maxCount.",
                 "Your piece now names two traits, Palette and Density, that collectors see. They update on their own.",
@@ -493,6 +682,17 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
             "The scattered composition of circles and squares, finished and ready for the chain.",
         referenceImage: "/bridge/ref/span-7.png",
         intro: "Pieces on Aleatory live on the blockchain and have to keep working forever, without us. So every piece follows three rules: it looks the same every time it's opened, it works with no internet, and it says when it has finished drawing. The checks test all three. One needs your attention.",
+        insideTheCode: {
+            lead: "Here's what's new in this step.",
+            items: [
+                {
+                    code: "alea.ready();",
+                    explanation:
+                        "Tells Aleatory the drawing is finished, so it can capture the image. It goes after all your drawing code.",
+                    matchLines: ["alea.ready();"],
+                },
+            ],
+        },
         mode: "goal",
         goal: {
             id: "s7-goal",
@@ -568,6 +768,11 @@ export const BRIDGE_DONE = {
     },
     below: "Want to keep going? The full Studio and starter templates are open to you, and our Discord is where artists share what they're making.",
     shareLine: "I just published my first generative piece on Aleatory",
+    notPublished: {
+        title: "Almost there.",
+        body: "Publish your piece from Studio and you'll land back here.",
+        button: "Open your piece in Studio",
+    },
 } as const;
 
 export const BRIDGE_LOCAL = {
@@ -605,4 +810,9 @@ export function getBridgeSpan(step: number): BridgeSpanContent | null {
 
 export function bridgeSpanTitle(span: BridgeSpanContent): string {
     return `Step ${span.number} of ${BRIDGE_TOTAL_SPANS}: ${span.title} · The Bridge`;
+}
+
+export function firstStepForGlossaryTerm(termId: GlossaryTermId): number {
+    const match = BRIDGE_SPANS.find((span) => span.glossaryTerms.includes(termId));
+    return match?.number ?? 1;
 }

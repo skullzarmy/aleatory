@@ -77,7 +77,8 @@ export function BridgeLayout({
 }) {
     const { mode, isShort } = useBridgeViewport();
     const [lessonCollapsed, setLessonCollapsed] = useState(false);
-    const [mediumTab, setMediumTab] = useState<MediumSubTab>("versions");
+    // Start on Checks so the 16-frame Versions panel stays unmounted until opened.
+    const [mediumTab, setMediumTab] = useState<MediumSubTab>("checks");
     const compactTabRefs = useRef<Record<CompactTab, HTMLButtonElement | null>>({
         lesson: null,
         code: null,
@@ -123,11 +124,6 @@ export function BridgeLayout({
         },
         [],
     );
-
-    const lessonTabLabel =
-        remainingSteps > 0
-            ? `Lesson, ${remainingSteps} ${remainingSteps === 1 ? "step" : "steps"} left`
-            : "Lesson";
 
     return (
         <div className="bridge-shell flex min-h-[calc(100dvh-4rem)] flex-col sm:min-h-[calc(100dvh-5rem)]">
@@ -362,7 +358,10 @@ export function BridgeLayout({
                                             aria-label="Open full preview"
                                             className="relative h-24 w-24 shrink-0 overflow-hidden rounded-md border border-border bg-muted"
                                         >
-                                            <span className="pointer-events-none absolute inset-0">
+                                            <span
+                                                aria-hidden="true"
+                                                className="pointer-events-none absolute inset-0"
+                                            >
                                                 {compactThumb}
                                             </span>
                                         </button>
@@ -409,7 +408,6 @@ export function BridgeLayout({
                             type="button"
                             role="tab"
                             aria-selected={activeCompactTab === "lesson"}
-                            aria-label={lessonTabLabel}
                             tabIndex={activeCompactTab === "lesson" ? 0 : -1}
                             onClick={() => onCompactTabChange("lesson")}
                             onKeyDown={(e) => handleCompactTabKeyDown(e, "lesson")}
@@ -418,12 +416,16 @@ export function BridgeLayout({
                             <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
                             <span>Lesson</span>
                             {remainingSteps > 0 && (
-                                <span
-                                    aria-hidden="true"
-                                    className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-alea-600 px-1.5 font-mono text-[11px] font-semibold text-white"
-                                >
-                                    {remainingSteps}
-                                </span>
+                                <>
+                                    <span className="sr-only">, </span>
+                                    <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-alea-600 px-1.5 font-mono text-[11px] font-semibold text-white">
+                                        {remainingSteps}
+                                    </span>
+                                    <span className="sr-only">
+                                        {" "}
+                                        {remainingSteps === 1 ? "step" : "steps"} left
+                                    </span>
+                                </>
                             )}
                         </button>
 

@@ -7,6 +7,7 @@ export const BRIDGE_SETUP_MARKER = "// --- Your art starts here ---";
 export interface BridgeInteractionFlags {
     openedShowMore: boolean;
     showMoreCount: number;
+    sizesMatchedEqual: boolean;
     goldChanceHitHigh: boolean;
     goldChanceChangedAfterHigh: boolean;
     captureCheckPassed: boolean;
@@ -18,6 +19,7 @@ export interface BridgeInteractionFlags {
 export const EMPTY_INTERACTION_FLAGS: BridgeInteractionFlags = {
     openedShowMore: false,
     showMoreCount: 0,
+    sizesMatchedEqual: false,
     goldChanceHitHigh: false,
     goldChanceChangedAfterHigh: false,
     captureCheckPassed: false,
@@ -154,10 +156,13 @@ export function evaluateSpanCompletion({
 
         case 3: {
             const wobble = numericVar(cur, "wobble");
+            const minSize = numericVar(cur, "minSize");
+            const maxSize = numericVar(cur, "maxSize");
+            const matchedNow = minSize !== null && maxSize !== null && minSize === maxSize;
             return {
                 "s3-wobble": wobble !== null && wobble >= 10,
                 "s3-sizes": changed(cur, init, "minSize") && changed(cur, init, "maxSize"),
-                "s3-colors": changed(cur, init, "colors"),
+                "s3-match": flags.sizesMatchedEqual || matchedNow,
             };
         }
 
@@ -172,14 +177,7 @@ export function evaluateSpanCompletion({
         }
 
         case 5: {
-            const tunable = [
-                "minCount",
-                "maxCount",
-                "minSize",
-                "maxSize",
-                "wobble",
-                "squareChance",
-            ];
+            const tunable = ["minCount", "maxCount", "minSize", "maxSize", "squareChance"];
             const changedCount = tunable.filter((k) => changed(cur, init, k)).length;
             return {
                 "s5-goal": changed(cur, init, "palettes") && changedCount >= 2,

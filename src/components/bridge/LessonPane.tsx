@@ -16,6 +16,7 @@ import {
     BRIDGE_GLOSSARY_MAP,
     BRIDGE_HELP,
     BRIDGE_TOTAL_SPANS,
+    type BridgeCodeNote,
     type BridgeSpanContent,
     type GlossaryTermId,
 } from "@/lib/bridge-content";
@@ -25,12 +26,16 @@ import { GlossaryTerm } from "./GlossaryTerm";
  * Replaces the first occurrence of each span glossary term with an inline
  * accessible popover button, preserving the exact prose verbatim.
  */
-function renderWithGlossary(text: string, termIds: readonly GlossaryTermId[]): ReactNode {
+function renderWithGlossary(
+    text: string,
+    termIds: readonly GlossaryTermId[],
+    used: Set<GlossaryTermId>,
+): ReactNode {
     if (termIds.length === 0) return text;
 
-    const used = new Set<GlossaryTermId>();
     const patterns: { pattern: string; id: GlossaryTermId }[] = [];
     for (const id of termIds) {
+        if (used.has(id)) continue;
         const entry = BRIDGE_GLOSSARY_MAP[id];
         for (const p of entry.matchPatterns) {
             patterns.push({ pattern: p, id });
@@ -90,6 +95,8 @@ export function LessonPane({
     onOpenTezos,
     onSkipTezos,
     onOpenStudio,
+    onSelectCodeNote,
+    activeCodeNote,
     nextHref,
 }: {
     span: BridgeSpanContent;
@@ -105,6 +112,8 @@ export function LessonPane({
     onOpenTezos?: () => void;
     onSkipTezos?: () => void;
     onOpenStudio?: () => void;
+    onSelectCodeNote?: (note: BridgeCodeNote) => void;
+    activeCodeNote?: string | null;
     nextHref: string | null;
 }) {
     const [hintsOpen, setHintsOpen] = useState(false);
@@ -124,6 +133,7 @@ export function LessonPane({
         span.quiz && quizAnswer
             ? (span.quiz.options.find((o) => o.id === quizAnswer) ?? null)
             : null;
+    const usedGlossary = new Set<GlossaryTermId>();
 
     return (
         <div className="space-y-6 p-4 sm:p-5">
@@ -199,9 +209,53 @@ export function LessonPane({
             {/* 4. Intro */}
             <section aria-label="Lesson introduction">
                 <p className="text-sm leading-relaxed text-foreground">
-                    {renderWithGlossary(span.intro, span.glossaryTerms)}
+                    {renderWithGlossary(span.intro, span.glossaryTerms, usedGlossary)}
                 </p>
             </section>
+
+            {/* 4b. Inside the code (steps 1 to 7) */}
+            {span.insideTheCode && (
+                <section aria-labelledby={`inside-code-${span.number}`} className="space-y-2.5">
+                    <div>
+                        <h2
+                            id={`inside-code-${span.number}`}
+                            className="text-xs font-semibold uppercase tracking-wider text-alea-700 dark:text-alea-300"
+                        >
+                            Inside the code
+                        </h2>
+                        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                            {span.insideTheCode.lead}
+                        </p>
+                    </div>
+                    <ul className="space-y-2">
+                        {span.insideTheCode.items.map((item) => {
+                            const active = activeCodeNote === item.code;
+                            return (
+                                <li key={item.code}>
+                                    <button
+                                        type="button"
+                                        aria-pressed={active}
+                                        data-bridge-code-note={item.code}
+                                        onClick={() => onSelectCodeNote?.(item)}
+                                        className={`w-full rounded-lg border px-3 py-2.5 text-left transition-colors coarse-touch-target ${
+                                            active
+                                                ? "border-alea-600 bg-alea-600/10"
+                                                : "border-border bg-card-background hover:bg-accent/50"
+                                        }`}
+                                    >
+                                        <code className="block break-words font-mono text-xs font-semibold text-foreground">
+                                            {item.code}
+                                        </code>
+                                        <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                                            {item.explanation}
+                                        </span>
+                                    </button>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </section>
+            )}
 
             {/* 5. Try this / Goal */}
             <section aria-labelledby={`try-${span.number}`} className="space-y-3">
@@ -254,7 +308,13 @@ export function LessonPane({
                                                 {done ? "Done: " : "Not done: "}
                                             </span>
                                         )}
-                                        <span>{step.text}</span>
+                                        <span>
+                                            {renderWithGlossary(
+                                                step.text,
+                                                span.glossaryTerms,
+                                                usedGlossary,
+                                            )}
+                                        </span>
 
                                         {step.id === "s8-tezos" && (
                                             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -280,22 +340,6 @@ export function LessonPane({
                                                         I already have a wallet
                                                     </button>
                                                 )}
-                                            </div>
-                                        )}
-
-                                        {step.id === "s8-studio" && (
-                                            <div className="mt-2">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => onOpenStudio?.()}
-                                                    className="inline-flex items-center gap-1.5 rounded-md bg-alea-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-alea-700 coarse-touch-target"
-                                                >
-                                                    Open in Studio to publish
-                                                    <ArrowRight
-                                                        className="h-3.5 w-3.5"
-                                                        aria-hidden="true"
-                                                    />
-                                                </button>
                                             </div>
                                         )}
                                     </div>
@@ -355,7 +399,13 @@ export function LessonPane({
                             {hintsOpen && (
                                 <ul className="mt-2 space-y-2 rounded-lg border border-border bg-muted/40 p-3 text-xs leading-relaxed text-foreground">
                                     {span.goal.hints.map((hint) => (
-                                        <li key={hint}>{hint}</li>
+                                        <li key={hint}>
+                                            {renderWithGlossary(
+                                                hint,
+                                                span.glossaryTerms,
+                                                usedGlossary,
+                                            )}
+                                        </li>
                                     ))}
                                     {span.number === 7 && onAddReady && (
                                         <li className="pt-1">
@@ -475,13 +525,14 @@ export function LessonPane({
                         </button>
                     )
                 ) : (
-                    <Link
-                        href="/bridge/done"
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-md border border-border bg-card-background px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-accent coarse-touch-target"
+                    <button
+                        type="button"
+                        onClick={() => onOpenStudio?.()}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-alea-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-alea-700 coarse-touch-target"
                     >
-                        <span>Finish The Bridge</span>
+                        <span>Open in Studio to publish</span>
                         <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                    </Link>
+                    </button>
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">

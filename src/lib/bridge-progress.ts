@@ -12,8 +12,10 @@ export interface BridgeSpanProgress {
     skipped: boolean;
     quizAnswer: string | null;
     flags: BridgeInteractionFlags;
-    /** Saved HTML for practice spans 1 to 4 so returning preserves edits. */
+    /** Saved HTML for this span so returning preserves edits. */
     html?: string;
+    /** Sketch captured on first entry to piece spans 5 to 8 for "Start this step over". */
+    entryHtml?: string;
     seed?: string;
     /** Whether span 7 already stripped alea.ready() on first entry. */
     span7Stripped?: boolean;
@@ -131,4 +133,72 @@ export function getResumeSpan(
     if (!anyStarted) return { started: false, nextStep: 1 };
     if (!foundIncomplete) return { started: true, nextStep: BRIDGE_TOTAL_SPANS };
     return { started: true, nextStep: firstIncomplete };
+}
+
+/**
+ * Records the entry sketch on first entry to piece spans 5 to 8 and returns
+ * the reset target for any span (entry sketch for 5 to 8, built-in sketch for 1 to 4).
+ */
+export function recordSpanEntrySketch(
+    progress: BridgeProgressState,
+    spanNumber: number,
+    entryHtml: string,
+): { nextProgress: BridgeProgressState; resolvedEntryHtml: string } {
+    if (spanNumber < 5) {
+        return { nextProgress: progress, resolvedEntryHtml: entryHtml };
+    }
+    const existing = progress.spans[spanNumber] ?? emptySpanProgress();
+    if (existing.entryHtml) {
+        return { nextProgress: progress, resolvedEntryHtml: existing.entryHtml };
+    }
+    return {
+        resolvedEntryHtml: entryHtml,
+        nextProgress: {
+            ...progress,
+            spans: {
+                ...progress.spans,
+                [spanNumber]: {
+                    ...existing,
+                    entryHtml,
+                },
+            },
+        },
+    };
+}
+
+export function getSpanResetTarget(
+    progress: BridgeProgressState,
+    spanNumber: number,
+    builtInStartHtml: string,
+): string {
+    if (spanNumber >= 5) {
+        return progress.spans[spanNumber]?.entryHtml ?? builtInStartHtml;
+    }
+    return builtInStartHtml;
+}
+
+export function applySpanReset(
+    progress: BridgeProgressState,
+    spanNumber: number,
+    builtInStartHtml: string,
+): { nextProgress: BridgeProgressState; resetHtml: string } {
+    const resetHtml = getSpanResetTarget(progress, spanNumber, builtInStartHtml);
+    const existing = progress.spans[spanNumber] ?? emptySpanProgress();
+    const nextSpan: BridgeSpanProgress = {
+        ...emptySpanProgress(),
+        html: resetHtml,
+        seed: existing.seed,
+        ...(spanNumber >= 5 && existing.entryHtml ? { entryHtml: existing.entryHtml } : {}),
+        ...(existing.span7Stripped ? { span7Stripped: true } : {}),
+    };
+    return {
+        resetHtml,
+        nextProgress: {
+            ...progress,
+            spans: {
+                ...progress.spans,
+                [spanNumber]: nextSpan,
+            },
+        },
+    };
 }

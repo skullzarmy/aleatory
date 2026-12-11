@@ -5,11 +5,13 @@ import { useRouter } from "next/navigation";
 import { CodePane, type EditorTipBanner } from "@/components/studio/CodePane";
 import { Frame } from "@/components/studio/Frame";
 import { Checks } from "@/components/studio/Checks";
+import type { Check } from "@/lib/checks";
 import { useStudioWorkspace } from "@/components/studio/useStudioWorkspace";
 import { getDraft, randomSeed, saveDraft, type Draft } from "@/lib/draft";
 import {
     BRIDGE_EDITOR_TIPS,
     BRIDGE_TOTAL_SPANS,
+    type BridgeCodeNote,
     type BridgeSpanContent,
 } from "@/lib/bridge-content";
 import {
@@ -20,7 +22,13 @@ import {
     parseSketchVariables,
     type BridgeInteractionFlags,
 } from "@/lib/bridge-detect";
-import { emptySpanProgress, loadBridgeProgress, updateBridgeProgress } from "@/lib/bridge-progress";
+import {
+    applySpanReset,
+    emptySpanProgress,
+    loadBridgeProgress,
+    recordSpanEntrySketch,
+    updateBridgeProgress,
+} from "@/lib/bridge-progress";
 import {
     addAleaReady,
     getBridgeSketch,
@@ -55,6 +63,8 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
         useStudioWorkspace(initialDraft, { persist: false });
 
     const [startingHtml, setStartingHtml] = useState(sketchPair.start);
+    const [deferredHtml, setDeferredHtml] = useState(sketchPair.start);
+    const [isDragging, setIsDragging] = useState(false);
     const [gridBaseSeed, setGridBaseSeed] = useState(sketchPair.referenceSeed);
     const [ticks, setTicks] = useState<Record<string, boolean>>({});
     const [skipped, setSkipped] = useState(false);
@@ -66,11 +76,17 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
     const [compactTab, setCompactTab] = useState<CompactTab>("lesson");
     const [compactToast, setCompactToast] = useState<string | null>(null);
     const [liveAnnouncement, setLiveAnnouncement] = useState("");
+    const [codeFocusRequest, setCodeFocusRequest] = useState<{
+        code: string;
+        patterns: readonly string[];
+        nonce: number;
+    } | null>(null);
     const [hydrated, setHydrated] = useState(false);
 
     const toastTimer = useRef<number | null>(null);
     const prevTicksRef = useRef<Record<string, boolean>>({});
     const pieceDraftIdRef = useRef<string | null>(null);
+    const wasDraggingRef = useRef(false);
 
     const announce = useCallback((msg: string) => {
         setLiveAnnouncement("");
@@ -100,37 +116,58 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
         updateBridgeProgress((cur) => ({ ...cur, lastSpan: span.number }));
 
         async function hydrateSketch() {
-            if (isPieceSpan && progress.pieceDraftId) {
-                try {
-                    const existing = await getDraft(progress.pieceDraftId);
-                    if (existing && !cancelled) {
-                        pieceDraftIdRef.current = existing.id;
-                        let carriedHtml = existing.html;
-                        if (span.number === 6) {
-                            carriedHtml = injectSpan6Features(carriedHtml);
-                        } else if (span.number === 7 && !sp.span7Stripped) {
-                            carriedHtml = stripAleaReady(carriedHtml);
-                            updateBridgeProgress((cur) => ({
-                                ...cur,
-                                spans: {
-                                    ...cur.spans,
-                                    7: {
-                                        ...(cur.spans[7] ?? emptySpanProgress()),
-                                        span7Stripped: true,
-                                    },
-                                },
-                            }));
-                        }
-                        const carriedDraft = { ...existing, html: carriedHtml };
-                        setDraft(carriedDraft);
-                        setStartingHtml(carriedHtml);
-                        setGridBaseSeed(existing.seed);
-                        setHydrated(true);
-                        return;
+            if (isPieceSpan) {
+                let existing: Draft | null = null;
+                if (progress.pieceDraftId) {
+                    try {
+                        existing = await getDraft(progress.pieceDraftId);
+                    } catch {
+                        // Fall back to starting sketch if IndexedDB is unavailable.
                     }
-                } catch {
-                    // Fall back to starting sketch if IndexedDB is unavailable.
                 }
+                if (cancelled) return;
+
+                let carriedHtml = existing?.html ?? sp.html ?? sketchPair.start;
+                if (span.number === 6) {
+                    carriedHtml = injectSpan6Features(carriedHtml);
+                } else if (span.number === 7 && !sp.span7Stripped) {
+                    carriedHtml = stripAleaReady(carriedHtml);
+                    updateBridgeProgress((cur) => ({
+                        ...cur,
+                        spans: {
+                            ...cur.spans,
+                            7: {
+                                ...(cur.spans[7] ?? emptySpanProgress()),
+                                span7Stripped: true,
+                            },
+                        },
+                    }));
+                }
+
+                let resolvedEntryHtml = carriedHtml;
+                updateBridgeProgress((cur) => {
+                    const recorded = recordSpanEntrySketch(cur, span.number, carriedHtml);
+                    resolvedEntryHtml = recorded.resolvedEntryHtml;
+                    return recorded.nextProgress;
+                });
+
+                if (existing) {
+                    pieceDraftIdRef.current = existing.id;
+                    const carriedDraft = { ...existing, html: carriedHtml };
+                    setDraft(carriedDraft);
+                    setGridBaseSeed(existing.seed);
+                } else {
+                    setDraft((cur) => ({
+                        ...cur,
+                        html: carriedHtml,
+                        seed: sp.seed ?? cur.seed,
+                    }));
+                    if (sp.seed) setGridBaseSeed(sp.seed);
+                }
+                setStartingHtml(resolvedEntryHtml);
+                setDeferredHtml(carriedHtml);
+                setHydrated(true);
+                return;
             }
             if (sp.html && !cancelled) {
                 setDraft((cur) => ({
@@ -138,7 +175,10 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
                     html: sp.html ?? cur.html,
                     seed: sp.seed ?? cur.seed,
                 }));
+                setDeferredHtml(sp.html);
                 if (sp.seed) setGridBaseSeed(sp.seed);
+            } else if (!cancelled) {
+                setDeferredHtml(sketchPair.start);
             }
             if (!cancelled) setHydrated(true);
         }
@@ -147,11 +187,41 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
         return () => {
             cancelled = true;
         };
-    }, [span.number, isPieceSpan, setDraft]);
+    }, [span.number, isPieceSpan, sketchPair.start, setDraft]);
 
-    // Track Span 4's goldChance >= 0.3 high-water mark and subsequent change.
+    // Update secondary thumbnails when a drag ends, or after 300ms idle while typing.
     useEffect(() => {
-        if (!hydrated || span.number !== 4) return;
+        if (isDragging) {
+            wasDraggingRef.current = true;
+            return;
+        }
+        if (wasDraggingRef.current) {
+            wasDraggingRef.current = false;
+            setDeferredHtml(draft.html);
+            return;
+        }
+        if (draft.html === deferredHtml) return;
+        const timer = window.setTimeout(() => {
+            setDeferredHtml(draft.html);
+        }, 300);
+        return () => window.clearTimeout(timer);
+    }, [draft.html, deferredHtml, isDragging]);
+
+    // Track Span 3's minSize === maxSize match and Span 4's goldChance >= 0.3 high-water mark.
+    useEffect(() => {
+        if (!hydrated) return;
+        if (span.number === 3) {
+            const vars = parseSketchVariables(draft.html);
+            const minSize = numericVar(vars, "minSize");
+            const maxSize = numericVar(vars, "maxSize");
+            if (minSize !== null && maxSize !== null && minSize === maxSize) {
+                setFlags((prev) =>
+                    prev.sizesMatchedEqual ? prev : { ...prev, sizesMatchedEqual: true },
+                );
+            }
+            return;
+        }
+        if (span.number !== 4) return;
         const vars = parseSketchVariables(draft.html);
         const gold = numericVar(vars, "goldChance");
         if (gold === null) return;
@@ -346,13 +416,42 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
     }, [announce]);
 
     const handleReset = useCallback(() => {
-        setHtml(sketchPair.start);
-        setStartingHtml(sketchPair.start);
+        let resetHtml = sketchPair.start;
+        updateBridgeProgress((cur) => {
+            const result = applySpanReset(cur, span.number, sketchPair.start);
+            resetHtml = result.resetHtml;
+            return result.nextProgress;
+        });
+
+        setHtml(resetHtml);
+        setStartingHtml(resetHtml);
+        setDeferredHtml(resetHtml);
         setTicks({});
         setSkipped(false);
         setFlags({ ...EMPTY_INTERACTION_FLAGS });
+
+        if (isPieceSpan) {
+            const draftId = pieceDraftIdRef.current ?? `bridge-piece-${Date.now()}`;
+            pieceDraftIdRef.current = draftId;
+            const restoredDraft: Draft = {
+                ...draft,
+                id: draftId,
+                name: draft.name.startsWith("Bridge Step") ? "My first piece" : draft.name,
+                html: resetHtml,
+                source: "bridge",
+                updatedAt: Date.now(),
+            };
+            void saveDraft(restoredDraft)
+                .then(() => {
+                    updateBridgeProgress((cur) => ({ ...cur, pieceDraftId: draftId }));
+                })
+                .catch(() => {
+                    // IndexedDB unavailable.
+                });
+        }
+
         announce("Step reset to its starting sketch.");
-    }, [sketchPair.start, setHtml, announce]);
+    }, [sketchPair.start, span.number, isPieceSpan, draft, setHtml, announce]);
 
     const handleCopyContext = useCallback(async () => {
         try {
@@ -399,6 +498,25 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
         router.push(`/studio/${draftId}/publish?from=bridge`);
     }, [draft, flags, router, ticks]);
 
+    const newLinePatterns = useMemo(
+        () => span.insideTheCode?.items.flatMap((item) => item.matchLines) ?? [],
+        [span],
+    );
+
+    const handleSelectCodeNote = useCallback(
+        (note: BridgeCodeNote) => {
+            setCodeFocusRequest({
+                code: note.code,
+                patterns: note.matchLines,
+                nonce: Date.now(),
+            });
+            if (mode === "compact") {
+                setCompactTab("code");
+            }
+        },
+        [mode],
+    );
+
     const previewTitle = `Preview of your piece, seed ${shortSeed(draft.seed)}`;
     const editorAriaLabel = `Code for step ${span.number}. Press Escape, then Tab, to leave the editor.`;
     const nextHref = span.number < BRIDGE_TOTAL_SPANS ? `/bridge/${span.number + 1}` : null;
@@ -434,7 +552,7 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
     );
 
     const compactThumbNode = (
-        <Frame html={draft.html} seed={draft.seed} params={params} deps={deps} />
+        <Frame html={deferredHtml} seed={draft.seed} params={params} deps={deps} decorative />
     );
 
     const editorNode = (
@@ -442,11 +560,14 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
             value={draft.html}
             onChange={setHtml}
             onReplace={setHtml}
+            onDragStateChange={setIsDragging}
             showToolbar={false}
             fontSize={mode === "compact" ? 16 : 13}
             lineWrapping={mode === "compact"}
             setupEndMarker={BRIDGE_SETUP_MARKER}
             highlightedVars={activeHighlightVars}
+            newLinePatterns={newLinePatterns}
+            codeFocusRequest={codeFocusRequest}
             ariaLabel={editorAriaLabel}
             tips={editorTips}
         />
@@ -454,13 +575,29 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
 
     const versionsNode = (
         <BridgeSeedGrid
-            html={draft.html}
+            html={deferredHtml}
             baseSeed={gridBaseSeed}
             params={params}
             deps={deps}
             onPick={(seed) => update({ seed })}
             onShowMore={handleShowMore}
         />
+    );
+
+    const handleCheckResults = useCallback((results: Check[]) => {
+        const capture = results.find((r) => r.id === "capture");
+        if (capture?.status === "pass") {
+            setFlags((prev) =>
+                prev.captureCheckPassed ? prev : { ...prev, captureCheckPassed: true },
+            );
+        }
+    }, []);
+
+    const handleCheckChange = useCallback(
+        (name: string, passing: boolean) => {
+            announce(passing ? `${name} check now passing.` : `${name} check needs attention.`);
+        },
+        [announce],
     );
 
     const checksNode = (
@@ -470,18 +607,9 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
             params={params}
             deps={deps}
             plainLanguage
-            autoRun={span.number === 7}
-            onResults={(results) => {
-                const capture = results.find((r) => r.id === "capture");
-                if (capture?.status === "pass") {
-                    setFlags((prev) =>
-                        prev.captureCheckPassed ? prev : { ...prev, captureCheckPassed: true },
-                    );
-                }
-            }}
-            onCheckChange={(name, passing) => {
-                announce(passing ? `${name} check now passing.` : `${name} check needs attention.`);
-            }}
+            autoRun={span.number === 7 && hydrated}
+            onResults={handleCheckResults}
+            onCheckChange={handleCheckChange}
         />
     );
 
@@ -513,6 +641,8 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
             onOpenTezos={() => setFlags((prev) => ({ ...prev, openedTezos: true }))}
             onSkipTezos={() => setFlags((prev) => ({ ...prev, skippedTezos: true }))}
             onOpenStudio={() => void handleOpenStudio()}
+            onSelectCodeNote={handleSelectCodeNote}
+            activeCodeNote={codeFocusRequest?.code ?? null}
             nextHref={nextHref}
         />
     );

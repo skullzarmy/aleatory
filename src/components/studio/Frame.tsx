@@ -21,6 +21,7 @@ export function Frame({
     deps,
     className,
     title = "Preview",
+    decorative = false,
     onReady,
     onViolation,
     onError,
@@ -33,6 +34,7 @@ export function Frame({
     deps?: string[];
     className?: string;
     title?: string;
+    decorative?: boolean;
     onReady?: () => void;
     onViolation?: (kind: string, detail: string) => void;
     onError?: (message: string) => void;
@@ -51,6 +53,7 @@ export function Frame({
             liveClock
             className={className}
             title={title}
+            decorative={decorative}
             onReady={() => onReady?.()}
             onViolation={onViolation}
             onError={onError}

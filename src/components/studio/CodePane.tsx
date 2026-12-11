@@ -10,6 +10,7 @@ import { useTheme } from "next-themes";
 import { packageFromFile } from "@/lib/project";
 import {
     buildBridgeEditorExtensions,
+    findTargetLineOffset,
     formatEditedNumber,
     type ActiveNumberTarget,
 } from "./editorExtensions";
@@ -74,11 +75,14 @@ export function CodePane({
     value,
     onChange,
     onReplace,
+    onDragStateChange,
     showToolbar = true,
     fontSize = 13,
     lineWrapping = false,
     setupEndMarker,
     highlightedVars,
+    newLinePatterns,
+    codeFocusRequest,
     ariaLabel,
     tips,
 }: {
@@ -87,11 +91,15 @@ export function CodePane({
     onChange: (html: string) => void;
     /** A whole new document, from a file or a paste. Resets the buffer. */
     onReplace: (html: string) => void;
+    /** Signals active number dragging so secondary thumbnails can defer updates. */
+    onDragStateChange?: (dragging: boolean) => void;
     showToolbar?: boolean;
     fontSize?: number;
     lineWrapping?: boolean;
     setupEndMarker?: string;
     highlightedVars?: readonly string[];
+    newLinePatterns?: readonly string[];
+    codeFocusRequest?: { patterns: readonly string[]; nonce: number } | null;
     ariaLabel?: string;
     tips?: readonly EditorTipBanner[];
 }) {
@@ -101,6 +109,7 @@ export function CodePane({
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [stepper, setStepper] = useState<ActiveNumberTarget | null>(null);
+    const [stepperOpenId, setStepperOpenId] = useState(0);
     const file = useRef<HTMLInputElement>(null);
     const cmRef = useRef<ReactCodeMirrorRef>(null);
     const exitSentinelRef = useRef<HTMLSpanElement>(null);
@@ -116,7 +125,10 @@ export function CodePane({
     const isDark = domIsDark;
 
     useEffect(() => {
-        setBuffer(value);
+        setBuffer((prev) => {
+            if (prev !== value) setStepper(null);
+            return value;
+        });
     }, [value]);
 
     useEffect(() => {
@@ -153,14 +165,71 @@ export function CodePane({
         [stepper, handleLiveCommit],
     );
 
+    const handleOpenStepper = useCallback((target: ActiveNumberTarget) => {
+        setStepper(target);
+        setStepperOpenId((n) => n + 1);
+    }, []);
+
+    const handleCloseStepper = useCallback(() => {
+        const target = stepper;
+        setStepper(null);
+        const view = cmRef.current?.view;
+        if (!view) return;
+        if (target) {
+            const max = view.state.doc.length;
+            const anchor = Math.max(0, Math.min(target.from, max));
+            const head = Math.max(anchor, Math.min(target.to, max));
+            view.dispatch({
+                selection: { anchor, head },
+                scrollIntoView: true,
+            });
+        }
+        view.focus();
+    }, [stepper]);
+
+    // Scroll editor to the requested "Inside the code" line (including after compact tab mount).
+    useEffect(() => {
+        if (!codeFocusRequest || codeFocusRequest.patterns.length === 0) return;
+        let cancelled = false;
+        let attempts = 0;
+
+        const scrollToTarget = () => {
+            if (cancelled) return;
+            const view = cmRef.current?.view;
+            if (!view) {
+                if (attempts < 10) {
+                    attempts++;
+                    window.requestAnimationFrame(scrollToTarget);
+                }
+                return;
+            }
+            const docText = view.state.doc.toString();
+            const offset = findTargetLineOffset(docText, setupEndMarker, codeFocusRequest.patterns);
+            const line = view.state.doc.lineAt(Math.min(offset, view.state.doc.length));
+            view.dispatch({
+                selection: { anchor: line.from },
+                effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+            });
+        };
+
+        const raf = window.requestAnimationFrame(scrollToTarget);
+        return () => {
+            cancelled = true;
+            window.cancelAnimationFrame(raf);
+        };
+    }, [codeFocusRequest, setupEndMarker]);
+
     const extensions = useMemo(() => {
         const list = [
             htmlLang(),
             ...buildBridgeEditorExtensions({
                 setupEndMarker,
                 highlightedVars,
-                onOpenStepper: setStepper,
+                newLinePatterns,
+                focusedLinePatterns: codeFocusRequest?.patterns,
+                onOpenStepper: handleOpenStepper,
                 onLiveCommit: handleLiveCommit,
+                onDragStateChange,
                 onEscapeEditor: handleEscapeEditor,
                 ariaLabel,
             }),
@@ -172,7 +241,11 @@ export function CodePane({
     }, [
         setupEndMarker,
         highlightedVars,
+        newLinePatterns,
+        codeFocusRequest,
+        handleOpenStepper,
         handleLiveCommit,
+        onDragStateChange,
         handleEscapeEditor,
         ariaLabel,
         lineWrapping,
@@ -276,11 +349,10 @@ export function CodePane({
             {stepper && (
                 <NumberStepper
                     target={stepper}
+                    openId={stepperOpenId}
                     onChange={handleStepperChange}
-                    onClose={() => {
-                        setStepper(null);
-                        cmRef.current?.view?.focus();
-                    }}
+                    onDragStateChange={onDragStateChange}
+                    onClose={handleCloseStepper}
                 />
             )}
 

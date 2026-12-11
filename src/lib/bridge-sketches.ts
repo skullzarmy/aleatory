@@ -122,7 +122,10 @@ const startY = 500 - ((rows - 1) * spacing) / 2;
 
 for (let row = 0; row < rows; row++) {
   for (let col = 0; col < columns; col++) {
-    circle(startX + col * spacing, startY + row * spacing, size, color);
+    // Where this circle sits on the grid
+    const gridX = startX + col * spacing;
+    const gridY = startY + row * spacing;
+    circle(gridX, gridY, size, color);
   }
 }
 
@@ -150,7 +153,10 @@ const startY = 500 - ((rows - 1) * spacing) / 2;
 
 for (let row = 0; row < rows; row++) {
   for (let col = 0; col < columns; col++) {
-    circle(startX + col * spacing, startY + row * spacing, size, color);
+    // Where this circle sits on the grid
+    const gridX = startX + col * spacing;
+    const gridY = startY + row * spacing;
+    circle(gridX, gridY, size, color);
   }
 }
 
@@ -160,8 +166,8 @@ alea.ready();
 const SPAN_3_START = wrapSketch(`
 // Canvas background color
 const background = "#f2efe8";
-// Palette of colors chosen at random
-const colors = ["#e4572e", "#2a9d8f", "#264653", "#e9c46a"];
+// Circle color
+const color = "#e4572e";
 // Number of columns across
 const columns = 8;
 // Number of rows down
@@ -172,7 +178,7 @@ const spacing = 100;
 const minSize = 20;
 // Largest circle diameter
 const maxSize = 80;
-// Maximum random nudge from the grid
+// Maximum random drift from the grid
 const wobble = 0;
 
 fillBackground(background);
@@ -182,10 +188,15 @@ const startY = 500 - ((rows - 1) * spacing) / 2;
 
 for (let row = 0; row < rows; row++) {
   for (let col = 0; col < columns; col++) {
-    const cx = startX + col * spacing + alea.randBetween(-wobble, wobble);
-    const cy = startY + row * spacing + alea.randBetween(-wobble, wobble);
+    // Where this circle sits on the grid
+    const gridX = startX + col * spacing;
+    const gridY = startY + row * spacing;
+    // A random drift, up to wobble in any direction
+    const nudgeX = alea.randBetween(-wobble, wobble);
+    const nudgeY = alea.randBetween(-wobble, wobble);
+    // A random size between your two limits
     const d = alea.randBetween(minSize, maxSize);
-    circle(cx, cy, d, alea.pick(colors));
+    circle(gridX + nudgeX, gridY + nudgeY, d, color);
   }
 }
 
@@ -195,8 +206,8 @@ alea.ready();
 const SPAN_3_REF = wrapSketch(`
 // Canvas background color
 const background = "#f2efe8";
-// Palette of colors chosen at random
-const colors = ["#e4572e", "#2a9d8f", "#264653", "#e9c46a"];
+// Circle color
+const color = "#e4572e";
 // Number of columns across
 const columns = 8;
 // Number of rows down
@@ -207,7 +218,7 @@ const spacing = 100;
 const minSize = 10;
 // Largest circle diameter
 const maxSize = 90;
-// Maximum random nudge from the grid
+// Maximum random drift from the grid
 const wobble = 25;
 
 fillBackground(background);
@@ -217,10 +228,15 @@ const startY = 500 - ((rows - 1) * spacing) / 2;
 
 for (let row = 0; row < rows; row++) {
   for (let col = 0; col < columns; col++) {
-    const cx = startX + col * spacing + alea.randBetween(-wobble, wobble);
-    const cy = startY + row * spacing + alea.randBetween(-wobble, wobble);
+    // Where this circle sits on the grid
+    const gridX = startX + col * spacing;
+    const gridY = startY + row * spacing;
+    // A random drift, up to wobble in any direction
+    const nudgeX = alea.randBetween(-wobble, wobble);
+    const nudgeY = alea.randBetween(-wobble, wobble);
+    // A random size between your two limits
     const d = alea.randBetween(minSize, maxSize);
-    circle(cx, cy, d, alea.pick(colors));
+    circle(gridX + nudgeX, gridY + nudgeY, d, color);
   }
 }
 
@@ -230,8 +246,8 @@ alea.ready();
 const SPAN_4_START = wrapSketch(`
 // Canvas background color
 const background = "#f2efe8";
-// Palette of colors chosen at random
-const colors = ["#e4572e", "#2a9d8f", "#264653", "#e9c46a"];
+// Circle color
+const color = "#e4572e";
 // Number of columns across
 const columns = 8;
 // Number of rows down
@@ -242,7 +258,7 @@ const spacing = 100;
 const minSize = 10;
 // Largest shape size
 const maxSize = 90;
-// Maximum random nudge from the grid
+// Maximum random drift from the grid
 const wobble = 25;
 // Chance (0 to 1) that a shape becomes a rare gold square
 const goldChance = 0.05;
@@ -254,13 +270,19 @@ const startY = 500 - ((rows - 1) * spacing) / 2;
 
 for (let row = 0; row < rows; row++) {
   for (let col = 0; col < columns; col++) {
-    const cx = startX + col * spacing + alea.randBetween(-wobble, wobble);
-    const cy = startY + row * spacing + alea.randBetween(-wobble, wobble);
+    // Where this circle sits on the grid
+    const gridX = startX + col * spacing;
+    const gridY = startY + row * spacing;
+    // A random drift, up to wobble in any direction
+    const nudgeX = alea.randBetween(-wobble, wobble);
+    const nudgeY = alea.randBetween(-wobble, wobble);
+    // A random size between your two limits
     const d = alea.randBetween(minSize, maxSize);
+    // Roll the dice: true about goldChance of the time
     if (alea.chance(goldChance)) {
-      square(cx, cy, d, "#d4af37");
+      square(gridX + nudgeX, gridY + nudgeY, d, "#d4af37");
     } else {
-      circle(cx, cy, d, alea.pick(colors));
+      circle(gridX + nudgeX, gridY + nudgeY, d, color);
     }
   }
 }
@@ -285,21 +307,23 @@ const maxCount = 200;
 const minSize = 14;
 // Largest shape size
 const maxSize = 84;
-// Random nudge applied to each shape
-const wobble = 24;
 // Chance (0 to 1) that a shape is a square instead of a circle
 const squareChance = 0.2;
 
 fillBackground(background);
 
+// Pick one palette for this whole piece
 const paletteIndex = alea.randInt(0, palettes.length - 1);
 const palette = palettes[paletteIndex];
+// Pick how many shapes this piece gets
 const count = alea.randInt(minCount, maxCount);
 
 for (let i = 0; i < count; i++) {
-  const x = Math.max(100, Math.min(900, alea.randBetween(100, 900) + alea.randBetween(-wobble, wobble)));
-  const y = Math.max(100, Math.min(900, alea.randBetween(100, 900) + alea.randBetween(-wobble, wobble)));
+  // A random spot, keeping 100 units clear of the edges
+  const x = alea.randBetween(100, 900);
+  const y = alea.randBetween(100, 900);
   const d = alea.randBetween(minSize, maxSize);
+  // Pick one color from this piece's palette
   const c = alea.pick(palette);
   if (alea.chance(squareChance)) {
     square(x, y, d, c);
@@ -328,21 +352,23 @@ const maxCount = 135;
 const minSize = 14;
 // Largest shape size
 const maxSize = 84;
-// Random nudge applied to each shape
-const wobble = 24;
 // Chance (0 to 1) that a shape is a square instead of a circle
 const squareChance = 0.25;
 
 fillBackground(background);
 
+// Pick one palette for this whole piece
 const paletteIndex = alea.randInt(0, palettes.length - 1);
 const palette = palettes[paletteIndex];
+// Pick how many shapes this piece gets
 const count = alea.randInt(minCount, maxCount);
 
 for (let i = 0; i < count; i++) {
-  const x = Math.max(100, Math.min(900, alea.randBetween(100, 900) + alea.randBetween(-wobble, wobble)));
-  const y = Math.max(100, Math.min(900, alea.randBetween(100, 900) + alea.randBetween(-wobble, wobble)));
+  // A random spot, keeping 100 units clear of the edges
+  const x = alea.randBetween(100, 900);
+  const y = alea.randBetween(100, 900);
   const d = alea.randBetween(minSize, maxSize);
+  // Pick one color from this piece's palette
   const c = alea.pick(palette);
   if (alea.chance(squareChance)) {
     square(x, y, d, c);
@@ -409,7 +435,7 @@ export const BRIDGE_SKETCHES: Record<number, BridgeSketchPair> = {
         start: SPAN_4_START,
         reference: SPAN_4_START,
         // Verified by build-bridge.mts to draw exactly 3 gold squares.
-        referenceSeed: "oobridge04goldthree0000000000000000000000000000019",
+        referenceSeed: "oobridge04goldthree0000000000000000000000000000001",
     },
     5: {
         span: 5,

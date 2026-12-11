@@ -28,37 +28,47 @@ function rangeBounds(
  */
 export function NumberStepper({
     target,
+    openId,
     onChange,
+    onDragStateChange,
     onClose,
 }: {
     target: ActiveNumberTarget;
+    openId: number;
     onChange: (nextValue: number) => void;
+    onDragStateChange?: (dragging: boolean) => void;
     onClose: () => void;
 }) {
-    const closeRef = useRef<HTMLButtonElement>(null);
+    const sliderRef = useRef<HTMLInputElement>(null);
     const bounds = rangeBounds(target.value, target.isDecimal);
     const formatted = formatEditedNumber(target.value, target.isDecimal);
 
     useEffect(() => {
-        const onKey = (e: KeyboardEvent) => {
-            if (e.key === "Escape") {
-                e.preventDefault();
-                onClose();
-            }
-        };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [onClose]);
+        sliderRef.current?.focus();
+        const raf = window.requestAnimationFrame(() => {
+            sliderRef.current?.focus();
+        });
+        return () => window.cancelAnimationFrame(raf);
+    }, [openId]);
 
     const stepDelta = (dir: 1 | -1, big: boolean) => {
         const delta = target.isDecimal ? (big ? 0.1 : 0.01) : big ? 10 : 1;
-        onChange(target.value + dir * delta);
+        const raw = target.value + dir * delta;
+        const next = bounds.min >= 0 ? Math.max(bounds.min, raw) : raw;
+        onChange(next);
     };
 
     return (
         <div
             role="region"
             aria-label={`Adjust ${target.varName}, currently ${formatted}`}
+            onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onClose();
+                }
+            }}
             className="flex flex-wrap items-center gap-2 border-b border-border bg-card-background px-3 py-2 text-xs shadow-sm"
         >
             <span className="font-mono font-semibold text-foreground">
@@ -76,12 +86,16 @@ export function NumberStepper({
                 </button>
 
                 <input
+                    ref={sliderRef}
                     type="range"
                     aria-label={target.varName}
                     min={bounds.min}
                     max={bounds.max}
                     step={bounds.step}
                     value={Math.min(bounds.max, Math.max(bounds.min, target.value))}
+                    onPointerDown={() => onDragStateChange?.(true)}
+                    onPointerUp={() => onDragStateChange?.(false)}
+                    onPointerCancel={() => onDragStateChange?.(false)}
                     onChange={(e) => onChange(Number(e.target.value))}
                     className="h-6 w-32 accent-alea-600 sm:w-44"
                 />
@@ -97,7 +111,6 @@ export function NumberStepper({
             </div>
 
             <button
-                ref={closeRef}
                 type="button"
                 aria-label="Close number adjuster"
                 onClick={onClose}

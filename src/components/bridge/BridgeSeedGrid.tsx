@@ -44,7 +44,10 @@ export function BridgeSeedGrid({
                 </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 min-[360px]:grid-cols-4">
+            <div
+                className="grid grid-cols-3 gap-2 min-[360px]:grid-cols-4"
+                data-bridge-versions-grid
+            >
                 {Array.from({ length: 16 }).map((_, i) => {
                     const seed = seedAt(baseSeed, i);
                     const short = shortSeed(seed);
@@ -56,8 +59,17 @@ export function BridgeSeedGrid({
                             aria-label={`Version with seed ${short}, open larger`}
                             className="group relative aspect-square overflow-hidden rounded-md border border-border bg-muted transition-shadow hover:shadow-md coarse-touch-target"
                         >
-                            <span className="pointer-events-none absolute inset-0">
-                                <Frame html={html} seed={seed} params={params} deps={deps} />
+                            <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-0"
+                            >
+                                <Frame
+                                    html={html}
+                                    seed={seed}
+                                    params={params}
+                                    deps={deps}
+                                    decorative
+                                />
                             </span>
                         </button>
                     );

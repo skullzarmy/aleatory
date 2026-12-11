@@ -227,23 +227,107 @@ body {
         border-color: #6b7280;
     }
 
+    .cm-alea-new-gutter {
+        width: 38px;
+    }
+
+    .cm-alea-new-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-family: inherit;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1;
+        padding: 2px 5px;
+        border-radius: 3px;
+        color: #1d4ed8;
+        background-color: #dbeafe;
+        border: 1px solid #93c5fd;
+        vertical-align: middle;
+    }
+
+    .dark .cm-alea-new-badge {
+        color: #bfdbfe;
+        background-color: #1e3a5f;
+        border-color: #3b82f6;
+    }
+
+    .cm-alea-focus-line {
+        background-color: hsl(224 76% 56% / 0.16);
+        box-shadow: inset 4px 0 0 #2b54c8;
+    }
+
+    .dark .cm-alea-focus-line {
+        background-color: hsl(224 76% 56% / 0.14);
+        box-shadow: inset 4px 0 0 #7fa0f2;
+    }
+
     @media (forced-colors: active) {
-        .cm-alea-swatch-chip {
+        .cm-alea-swatch-chip,
+        .glossary-hex-swatch {
             border: 2px solid ButtonText;
             forced-color-adjust: none;
         }
 
-        .cm-alea-step-line {
+        .cm-alea-step-line,
+        .cm-alea-focus-line {
             border-left: 4px solid Highlight;
+        }
+
+        .cm-alea-new-badge {
+            border: 1px solid ButtonText;
         }
 
         .bridge-tab[aria-selected="true"]::after {
             border-bottom-color: Highlight;
         }
 
+        .glossary-row:target {
+            outline: 2px solid Highlight;
+            outline-offset: 2px;
+        }
+
         :focus-visible {
             outline: 2px solid Highlight;
             outline-offset: 2px;
+        }
+    }
+
+    .glossary-row:target {
+        border-radius: 6px;
+        padding-left: 12px;
+        padding-right: 12px;
+        margin-left: -12px;
+        margin-right: -12px;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .glossary-row:target {
+            animation: glossary-target-flash 1.8s ease-out forwards;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .glossary-row:target {
+            background-color: hsl(224 76% 56% / 0.12);
+            box-shadow: inset 3px 0 0 #3c67dd;
+        }
+
+        .dark .glossary-row:target {
+            background-color: hsl(224 76% 56% / 0.18);
+            box-shadow: inset 3px 0 0 #6084e9;
+        }
+    }
+
+    @keyframes glossary-target-flash {
+        0% {
+            background-color: hsl(224 76% 56% / 0.18);
+            box-shadow: inset 3px 0 0 #3c67dd;
+        }
+        100% {
+            background-color: transparent;
+            box-shadow: inset 3px 0 0 transparent;
         }
     }
 

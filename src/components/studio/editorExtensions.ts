@@ -6,15 +6,18 @@ import {
     RangeSetBuilder,
     StateEffect,
     StateField,
+    Transaction,
     type Extension,
 } from "@codemirror/state";
 import {
     Decoration,
     type DecorationSet,
     EditorView,
+    GutterMarker,
     ViewPlugin,
     type ViewUpdate,
     WidgetType,
+    gutter,
     keymap,
 } from "@codemirror/view";
 
@@ -31,10 +34,16 @@ export interface EditorExtensionOptions {
     setupEndMarker?: string;
     /** Variable names highlighted for the active step. */
     highlightedVars?: readonly string[];
+    /** Substring patterns for lines introduced in this step ("New" gutter marker). */
+    newLinePatterns?: readonly string[];
+    /** Substring patterns for lines focused via "Inside the code". */
+    focusedLinePatterns?: readonly string[];
     /** Called when a user taps/clicks a numeric literal to open the accessible stepper. */
     onOpenStepper?: (target: ActiveNumberTarget) => void;
     /** Called immediately on live color/number edits so the preview updates without typing delay. */
     onLiveCommit?: (docText: string) => void;
+    /** Called when horizontal number dragging starts or ends so secondary thumbnails can defer updates. */
+    onDragStateChange?: (dragging: boolean) => void;
     /** Called when Escape is pressed inside the editor so focus exits cleanly on Tab. */
     onEscapeEditor?: () => void;
     /** Accessible name for the CodeMirror contenteditable area. */
@@ -43,6 +52,27 @@ export interface EditorExtensionOptions {
 
 const toggleSetupFold = StateEffect.define<boolean>();
 
+export function clampDraggedNumber(startVal: number, nextVal: number): number {
+    return startVal >= 0 ? Math.max(0, nextVal) : nextVal;
+}
+
+/**
+ * Allows setup-region modifications only when a transaction replaces the entire
+ * document from outside user input (such as Start over or importing a file).
+ */
+export function isFullDocumentReplace(tr: Transaction): boolean {
+    if (tr.annotation(Transaction.userEvent) !== undefined) return false;
+    let rangeCount = 0;
+    let coversAll = false;
+    tr.changes.iterChangedRanges((fromA, toA) => {
+        rangeCount++;
+        if (fromA === 0 && toA === tr.startState.doc.length) {
+            coversAll = true;
+        }
+    });
+    return rangeCount === 1 && coversAll;
+}
+
 function findEditableStart(docText: string, marker?: string): number {
     if (!marker) return 0;
     const idx = docText.indexOf(marker);
@@ -50,6 +80,54 @@ function findEditableStart(docText: string, marker?: string): number {
     const lineEnd = docText.indexOf("\n", idx);
     return lineEnd === -1 ? docText.length : lineEnd + 1;
 }
+
+export function lineMatchesPatterns(lineText: string, patterns: readonly string[]): boolean {
+    const trimmed = lineText.trim();
+    if (!trimmed || trimmed.startsWith("//")) return false;
+    return patterns.some((p) => trimmed.includes(p));
+}
+
+/**
+ * Finds the 1-based line number in the editable region matching the first pattern,
+ * or falls back to the last non-empty editable line (e.g. Step 7 before alea.ready() is added).
+ */
+export function findTargetLineOffset(
+    docText: string,
+    setupEndMarker: string | undefined,
+    patterns: readonly string[],
+): number {
+    const editableStart = findEditableStart(docText, setupEndMarker);
+    const scriptClose = docText.indexOf("</script>", editableStart);
+    const editableEnd = scriptClose === -1 ? docText.length : scriptClose;
+    let offset = editableStart;
+    let lastNonEmptyOffset = editableStart;
+
+    while (offset < editableEnd) {
+        const nl = docText.indexOf("\n", offset);
+        const lineEnd = nl === -1 || nl > editableEnd ? editableEnd : nl;
+        const text = docText.slice(offset, lineEnd);
+        if (text.trim().length > 0) lastNonEmptyOffset = offset;
+        if (lineMatchesPatterns(text, patterns)) {
+            return offset;
+        }
+        if (nl === -1 || nl >= editableEnd) break;
+        offset = nl + 1;
+    }
+    return lastNonEmptyOffset;
+}
+
+class NewLineGutterMarker extends GutterMarker {
+    toDOM() {
+        const badge = document.createElement("span");
+        badge.className = "cm-alea-new-badge";
+        badge.textContent = "New";
+        badge.setAttribute("aria-label", "New in this step");
+        badge.setAttribute("title", "New in this step");
+        return badge;
+    }
+}
+
+const NEW_LINE_MARKER = new NewLineGutterMarker();
 
 export function formatEditedNumber(value: number, isDecimal: boolean): string {
     if (!isDecimal) return String(Math.round(value));
@@ -212,8 +290,11 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
     const {
         setupEndMarker,
         highlightedVars = [],
+        newLinePatterns = [],
+        focusedLinePatterns = [],
         onOpenStepper,
         onLiveCommit,
+        onDragStateChange,
         onEscapeEditor,
         ariaLabel,
     } = options;
@@ -258,12 +339,7 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
 
         const setupGuard = EditorState.transactionFilter.of((tr) => {
             if (!tr.docChanged) return tr;
-            // Allow full-document external replacements (e.g. Reset or Replace file).
-            const isFullReplace =
-                tr.changes.touchesRange(0, tr.startState.doc.length) &&
-                !tr.isUserEvent("input") &&
-                !tr.isUserEvent("delete");
-            if (isFullReplace) return tr;
+            if (isFullDocumentReplace(tr)) return tr;
             const editableStart = findEditableStart(tr.startState.doc.toString(), setupEndMarker);
             if (editableStart <= 0) return tr;
             let touchesLocked = false;
@@ -276,6 +352,24 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
         extensions.push(setupExpandedField, setupDecorationField, setupGuard);
     }
 
+    // Gutter marking lines that are new in the current step.
+    if (newLinePatterns.length > 0) {
+        extensions.push(
+            gutter({
+                class: "cm-alea-new-gutter",
+                lineMarker(view, line) {
+                    const editableStart = findEditableStart(
+                        view.state.doc.toString(),
+                        setupEndMarker,
+                    );
+                    if (line.from < editableStart) return null;
+                    const text = view.state.doc.sliceString(line.from, line.to);
+                    return lineMatchesPatterns(text, newLinePatterns) ? NEW_LINE_MARKER : null;
+                },
+            }),
+        );
+    }
+
     // Swatch + draggable number + variable highlight decorations.
     const interactivePlugin = ViewPlugin.fromClass(
         class {
@@ -285,6 +379,7 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
                     view,
                     setupEndMarker,
                     highlightedVars,
+                    focusedLinePatterns,
                     onLiveCommit,
                 );
             }
@@ -294,6 +389,7 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
                         update.view,
                         setupEndMarker,
                         highlightedVars,
+                        focusedLinePatterns,
                         onLiveCommit,
                     );
                 }
@@ -362,6 +458,7 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
                 }
                 if (Math.abs(dx) < 6) return false;
                 dragState.dragging = true;
+                onDragStateChange?.(true);
                 try {
                     view.dom.setPointerCapture(event.pointerId);
                 } catch {
@@ -378,7 +475,10 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
                   ? 10
                   : 1;
             const deltaSteps = Math.round(dx / 8);
-            const nextVal = dragState.startVal + deltaSteps * step;
+            const nextVal = clampDraggedNumber(
+                dragState.startVal,
+                dragState.startVal + deltaSteps * step,
+            );
             const formatted = formatEditedNumber(nextVal, dragState.isDecimal);
             const currentSlice = view.state.doc.sliceString(dragState.from, dragState.to);
             if (currentSlice !== formatted) {
@@ -395,6 +495,7 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
             const finished = dragState;
             dragState = null;
             if (finished.dragging) {
+                onDragStateChange?.(false);
                 try {
                     view.dom.releasePointerCapture(event.pointerId);
                 } catch {
@@ -417,7 +518,9 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
             return false;
         },
         pointercancel() {
+            const wasDragging = Boolean(dragState?.dragging);
             dragState = null;
+            if (wasDragging) onDragStateChange?.(false);
             return false;
         },
     });
@@ -516,6 +619,7 @@ function buildInteractiveDecorations(
     view: EditorView,
     setupEndMarker: string | undefined,
     highlightedVars: readonly string[],
+    focusedLinePatterns: readonly string[],
     onLiveCommit?: (doc: string) => void,
 ): DecorationSet {
     const docText = view.state.doc.toString();
@@ -530,6 +634,18 @@ function buildInteractiveDecorations(
         for (let ln = startLine; ln <= endLine; ln++) {
             const line = view.state.doc.line(ln);
             if (line.to <= editableStart) continue;
+
+            // Highlight lines explicitly focused from "Inside the code".
+            if (
+                focusedLinePatterns.length > 0 &&
+                lineMatchesPatterns(line.text, focusedLinePatterns)
+            ) {
+                items.push({
+                    from: line.from,
+                    to: line.from,
+                    deco: Decoration.line({ class: "cm-alea-focus-line" }),
+                });
+            }
 
             // Highlight lines declaring any of the current step's named variables.
             if (varSet.size > 0) {
