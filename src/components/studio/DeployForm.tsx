@@ -1265,7 +1265,10 @@ export function DeployForm({ providers, draft }: { providers: Provider[]; draft?
             </div>
 
             {error && (
-                <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+                <p
+                    role="alert"
+                    className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
+                >
                     {error}
                 </p>
             )}
@@ -1313,7 +1316,7 @@ export function DeployForm({ providers, draft }: { providers: Provider[]; draft?
                     type={address ? "submit" : "button"}
                     onClick={address ? undefined : () => void connect()}
                     disabled={stage !== null || checking}
-                    className="flex-1 rounded-md bg-alea-600 px-3 py-2.5 text-sm font-medium text-white hover:bg-alea-700 disabled:opacity-60"
+                    className="min-h-[44px] flex-1 rounded-md bg-alea-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-alea-700 disabled:opacity-60 coarse-touch-target"
                 >
                     {!address
                         ? "Connect to deploy"

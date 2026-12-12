@@ -229,7 +229,10 @@ export const TEZOS_GUIDE = {
                 heading: "For creators",
                 summary: `Build a generator in ${BRAND.name} Studio or start from a template.`,
                 primary: { label: "Open Studio", href: "/studio" },
-                secondary: [{ label: "Starter kits", href: "/templates" }] as const,
+                secondary: [
+                    { label: "Learn to make generative art", href: "/bridge" },
+                    { label: "Starter kits", href: "/templates" },
+                ] as const,
             },
         },
     },

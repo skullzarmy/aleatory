@@ -72,7 +72,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const stat: MetadataRoute.Sitemap = (
         [
             [BRAND.url, "hourly", 1],
+            [`${BRAND.url}/bridge`, "weekly", 0.9],
+            [`${BRAND.url}/bridge/glossary`, "monthly", 0.6],
             [`${BRAND.url}${GENUARY.route}`, "daily", 0.9],
+            [`${BRAND.url}/docs/genuary-tags`, "weekly", 0.7],
+            [`${BRAND.url}/docs/genuary-draw`, "weekly", 0.7],
             [`${BRAND.url}/mints`, "hourly", 0.9],
             [`${BRAND.url}/market`, "hourly", 0.8],
             [`${BRAND.url}/providers`, "weekly", 0.5],
