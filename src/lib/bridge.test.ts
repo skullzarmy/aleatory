@@ -196,10 +196,11 @@ test("build-time reference PNGs for steps 1 to 7 exist and are valid PNGs", () =
     );
 });
 
-test("starter kit zips referenced by Step 8 exist for every Bridge template", () => {
+test("starter kit sources referenced by Step 8 exist for every Bridge template", () => {
     for (const tpl of BRIDGE_TEMPLATES) {
-        const zipPath = `public${tpl.zipHref}`;
-        assert.ok(existsSync(zipPath), `${zipPath} exists`);
+        const srcPath = `public/templates/${tpl.id}/index.html`;
+        assert.ok(existsSync(srcPath), `${srcPath} exists`);
+        assert.equal(tpl.zipHref, `/templates/${tpl.id}.zip`);
     }
 });
 

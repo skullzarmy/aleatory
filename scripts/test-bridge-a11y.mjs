@@ -783,12 +783,19 @@ try {
         // 10. Step 8 starter kit matches Step 7 template (p5.js), download zip returns 200, Copy confirms "Copied."
         await openPage("/bridge/8", 1440, 900, "dark", 700);
         const step8Flow = await cdp.eval(`(async () => {
+            let copiedText = '';
+            try {
+                Object.defineProperty(navigator, 'clipboard', {
+                    configurable: true,
+                    value: { writeText: async (t) => { copiedText = String(t); } },
+                });
+            } catch {}
             const dl = document.querySelector('a[download][href="/templates/p5.zip"]');
             const dlLabel = dl?.textContent?.trim() || '';
             const copyBtn = document.querySelector('button[aria-label="Copy node serve.mjs"]');
             copyBtn?.click();
             await new Promise(r => setTimeout(r, 150));
-            const copiedConfirm = copyBtn?.textContent?.includes('Copied.') || false;
+            const copiedConfirm = (copyBtn?.textContent?.includes('Copied.') || false) && copiedText === 'node serve.mjs';
             const cb = document.querySelector('input[type="checkbox"]');
             cb?.click();
             await new Promise(r => setTimeout(r, 150));
@@ -797,6 +804,7 @@ try {
                 ok: Boolean(dl) && dlLabel.includes('p5.js') && copiedConfirm && runningTicked,
                 dlLabel,
                 copiedConfirm,
+                copiedText,
                 runningTicked,
             };
         })()`);
