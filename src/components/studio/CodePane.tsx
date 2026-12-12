@@ -10,12 +10,14 @@ import { useTheme } from "next-themes";
 import { packageFromFile } from "@/lib/project";
 import {
     buildBridgeEditorExtensions,
+    dismissNumberPillEffect,
     findTargetLineOffset,
     formatEditedNumber,
+    stepNumericValue,
     type ActiveNumberTarget,
     type EditorGutterBadge,
 } from "./editorExtensions";
-import { NumberStepper } from "./NumberStepper";
+import { NumberAdjustPill } from "./NumberAdjustPill";
 
 export interface EditorTipBanner {
     id: "swatch" | "number";
@@ -111,11 +113,14 @@ export function CodePane({
     const [buffer, setBuffer] = useState(value);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
-    const [stepper, setStepper] = useState<ActiveNumberTarget | null>(null);
-    const [stepperOpenId, setStepperOpenId] = useState(0);
+    const [activeNumber, setActiveNumber] = useState<ActiveNumberTarget | null>(null);
+    const [numberAnnouncement, setNumberAnnouncement] = useState("");
     const file = useRef<HTMLInputElement>(null);
     const cmRef = useRef<ReactCodeMirrorRef>(null);
+    const editorContainerRef = useRef<HTMLDivElement>(null);
     const exitSentinelRef = useRef<HTMLSpanElement>(null);
+    const lastAnnounceTimeRef = useRef(0);
+    const announceTimerRef = useRef<number | null>(null);
 
     useEffect(() => {
         const read = () => setDomIsDark(document.documentElement.classList.contains("dark"));
@@ -129,10 +134,18 @@ export function CodePane({
 
     useEffect(() => {
         setBuffer((prev) => {
-            if (prev !== value) setStepper(null);
+            if (prev !== value) setActiveNumber(null);
             return value;
         });
     }, [value]);
+
+    useEffect(() => {
+        return () => {
+            if (announceTimerRef.current !== null) {
+                window.clearTimeout(announceTimerRef.current);
+            }
+        };
+    }, []);
 
     useEffect(() => {
         if (buffer === value) return;
@@ -152,43 +165,79 @@ export function CodePane({
         exitSentinelRef.current?.focus();
     }, []);
 
-    const handleStepperChange = useCallback(
-        (nextValue: number) => {
-            if (!stepper) return;
-            const view = cmRef.current?.view;
-            if (!view) return;
-            const formatted = formatEditedNumber(nextValue, stepper.isDecimal);
-            view.dispatch({
-                changes: { from: stepper.from, to: stepper.to, insert: formatted },
-            });
-            const nextTo = stepper.from + formatted.length;
-            setStepper({ ...stepper, value: nextValue, to: nextTo });
-            handleLiveCommit(view.state.doc.toString());
-        },
-        [stepper, handleLiveCommit],
-    );
-
-    const handleOpenStepper = useCallback((target: ActiveNumberTarget) => {
-        setStepper(target);
-        setStepperOpenId((n) => n + 1);
+    const handleKeyboardNumberStep = useCallback((varName: string, formatted: string) => {
+        const msg = `${varName} ${formatted}`;
+        const now = Date.now();
+        const elapsed = now - lastAnnounceTimeRef.current;
+        if (announceTimerRef.current !== null) {
+            window.clearTimeout(announceTimerRef.current);
+            announceTimerRef.current = null;
+        }
+        if (elapsed >= 500) {
+            lastAnnounceTimeRef.current = now;
+            setNumberAnnouncement("");
+            window.setTimeout(() => setNumberAnnouncement(msg), 10);
+        } else {
+            announceTimerRef.current = window.setTimeout(() => {
+                lastAnnounceTimeRef.current = Date.now();
+                announceTimerRef.current = null;
+                setNumberAnnouncement("");
+                window.setTimeout(() => setNumberAnnouncement(msg), 10);
+            }, 500 - elapsed);
+        }
     }, []);
 
-    const handleCloseStepper = useCallback(() => {
-        const target = stepper;
-        setStepper(null);
-        const view = cmRef.current?.view;
-        if (!view) return;
-        if (target) {
-            const max = view.state.doc.length;
-            const anchor = Math.max(0, Math.min(target.from, max));
-            const head = Math.max(anchor, Math.min(target.to, max));
+    const activeNumberRef = useRef<ActiveNumberTarget | null>(null);
+    activeNumberRef.current = activeNumber;
+
+    const handlePillSetValue = useCallback(
+        (nextValue: number) => {
+            const target = activeNumberRef.current;
+            const view = cmRef.current?.view;
+            if (!target || !view) return;
+            const formatted = formatEditedNumber(nextValue, target.isDecimal);
+            const currentSlice = view.state.doc.sliceString(target.from, target.to);
+            if (currentSlice === formatted) return;
+            const nextTo = target.from + formatted.length;
+            const prevHead = view.state.selection.main.head;
+            const nextAnchor =
+                prevHead >= target.to ? nextTo : Math.max(target.from, Math.min(prevHead, nextTo));
             view.dispatch({
-                selection: { anchor, head },
-                scrollIntoView: true,
+                changes: { from: target.from, to: target.to, insert: formatted },
+                selection: { anchor: nextAnchor },
             });
+            const updated: ActiveNumberTarget = { ...target, value: nextValue, to: nextTo };
+            activeNumberRef.current = updated;
+            setActiveNumber(updated);
+            handleLiveCommit(view.state.doc.toString());
+        },
+        [handleLiveCommit],
+    );
+
+    const handlePillStep = useCallback(
+        (dir: 1 | -1, big: boolean) => {
+            const target = activeNumberRef.current;
+            if (!target) return;
+            const nextValue = stepNumericValue(
+                target.startValue,
+                target.value,
+                dir,
+                target.isDecimal,
+                big,
+            );
+            handlePillSetValue(nextValue);
+        },
+        [handlePillSetValue],
+    );
+
+    const handleDismissPill = useCallback(() => {
+        const view = cmRef.current?.view;
+        if (view) {
+            view.dispatch({ effects: dismissNumberPillEffect.of() });
+            view.focus();
         }
-        view.focus();
-    }, [stepper]);
+        setActiveNumber(null);
+    }, []);
 
     // Scroll editor to the requested "Inside the code" line (including after compact tab mount).
     useEffect(() => {
@@ -231,7 +280,8 @@ export function CodePane({
                 newLinePatterns,
                 gutterBadges,
                 focusedLinePatterns: codeFocusRequest?.patterns,
-                onOpenStepper: handleOpenStepper,
+                onActiveNumberChange: setActiveNumber,
+                onKeyboardNumberStep: handleKeyboardNumberStep,
                 onLiveCommit: handleLiveCommit,
                 onDragStateChange,
                 onEscapeEditor: handleEscapeEditor,
@@ -248,7 +298,7 @@ export function CodePane({
         newLinePatterns,
         gutterBadges,
         codeFocusRequest,
-        handleOpenStepper,
+        handleKeyboardNumberStep,
         handleLiveCommit,
         onDragStateChange,
         handleEscapeEditor,
@@ -351,18 +401,9 @@ export function CodePane({
                 </div>
             )}
 
-            {stepper && (
-                <NumberStepper
-                    target={stepper}
-                    openId={stepperOpenId}
-                    onChange={handleStepperChange}
-                    onDragStateChange={onDragStateChange}
-                    onClose={handleCloseStepper}
-                />
-            )}
-
             <div
-                className="min-h-0 flex-1 overflow-auto"
+                ref={editorContainerRef}
+                className="relative min-h-0 flex-1 overflow-hidden"
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                     e.preventDefault();
@@ -370,6 +411,17 @@ export function CodePane({
                     if (f) void load(f);
                 }}
             >
+                {activeNumber && (
+                    <NumberAdjustPill
+                        target={activeNumber}
+                        editorView={cmRef.current?.view ?? null}
+                        containerRef={editorContainerRef}
+                        onStep={handlePillStep}
+                        onSetValue={handlePillSetValue}
+                        onDragStateChange={onDragStateChange}
+                        onDismiss={handleDismissPill}
+                    />
+                )}
                 <CodeMirror
                     ref={cmRef}
                     value={buffer}
@@ -385,6 +437,10 @@ export function CodePane({
                         autocompletion: false,
                     }}
                 />
+            </div>
+
+            <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+                {numberAnnouncement}
             </div>
 
             {/* Focus target reached on Escape so pressing Tab exits the editor cleanly. */}

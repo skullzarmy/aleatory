@@ -24,6 +24,8 @@ import {
 export interface ActiveNumberTarget {
     varName: string;
     value: number;
+    /** Value when the cursor first entered this number, used for the zero floor. */
+    startValue: number;
     isDecimal: boolean;
     from: number;
     to: number;
@@ -46,8 +48,10 @@ export interface EditorExtensionOptions {
     gutterBadges?: readonly EditorGutterBadge[];
     /** Substring patterns for lines focused via "Inside the code". */
     focusedLinePatterns?: readonly string[];
-    /** Called when a user taps/clicks a numeric literal to open the accessible stepper. */
-    onOpenStepper?: (target: ActiveNumberTarget) => void;
+    /** Called when the active cursor number changes (for the floating adjust pill). */
+    onActiveNumberChange?: (target: ActiveNumberTarget | null) => void;
+    /** Called when Alt+Up/Down steps a number so the new value can be announced politely. */
+    onKeyboardNumberStep?: (varName: string, formatted: string) => void;
     /** Called immediately on live color/number edits so the preview updates without typing delay. */
     onLiveCommit?: (docText: string) => void;
     /** Called when horizontal number dragging starts or ends so secondary thumbnails can defer updates. */
@@ -59,9 +63,22 @@ export interface EditorExtensionOptions {
 }
 
 const toggleSetupFold = StateEffect.define<boolean>();
+export const dismissNumberPillEffect = StateEffect.define<void>();
 
 export function clampDraggedNumber(startVal: number, nextVal: number): number {
     return startVal >= 0 ? Math.max(0, nextVal) : nextVal;
+}
+
+export function stepNumericValue(
+    startVal: number,
+    currentVal: number,
+    dir: 1 | -1,
+    isDecimal: boolean,
+    big: boolean,
+): number {
+    const step = isDecimal ? (big ? 0.1 : 0.01) : big ? 10 : 1;
+    const clamped = clampDraggedNumber(startVal, currentVal + dir * step);
+    return isDecimal ? Number(clamped.toFixed(2)) : Math.round(clamped);
 }
 
 /**
@@ -185,6 +202,89 @@ function isInsideStringOrComment(lineText: string, posInLine: number): boolean {
     return quote !== null;
 }
 
+/**
+ * Finds the editable numeric literal containing `pos` (only for a collapsed cursor
+ * inside the editable region, outside strings and comments).
+ */
+export function findNumberAtPosition(
+    state: EditorState,
+    pos: number,
+    setupEndMarker?: string,
+    prevTarget?: ActiveNumberTarget | null,
+): ActiveNumberTarget | null {
+    const docText = state.doc.toString();
+    const editableStart = findEditableStart(docText, setupEndMarker);
+    if (pos < editableStart) return null;
+
+    const line = state.doc.lineAt(pos);
+    const offset = pos - line.from;
+    const numRe = /(?<![a-zA-Z0-9_$#])-?\d+(?:\.\d+)?(?![a-zA-Z0-9_$])/g;
+    let match: RegExpExecArray | null = numRe.exec(line.text);
+    while (match !== null) {
+        const start = match.index;
+        const end = start + match[0].length;
+        if (offset >= start && offset <= end && !isInsideStringOrComment(line.text, start)) {
+            const raw = match[0];
+            const parsed = Number(raw);
+            if (!Number.isFinite(parsed)) return null;
+            const from = line.from + start;
+            const to = line.from + end;
+            const varName = inferVarName(line.text, start);
+            const sameToken =
+                prevTarget && prevTarget.from === from && prevTarget.varName === varName;
+            return {
+                varName,
+                value: parsed,
+                startValue: sameToken ? prevTarget.startValue : parsed,
+                isDecimal: raw.includes("."),
+                from,
+                to,
+            };
+        }
+        match = numRe.exec(line.text);
+    }
+    return null;
+}
+
+function transactionInsertedNonNumeric(tr: Transaction): boolean {
+    let found = false;
+    tr.changes.iterChanges((_fromA, _toA, _fromB, _toB, inserted) => {
+        const text = inserted.toString();
+        if (text.length > 0 && /[^0-9.\-]/.test(text)) {
+            found = true;
+        }
+    });
+    return found;
+}
+
+export function createActiveNumberField(setupEndMarker?: string) {
+    return StateField.define<ActiveNumberTarget | null>({
+        create() {
+            return null;
+        },
+        update(prev, tr) {
+            for (const effect of tr.effects) {
+                if (effect.is(dismissNumberPillEffect)) return null;
+            }
+            if (!tr.selection && !tr.docChanged) return prev;
+
+            const sel = tr.state.selection.main;
+            if (!sel.empty) return null;
+
+            if (tr.docChanged && prev && transactionInsertedNonNumeric(tr)) {
+                return null;
+            }
+
+            if (tr.docChanged && !prev) {
+                // Keep hidden after a non-numeric edit until the learner moves the cursor or types numeric text.
+                if (transactionInsertedNonNumeric(tr)) return null;
+            }
+
+            return findNumberAtPosition(tr.state, sel.head, setupEndMarker, prev);
+        },
+    });
+}
+
 class ColorSwatchWidget extends WidgetType {
     constructor(
         readonly hex: string,
@@ -304,9 +404,23 @@ class SetupCollapsedWidget extends WidgetType {
     }
 }
 
+function sameActiveTarget(a: ActiveNumberTarget | null, b: ActiveNumberTarget | null): boolean {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    return (
+        a.varName === b.varName &&
+        a.value === b.value &&
+        a.startValue === b.startValue &&
+        a.isDecimal === b.isDecimal &&
+        a.from === b.from &&
+        a.to === b.to
+    );
+}
+
 /**
- * Decorates editable hex colors with clickable swatches and editable numbers
- * with horizontal-drag scrubbing, tap stepper triggers, and Alt+Arrow support.
+ * Decorates editable hex colors with clickable swatches, tracks the active cursor
+ * number for the floating adjust pill, and enables Alt-drag and Alt+Arrow stepping
+ * while leaving plain clicks and typing untouched.
  */
 export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}): Extension[] {
     const {
@@ -315,7 +429,8 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
         newLinePatterns = [],
         gutterBadges = [],
         focusedLinePatterns = [],
-        onOpenStepper,
+        onActiveNumberChange,
+        onKeyboardNumberStep,
         onLiveCommit,
         onDragStateChange,
         onEscapeEditor,
@@ -323,6 +438,8 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
     } = options;
 
     const extensions: Extension[] = [];
+    const activeNumberField = createActiveNumberField(setupEndMarker);
+    extensions.push(activeNumberField);
 
     if (ariaLabel) {
         extensions.push(
@@ -410,11 +527,16 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
         );
     }
 
-    // Swatch + draggable number + variable highlight decorations.
+    // Swatch + number mark + variable highlight decorations + active number sync + Alt cursor cue.
     const interactivePlugin = ViewPlugin.fromClass(
         class {
             decorations: DecorationSet;
-            constructor(view: EditorView) {
+            lastActive: ActiveNumberTarget | null = null;
+            onKeyDown: (e: KeyboardEvent) => void;
+            onKeyUp: (e: KeyboardEvent) => void;
+            onBlur: () => void;
+
+            constructor(readonly view: EditorView) {
                 this.decorations = buildInteractiveDecorations(
                     view,
                     setupEndMarker,
@@ -422,7 +544,26 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
                     focusedLinePatterns,
                     onLiveCommit,
                 );
+                this.onKeyDown = (e: KeyboardEvent) => {
+                    if (e.key === "Alt") {
+                        view.dom.classList.add("cm-alea-alt-held");
+                    }
+                };
+                this.onKeyUp = (e: KeyboardEvent) => {
+                    if (e.key === "Alt" || !e.altKey) {
+                        view.dom.classList.remove("cm-alea-alt-held");
+                    }
+                };
+                this.onBlur = () => {
+                    view.dom.classList.remove("cm-alea-alt-held");
+                };
+                if (typeof window !== "undefined") {
+                    window.addEventListener("keydown", this.onKeyDown);
+                    window.addEventListener("keyup", this.onKeyUp);
+                    window.addEventListener("blur", this.onBlur);
+                }
             }
+
             update(update: ViewUpdate) {
                 if (update.docChanged || update.viewportChanged) {
                     this.decorations = buildInteractiveDecorations(
@@ -433,6 +574,26 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
                         onLiveCommit,
                     );
                 }
+                if (onActiveNumberChange) {
+                    const next = update.state.field(activeNumberField);
+                    if (!sameActiveTarget(this.lastActive, next)) {
+                        this.lastActive = next;
+                        onActiveNumberChange(next);
+                    }
+                }
+            }
+
+            destroy() {
+                if (typeof window !== "undefined") {
+                    window.removeEventListener("keydown", this.onKeyDown);
+                    window.removeEventListener("keyup", this.onKeyUp);
+                    window.removeEventListener("blur", this.onBlur);
+                }
+                this.view.dom.classList.remove("cm-alea-alt-held");
+                if (this.lastActive !== null) {
+                    this.lastActive = null;
+                    onActiveNumberChange?.(null);
+                }
             }
         },
         {
@@ -441,27 +602,25 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
     );
     extensions.push(interactivePlugin);
 
-    // Pointer scrubbing (horizontal drag with vertical scroll preserved) + tap stepper.
-    let dragState: {
+    // Alt-drag scrubbing on fine pointers only. Plain clicks and presses pass through untouched.
+    let altDrag: {
         pointerId: number;
         startX: number;
-        startY: number;
         startVal: number;
         isDecimal: boolean;
         from: number;
         to: number;
-        varName: string;
         dragging: boolean;
-        el: HTMLElement;
     } | null = null;
 
     const pointerHandlers = EditorView.domEventHandlers({
         pointerdown(event, view) {
+            if (!event.altKey || event.pointerType === "touch") return false;
+            if (event.pointerType === "mouse" && event.button !== 0) return false;
             const target = (event.target as HTMLElement | null)?.closest<HTMLElement>(
                 "[data-alea-num='1']",
             );
             if (!target) return false;
-            if (event.pointerType === "mouse" && event.button !== 0) return false;
 
             const from = Number(target.dataset.aleaFrom);
             const to = Number(target.dataset.aleaTo);
@@ -471,43 +630,33 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
             const parsed = Number(raw);
             if (!Number.isFinite(parsed)) return false;
 
-            dragState = {
+            event.preventDefault();
+            altDrag = {
                 pointerId: event.pointerId,
                 startX: event.clientX,
-                startY: event.clientY,
                 startVal: parsed,
                 isDecimal: raw.includes("."),
                 from,
                 to,
-                varName: target.dataset.aleaVar || "value",
                 dragging: false,
-                el: target,
             };
-            return false;
+            try {
+                view.dom.setPointerCapture(event.pointerId);
+            } catch {
+                // Pointer capture unavailable in synthetic test events.
+            }
+            return true;
         },
         pointermove(event, view) {
-            if (!dragState || event.pointerId !== dragState.pointerId) return false;
-            const dx = event.clientX - dragState.startX;
-            const dy = event.clientY - dragState.startY;
-
-            if (!dragState.dragging) {
-                if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
-                    // User is vertically scrolling on touch; release drag state.
-                    dragState = null;
-                    return false;
-                }
-                if (Math.abs(dx) < 6) return false;
-                dragState.dragging = true;
+            if (!altDrag || event.pointerId !== altDrag.pointerId) return false;
+            const dx = event.clientX - altDrag.startX;
+            if (!altDrag.dragging) {
+                if (Math.abs(dx) < 3) return true;
+                altDrag.dragging = true;
                 onDragStateChange?.(true);
-                try {
-                    view.dom.setPointerCapture(event.pointerId);
-                } catch {
-                    // Pointer capture unavailable in synthetic test events.
-                }
             }
-
             event.preventDefault();
-            const step = dragState.isDecimal
+            const step = altDrag.isDecimal
                 ? event.shiftKey
                     ? 0.1
                     : 0.01
@@ -516,88 +665,66 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
                   : 1;
             const deltaSteps = Math.round(dx / 8);
             const nextVal = clampDraggedNumber(
-                dragState.startVal,
-                dragState.startVal + deltaSteps * step,
+                altDrag.startVal,
+                altDrag.startVal + deltaSteps * step,
             );
-            const formatted = formatEditedNumber(nextVal, dragState.isDecimal);
-            const currentSlice = view.state.doc.sliceString(dragState.from, dragState.to);
+            const formatted = formatEditedNumber(nextVal, altDrag.isDecimal);
+            const currentSlice = view.state.doc.sliceString(altDrag.from, altDrag.to);
             if (currentSlice !== formatted) {
                 view.dispatch({
-                    changes: { from: dragState.from, to: dragState.to, insert: formatted },
+                    changes: { from: altDrag.from, to: altDrag.to, insert: formatted },
+                    selection: { anchor: altDrag.from + formatted.length },
                 });
-                dragState.to = dragState.from + formatted.length;
+                altDrag.to = altDrag.from + formatted.length;
                 onLiveCommit?.(view.state.doc.toString());
             }
             return true;
         },
         pointerup(event, view) {
-            if (!dragState || event.pointerId !== dragState.pointerId) return false;
-            const finished = dragState;
-            dragState = null;
-            if (finished.dragging) {
-                onDragStateChange?.(false);
-                try {
-                    view.dom.releasePointerCapture(event.pointerId);
-                } catch {
-                    // Ignore when not captured.
-                }
-                return true;
+            if (!altDrag || event.pointerId !== altDrag.pointerId) return false;
+            const wasDragging = altDrag.dragging;
+            altDrag = null;
+            if (wasDragging) onDragStateChange?.(false);
+            try {
+                view.dom.releasePointerCapture(event.pointerId);
+            } catch {
+                // Ignore when not captured.
             }
-            // Tap or click without drag opens the accessible stepper.
-            const slice = view.state.doc.sliceString(finished.from, finished.to);
-            const parsed = Number(slice);
-            if (Number.isFinite(parsed)) {
-                onOpenStepper?.({
-                    varName: finished.varName,
-                    value: parsed,
-                    isDecimal: finished.isDecimal,
-                    from: finished.from,
-                    to: finished.to,
-                });
-            }
-            return false;
+            return true;
         },
         pointercancel() {
-            const wasDragging = Boolean(dragState?.dragging);
-            dragState = null;
+            const wasDragging = Boolean(altDrag?.dragging);
+            altDrag = null;
             if (wasDragging) onDragStateChange?.(false);
             return false;
         },
     });
     extensions.push(pointerHandlers);
 
-    // Keyboard number adjustment (Alt+Up / Alt+Down, with Shift for 10x) + Escape out of editor.
+    // Keyboard number adjustment (Alt+Up / Alt+Down, with Shift for 10x) + Escape hides pill & exits editor.
     const adjustAtCursor = (view: EditorView, dir: 1 | -1, big: boolean): boolean => {
-        const docText = view.state.doc.toString();
-        const editableStart = findEditableStart(docText, setupEndMarker);
-        const head = view.state.selection.main.head;
-        if (head < editableStart) return false;
+        const active =
+            view.state.field(activeNumberField) ??
+            findNumberAtPosition(view.state, view.state.selection.main.head, setupEndMarker);
+        if (!active) return false;
 
-        const line = view.state.doc.lineAt(head);
-        const offset = head - line.from;
-        const numRe = /-?\d+(?:\.\d+)?/g;
-        let match: RegExpExecArray | null = numRe.exec(line.text);
-        let chosen: { from: number; to: number; raw: string } | null = null;
-        while (match !== null) {
-            const start = match.index;
-            const end = start + match[0].length;
-            if (offset >= start && offset <= end && !isInsideStringOrComment(line.text, start)) {
-                chosen = { from: line.from + start, to: line.from + end, raw: match[0] };
-                break;
-            }
-            match = numRe.exec(line.text);
+        const nextVal = stepNumericValue(
+            active.startValue,
+            active.value,
+            dir,
+            active.isDecimal,
+            big,
+        );
+        const formatted = formatEditedNumber(nextVal, active.isDecimal);
+        const currentSlice = view.state.doc.sliceString(active.from, active.to);
+        if (currentSlice !== formatted) {
+            view.dispatch({
+                changes: { from: active.from, to: active.to, insert: formatted },
+                selection: { anchor: active.from + formatted.length },
+            });
+            onLiveCommit?.(view.state.doc.toString());
         }
-        if (!chosen) return false;
-
-        const isDecimal = chosen.raw.includes(".");
-        const step = isDecimal ? (big ? 0.1 : 0.01) : big ? 10 : 1;
-        const nextVal = Number(chosen.raw) + dir * step;
-        const formatted = formatEditedNumber(nextVal, isDecimal);
-        view.dispatch({
-            changes: { from: chosen.from, to: chosen.to, insert: formatted },
-            selection: { anchor: chosen.from + formatted.length },
-        });
-        onLiveCommit?.(view.state.doc.toString());
+        onKeyboardNumberStep?.(active.varName, formatted);
         return true;
     };
 
@@ -610,6 +737,9 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
             {
                 key: "Escape",
                 run: (v) => {
+                    if (v.state.field(activeNumberField)) {
+                        v.dispatch({ effects: dismissNumberPillEffect.of() });
+                    }
                     onEscapeEditor?.();
                     v.contentDOM.blur();
                     return true;
@@ -721,7 +851,7 @@ function buildInteractiveDecorations(
                 hexMatch = hexRe.exec(line.text);
             }
 
-            // Draggable numeric literals outside strings and comments.
+            // Editable numeric literals outside strings and comments (plain text cursor; Alt-drag on fine pointer).
             const numRe = /(?<![a-zA-Z0-9_$#])-?\d+(?:\.\d+)?(?![a-zA-Z0-9_$])/g;
             let numMatch: RegExpExecArray | null = numRe.exec(line.text);
             while (numMatch !== null) {

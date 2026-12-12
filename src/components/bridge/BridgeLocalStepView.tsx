@@ -18,6 +18,8 @@ import {
     type BridgeInteractionFlags,
 } from "@/lib/bridge-detect";
 import { emptySpanProgress, loadBridgeProgress, updateBridgeProgress } from "@/lib/bridge-progress";
+import { buildPieceKitZip, downloadBytes, templateIdForKind } from "@/lib/bridge-kit";
+import { getDraft, type Draft } from "@/lib/draft";
 import { renderWithGlossary } from "./LessonPane";
 
 async function copyText(text: string): Promise<boolean> {
@@ -97,6 +99,7 @@ export function BridgeLocalStepView({ span }: { span: BridgeSpanContent }) {
     const runningCheckboxId = useId();
 
     const [templateId, setTemplateId] = useState<BridgeTemplateId>("vanilla");
+    const [workspaceDraft, setWorkspaceDraft] = useState<Draft | null>(null);
     const [ticks, setTicks] = useState<Record<string, boolean>>({});
     const [skipped, setSkipped] = useState(false);
     const [quizAnswer, setQuizAnswer] = useState<string | null>(null);
@@ -111,6 +114,7 @@ export function BridgeLocalStepView({ span }: { span: BridgeSpanContent }) {
     }, []);
 
     useEffect(() => {
+        let cancelled = false;
         const progress = loadBridgeProgress();
         const sp = progress.spans[span.number] ?? emptySpanProgress();
         setTicks(sp.ticks);
@@ -122,6 +126,19 @@ export function BridgeLocalStepView({ span }: { span: BridgeSpanContent }) {
         }
         updateBridgeProgress((cur) => ({ ...cur, lastSpan: span.number }));
         setHydrated(true);
+
+        if (progress.workspaceDraftId) {
+            void getDraft(progress.workspaceDraftId)
+                .then((draft) => {
+                    if (!cancelled && draft) setWorkspaceDraft(draft);
+                })
+                .catch(() => {
+                    // IndexedDB unavailable; fall back to Start fresh only.
+                });
+        }
+        return () => {
+            cancelled = true;
+        };
     }, [span.number]);
 
     useEffect(() => {
@@ -212,6 +229,21 @@ export function BridgeLocalStepView({ span }: { span: BridgeSpanContent }) {
     }, [announce]);
 
     const tpl = getBridgeTemplate(templateId);
+    const pieceName = workspaceDraft?.name.trim() || "Untitled";
+
+    const handleDownloadPiece = useCallback(() => {
+        if (!workspaceDraft) return;
+        const kitTemplate = templateIdForKind(workspaceDraft.kindId, templateId);
+        const { filename, bytes } = buildPieceKitZip({
+            name: pieceName,
+            html: workspaceDraft.html,
+            templateId: kitTemplate,
+        });
+        downloadBytes(filename, bytes);
+        setFlags((prev) =>
+            prev.downloadedStarterKit ? prev : { ...prev, downloadedStarterKit: true },
+        );
+    }, [workspaceDraft, templateId, pieceName]);
     const requiredIds = (span.steps ?? []).filter((s) => !s.informational).map((s) => s.id);
     const allRequiredDone = requiredIds.length > 0 && requiredIds.every((id) => Boolean(ticks[id]));
     const canAdvance = allRequiredDone || skipped;
@@ -337,37 +369,84 @@ export function BridgeLocalStepView({ span }: { span: BridgeSpanContent }) {
                     </ul>
                 </section>
 
-                {/* Section: Get your starter kit */}
-                <section aria-labelledby="s8-kit" className="space-y-3">
+                {/* Section: Get your files */}
+                <section aria-labelledby="s8-kit" className="space-y-4">
                     <h2 id="s8-kit" className="text-lg font-semibold text-foreground">
-                        Get your starter kit
+                        Get your files
                     </h2>
                     <p className="text-sm leading-relaxed text-foreground sm:text-base">
                         {renderWithGlossary(
-                            "Download the starter kit for the template you picked in step 7. It holds your starting file, a readme, and a small local server.",
+                            "Pick up your piece where you left off, or start clean. Either way you get a folder with your piece, a readme, and a small local server.",
                             span.glossaryTerms,
                             usedGlossary,
                         )}
                     </p>
-                    <div>
-                        <a
-                            href={tpl.zipHref}
-                            download
-                            onClick={() =>
-                                setFlags((prev) =>
-                                    prev.downloadedStarterKit
-                                        ? prev
-                                        : { ...prev, downloadedStarterKit: true },
-                                )
-                            }
-                            className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-alea-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-alea-700 coarse-touch-target"
-                        >
-                            <Download className="h-4 w-4" aria-hidden="true" />
-                            <span>Download the {tpl.name} starter kit</span>
-                        </a>
+
+                    <div
+                        className={
+                            workspaceDraft ? "grid grid-cols-1 gap-4 md:grid-cols-2" : "space-y-4"
+                        }
+                    >
+                        {workspaceDraft && (
+                            <div className="flex flex-col justify-between gap-4 rounded-xl border border-alea-600/60 bg-card-background p-5">
+                                <div className="space-y-1.5">
+                                    <h3 className="text-base font-semibold text-foreground">
+                                        Continue {pieceName}
+                                    </h3>
+                                    <p className="text-sm leading-relaxed text-muted-foreground">
+                                        Your piece from step 7, packed to run on your computer.
+                                    </p>
+                                </div>
+                                <div>
+                                    <button
+                                        type="button"
+                                        data-bridge-download-piece="1"
+                                        onClick={handleDownloadPiece}
+                                        className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-alea-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-alea-700 coarse-touch-target"
+                                    >
+                                        <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                        <span>Download {pieceName}</span>
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card-background p-5">
+                            <div className="space-y-1.5">
+                                <h3 className="text-base font-semibold text-foreground">
+                                    Start fresh
+                                </h3>
+                                <p className="text-sm leading-relaxed text-muted-foreground">
+                                    A blank {tpl.name} starter, the same one Studio started you
+                                    from.
+                                </p>
+                            </div>
+                            <div>
+                                <a
+                                    href={tpl.zipHref}
+                                    download
+                                    onClick={() =>
+                                        setFlags((prev) =>
+                                            prev.downloadedStarterKit
+                                                ? prev
+                                                : { ...prev, downloadedStarterKit: true },
+                                        )
+                                    }
+                                    className={`inline-flex min-h-[44px] items-center gap-2 rounded-md px-4 py-2.5 text-sm font-semibold transition-colors coarse-touch-target ${
+                                        workspaceDraft
+                                            ? "border border-border bg-background text-foreground hover:bg-accent"
+                                            : "bg-alea-600 text-white hover:bg-alea-700"
+                                    }`}
+                                >
+                                    <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                    <span>Download a blank {tpl.name} kit</span>
+                                </a>
+                            </div>
+                        </div>
                     </div>
+
                     <p className="text-sm text-muted-foreground">
-                        Want a different one? All starter kits are in{" "}
+                        Want a different template? All starter kits are in{" "}
                         <Link
                             href="/templates"
                             className="font-medium text-foreground underline underline-offset-4 hover:text-alea-600 dark:hover:text-alea-300"
@@ -384,7 +463,7 @@ export function BridgeLocalStepView({ span }: { span: BridgeSpanContent }) {
                         Run it
                     </h2>
                     <ol className="list-decimal space-y-3 pl-5 text-sm leading-relaxed text-foreground sm:text-base">
-                        <li>Unzip the kit.</li>
+                        <li>Unzip the download.</li>
                         <li>
                             Open VS Code, choose File, then Open Folder, and pick the unzipped
                             folder.
@@ -473,12 +552,24 @@ export function BridgeLocalStepView({ span }: { span: BridgeSpanContent }) {
                     <h2 id="s8-move" className="text-lg font-semibold text-foreground">
                         Move between your computer and Studio
                     </h2>
-                    <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-foreground sm:text-base">
+                    <ul className="list-disc space-y-2.5 pl-5 text-sm leading-relaxed text-foreground sm:text-base">
                         <li>
-                            To bring a piece into Studio, open Studio, choose New, then open your
-                            file.
+                            <strong className="font-semibold">Back into Studio:</strong> open your
+                            piece in Studio and choose Replace above the code, then pick your{" "}
+                            <code className="font-mono text-sm">index.html</code>. Or copy
+                            everything in your file and paste it over the code in Studio. Either way
+                            it updates the same piece, and its name, history and settings stay put.
                         </li>
-                        <li>To take a piece out of Studio, use Export in your drafts.</li>
+                        <li>
+                            <strong className="font-semibold">Out of Studio:</strong> open your
+                            piece and choose Export at the top. It saves the code as an{" "}
+                            <code className="font-mono text-sm">.html</code> file you can drop into
+                            your folder as <code className="font-mono text-sm">index.html</code>.
+                        </li>
+                        <li>
+                            <strong className="font-semibold">Starting something new:</strong>{" "}
+                            that&apos;s when to choose New in Studio.
+                        </li>
                     </ul>
                 </section>
 

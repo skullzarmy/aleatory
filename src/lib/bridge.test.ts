@@ -7,22 +7,29 @@
 import assert from "node:assert/strict";
 import { existsSync, globSync, readFileSync } from "node:fs";
 import vm from "node:vm";
+import { unzipSync, strFromU8 } from "fflate";
 import { EditorState, Transaction } from "@codemirror/state";
+import { buildPieceKitZip, slugifyPieceName } from "./bridge-kit";
+import { packageFromZip } from "./project";
+import { templateFor } from "./templates";
 import {
     buildBridgeEditorExtensions,
     clampDraggedNumber,
+    createActiveNumberField,
+    dismissNumberPillEffect,
     findTargetLineOffset,
+    stepNumericValue,
 } from "../components/studio/editorExtensions";
 import { evaluateBridgeChecks } from "./bridge-checks";
 import {
     BRIDGE_GLOSSARY,
     BRIDGE_SPANS,
-    BRIDGE_STUDIO_TOUR_STEPS,
     BRIDGE_TEMPLATES,
     BRIDGE_TOTAL_SPANS,
     bridgeSpanTitle,
     firstStepForGlossaryTerm,
 } from "./bridge-content";
+import { STUDIO_TOUR_STEPS } from "./studio-tour";
 import {
     BRIDGE_SETUP_MARKER,
     EMPTY_INTERACTION_FLAGS,
@@ -141,7 +148,7 @@ test("all 8 spans, 10 glossary entries, 3 templates, and 5 Studio tour steps exi
     assert.equal(BRIDGE_SPANS.length, BRIDGE_TOTAL_SPANS);
     assert.equal(BRIDGE_GLOSSARY.length, 10);
     assert.equal(BRIDGE_TEMPLATES.length, 3);
-    assert.equal(BRIDGE_STUDIO_TOUR_STEPS.length, 5);
+    assert.equal(STUDIO_TOUR_STEPS.length, 5);
     assert.equal(
         bridgeSpanTitle(BRIDGE_SPANS[2]),
         "Step 3 of 8: The brush that paints differently · The Bridge",
@@ -201,6 +208,39 @@ test("starter kit sources referenced by Step 8 exist for every Bridge template",
         const srcPath = `public/templates/${tpl.id}/index.html`;
         assert.ok(existsSync(srcPath), `${srcPath} exists`);
         assert.equal(tpl.zipHref, `/templates/${tpl.id}.zip`);
+    }
+});
+
+test("buildPieceKitZip packs index.html, serve.mjs, and README.md for Vanilla, p5.js, and SVG drafts", () => {
+    assert.equal(slugifyPieceName("Morning Study #1!"), "morning-study-1");
+    assert.equal(slugifyPieceName("   "), "my-piece");
+
+    for (const tpl of BRIDGE_TEMPLATES) {
+        const customHtml = templateFor(tpl.kindId).replace(
+            "<title>",
+            "<!-- custom piece -->\n    <title>",
+        );
+        const kit = buildPieceKitZip({
+            name: "Morning Study",
+            html: customHtml,
+            templateId: tpl.id,
+        });
+        assert.equal(kit.filename, "morning-study.zip");
+        assert.equal(kit.folder, "morning-study");
+
+        const entries = unzipSync(kit.bytes);
+        assert.deepEqual(Object.keys(entries).sort(), [
+            "morning-study/README.md",
+            "morning-study/index.html",
+            "morning-study/serve.mjs",
+        ]);
+        assert.equal(strFromU8(entries["morning-study/index.html"]), customHtml);
+        assert.ok(strFromU8(entries["morning-study/serve.mjs"]).includes("4321"));
+        assert.ok(strFromU8(entries["morning-study/README.md"]).length > 50);
+
+        // Round-trips cleanly back into Studio via packageFromZip unchanged.
+        const unpacked = packageFromZip(kit.bytes);
+        assert.equal(unpacked.html, customHtml);
     }
 });
 
@@ -498,12 +538,74 @@ test("setup lock blocks user edits and drag-and-drop while allowing full-documen
     assert.equal(replaced.state.doc.toString(), replacement);
 });
 
-test("clampDraggedNumber stops at zero for non-negative values and allows negative starts", () => {
+test("clampDraggedNumber and stepNumericValue step integers/decimals and hold the zero floor", () => {
     assert.equal(clampDraggedNumber(0, -5), 0);
     assert.equal(clampDraggedNumber(20, -10), 0);
     assert.equal(clampDraggedNumber(0.05, -0.02), 0);
     assert.equal(clampDraggedNumber(20, 35), 35);
     assert.equal(clampDraggedNumber(-5, -12), -12);
+
+    assert.equal(stepNumericValue(300, 300, 1, false, false), 301);
+    assert.equal(stepNumericValue(300, 300, -1, false, true), 290);
+    assert.equal(stepNumericValue(5, 2, -1, false, true), 0);
+    assert.equal(stepNumericValue(0.05, 0.05, 1, true, false), 0.06);
+    assert.equal(stepNumericValue(0.05, 0.05, -1, true, true), 0);
+    assert.equal(stepNumericValue(-5, -5, -1, false, false), -6);
+});
+
+test("number adjust pill tracks cursor in editable numbers and hides on leave, non-numeric edit, or Escape", () => {
+    const doc = BRIDGE_SKETCHES[1].start;
+    const field = createActiveNumberField(BRIDGE_SETUP_MARKER);
+    const state = EditorState.create({ doc, extensions: [field] });
+
+    const sizeIdx = doc.indexOf("const size = 300;");
+    const numStart = sizeIdx + "const size = ".length;
+    const numMid = numStart + 1;
+
+    // Cursor inside setup section never shows the pill.
+    const inSetup = state.update({ selection: { anchor: 5 } }).state;
+    assert.equal(inSetup.field(field), null);
+
+    // Cursor inside editable number activates the pill with varName and startValue.
+    const inNum = state.update({ selection: { anchor: numMid } }).state;
+    const active = inNum.field(field);
+    assert.ok(active, "pill activates when cursor enters editable number");
+    assert.equal(active.varName, "size");
+    assert.equal(active.value, 300);
+    assert.equal(active.startValue, 300);
+
+    // Typing a digit updates the value while preserving startValue.
+    const typedDigit = inNum.update({
+        changes: { from: numMid, to: numMid, insert: "5" },
+        selection: { anchor: numMid + 1 },
+        annotations: Transaction.userEvent.of("input.type"),
+    }).state;
+    assert.equal(typedDigit.field(field)?.value, 3500);
+    assert.equal(typedDigit.field(field)?.startValue, 300);
+
+    // Typing a non-numeric character inside the number hides the pill immediately.
+    const typedLetter = inNum.update({
+        changes: { from: numMid, to: numMid, insert: "a" },
+        selection: { anchor: numMid + 1 },
+        annotations: Transaction.userEvent.of("input.type"),
+    }).state;
+    assert.equal(typedLetter.field(field), null, "pill hides on non-numeric character");
+
+    // Typing a non-numeric symbol like "!" inside the number also hides the pill.
+    const typedBang = inNum.update({
+        changes: { from: numMid, to: numMid, insert: "!" },
+        selection: { anchor: numMid + 1 },
+        annotations: Transaction.userEvent.of("input.type"),
+    }).state;
+    assert.equal(typedBang.field(field), null, "pill hides on punctuation inside number");
+
+    // Moving cursor out of the number hides the pill.
+    const movedOut = inNum.update({ selection: { anchor: sizeIdx } }).state;
+    assert.equal(movedOut.field(field), null, "pill hides when cursor leaves number");
+
+    // Dismissing (Escape) hides the pill.
+    const dismissed = inNum.update({ effects: dismissNumberPillEffect.of() }).state;
+    assert.equal(dismissed.field(field), null, "pill hides on Escape");
 });
 
 test("glossary definitions are capitalized full sentences and map to derived steps", () => {

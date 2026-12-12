@@ -203,7 +203,7 @@ export const BRIDGE_EDITOR_TIPS = {
     },
     number: {
         label: "Number",
-        body: "Drag any number left or right to change it, or tap it for + and − buttons. On a keyboard, put the cursor on a number and press Alt with the up or down arrow. Watch the picture and the code change together.",
+        body: "Put your cursor in any number to adjust it: use − and +, or drag the strip. You can also type a new value, hold Alt (Option on a Mac) and drag the number, or press Alt with the up or down arrow.",
     },
 } as const;
 
@@ -276,39 +276,6 @@ export const BRIDGE_STEP6_RULES = [
     {
         title: "Says when it's done",
         body: "alea.ready() comes after the drawing.",
-    },
-] as const;
-
-export const BRIDGE_STUDIO_TOUR_STEPS = [
-    {
-        id: "code",
-        title: "Your code.",
-        body: "Everything you write goes here. Swatches and draggable numbers work here too.",
-        tool: "code" as const,
-    },
-    {
-        id: "preview",
-        title: "Preview and versions.",
-        body: "Your piece at one seed, and sixteen more. Choose any version to see it larger.",
-        tool: "seeds" as const,
-    },
-    {
-        id: "checks",
-        title: "Checks.",
-        body: "The three rules, tested properly: Studio draws your piece twice to make sure it comes out the same.",
-        tool: "checks" as const,
-    },
-    {
-        id: "params",
-        title: "Params.",
-        body: "Settings a collector can choose at mint. Leave this empty until you want them.",
-        tool: "params" as const,
-    },
-    {
-        id: "drafts",
-        title: "Your drafts.",
-        body: "Every piece you start lives here, saved in this browser. Export saves a file; Import opens one.",
-        tool: "preview" as const,
     },
 ] as const;
 
@@ -901,7 +868,7 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
         steps: [
             {
                 id: "s8-download",
-                text: "Download your starter kit.",
+                text: "Download your piece or a blank kit.",
                 highlightVars: [],
             },
             {

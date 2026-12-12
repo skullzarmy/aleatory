@@ -182,16 +182,33 @@ body {
     }
 
     .cm-alea-number {
-        cursor: ew-resize;
-        touch-action: pan-y;
         text-decoration: underline dotted currentColor;
         text-underline-offset: 3px;
         border-radius: 2px;
         padding: 0 1px;
     }
 
-    .cm-alea-number:hover {
-        background-color: hsl(224 70% 55% / 0.18);
+    @media (pointer: fine) {
+        .cm-alea-alt-held .cm-alea-number {
+            cursor: ew-resize;
+            background-color: hsl(224 70% 55% / 0.18);
+        }
+    }
+
+    .alea-adjust-pill-strip {
+        touch-action: none;
+    }
+
+    @media (pointer: coarse) {
+        .alea-adjust-pill-btn {
+            min-height: 44px;
+            min-width: 44px;
+        }
+
+        .alea-adjust-pill-strip {
+            min-height: 44px;
+            min-width: 60px;
+        }
     }
 
     .cm-alea-step-line {
@@ -275,7 +292,8 @@ body {
             border-left: 4px solid Highlight;
         }
 
-        .cm-alea-new-badge {
+        .cm-alea-new-badge,
+        .alea-adjust-pill {
             border: 1px solid ButtonText;
         }
 

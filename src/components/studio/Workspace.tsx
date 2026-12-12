@@ -12,16 +12,21 @@ import { Cost } from "./Cost";
 import { ParamsPanel } from "./ParamsPanel";
 import { MetadataPanel } from "./MetadataPanel";
 import { LibraryPicker } from "./LibraryPicker";
-import { BridgeStudioBar, BridgeStudioTourCallout } from "./BridgeStudioTour";
+import { BridgeStudioBar, StudioTour, StudioTourBanner } from "./StudioTour";
 import { useStudioWorkspace } from "./useStudioWorkspace";
 import { declaredIn } from "@/lib/libraries";
 import type { Draft } from "@/lib/draft";
-import { BRIDGE_STUDIO_TOUR_STEPS } from "@/lib/bridge-content";
+import {
+    STUDIO_TOUR_STEPS,
+    hasSeenStudioTourOffer,
+    markStudioTourOfferSeen,
+    type StudioTourMode,
+} from "@/lib/studio-tour";
 import { emptySpanProgress, updateBridgeProgress } from "@/lib/bridge-progress";
 import { downloadText } from "@/lib/project";
 import { resolveParams } from "@/lib/params";
 import { withParams } from "@/lib/detect";
-import { ArrowRight, Dice5, Download } from "lucide-react";
+import { ArrowRight, Compass, Dice5, Download } from "lucide-react";
 
 /**
  * Where an artist works. Code on the left, the piece on the right.
@@ -76,24 +81,41 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
     const [tool, setTool] = useState<Tool>("preview");
     const [showPreflight, setShowPreflight] = useState(false);
     const [bridgeContext, setBridgeContext] = useState(false);
+    const [tourMode, setTourMode] = useState<StudioTourMode | null>(null);
     const [tourActive, setTourActive] = useState(false);
     const [tourIndex, setTourIndex] = useState(0);
+    const [showTourOffer, setShowTourOffer] = useState(false);
     const [tourAnnouncement, setTourAnnouncement] = useState("");
 
-    // Detect ?tour=bridge when opened from Step 7 of The Bridge.
+    // Detect ?tour=bridge (from Step 7), ?tour=studio (standalone), or first-visit offer.
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
-        if (params.get("tour") === "bridge") {
+        const tourParam = params.get("tour");
+        if (tourParam === "bridge") {
             setBridgeContext(true);
+            setTourMode("bridge");
             setTourActive(true);
             setTourIndex(0);
+            setShowTourOffer(false);
+            return;
+        }
+        if (tourParam === "studio") {
+            markStudioTourOfferSeen();
+            setTourMode("studio");
+            setTourActive(true);
+            setTourIndex(0);
+            setShowTourOffer(false);
+            return;
+        }
+        if (!hasSeenStudioTourOffer()) {
+            setShowTourOffer(true);
         }
     }, []);
 
     // Switch Studio tab to match the active tour step (including compact screens).
     useEffect(() => {
         if (!tourActive) return;
-        const step = BRIDGE_STUDIO_TOUR_STEPS[tourIndex];
+        const step = STUDIO_TOUR_STEPS[tourIndex];
         if (!step) return;
         const isWide = window.matchMedia("(min-width: 1024px)").matches;
         if (step.id === "code") {
@@ -108,31 +130,49 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
             setTool("preview");
         }
         setTourAnnouncement(
-            `Studio tour step ${tourIndex + 1} of ${BRIDGE_STUDIO_TOUR_STEPS.length}: ${step.title}`,
+            `Studio tour step ${tourIndex + 1} of ${STUDIO_TOUR_STEPS.length}: ${step.title}`,
         );
     }, [tourActive, tourIndex]);
 
-    const activeTourTarget = tourActive ? (BRIDGE_STUDIO_TOUR_STEPS[tourIndex]?.id ?? null) : null;
+    const activeTourTarget = tourActive ? (STUDIO_TOUR_STEPS[tourIndex]?.id ?? null) : null;
+
+    const handleStartStandaloneTour = useCallback(() => {
+        markStudioTourOfferSeen();
+        setShowTourOffer(false);
+        setTourMode("studio");
+        setTourIndex(0);
+        setTourActive(true);
+    }, []);
+
+    const handleDismissTourOffer = useCallback(() => {
+        markStudioTourOfferSeen();
+        setShowTourOffer(false);
+    }, []);
 
     const handleFinishTour = useCallback(() => {
-        updateBridgeProgress((cur) => {
-            const prev7 = cur.spans[7] ?? emptySpanProgress();
-            return {
-                ...cur,
-                lastSpan: 7,
-                spans: {
-                    ...cur.spans,
-                    7: {
-                        ...prev7,
-                        ticks: { ...prev7.ticks, "s7-tour": true },
-                        flags: { ...prev7.flags, tourCompleted: true },
+        if (tourMode === "bridge") {
+            updateBridgeProgress((cur) => {
+                const prev7 = cur.spans[7] ?? emptySpanProgress();
+                return {
+                    ...cur,
+                    lastSpan: 7,
+                    spans: {
+                        ...cur.spans,
+                        7: {
+                            ...prev7,
+                            ticks: { ...prev7.ticks, "s7-tour": true },
+                            flags: { ...prev7.flags, tourCompleted: true },
+                        },
                     },
-                },
-            };
-        });
+                };
+            });
+            setTourActive(false);
+            router.push("/bridge/7");
+            return;
+        }
         setTourActive(false);
-        router.push("/bridge/7");
-    }, [router]);
+        setTourAnnouncement("Tour finished.");
+    }, [router, tourMode]);
 
     const handleEndTour = useCallback(() => {
         setTourActive(false);
@@ -168,9 +208,17 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
                 <BridgeStudioBar
                     tourActive={tourActive}
                     onResumeTour={() => {
+                        setTourMode("bridge");
                         setTourIndex(0);
                         setTourActive(true);
                     }}
+                />
+            )}
+
+            {!bridgeContext && showTourOffer && !tourActive && (
+                <StudioTourBanner
+                    onStartTour={handleStartStandaloneTour}
+                    onDismiss={handleDismissTourOffer}
                 />
             )}
 
@@ -197,6 +245,15 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
                 </div>
 
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={handleStartStandaloneTour}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-accent coarse-touch-target"
+                    >
+                        <Compass size={14} aria-hidden />
+                        Tour
+                    </button>
+
                     <Link
                         href="/studio"
                         className="inline-flex min-h-[38px] items-center rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-accent coarse-touch-target"
@@ -452,11 +509,11 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
             </div>
 
             {tourActive && (
-                <BridgeStudioTourCallout
+                <StudioTour
                     stepIndex={tourIndex}
                     onBack={() => setTourIndex((i) => Math.max(0, i - 1))}
                     onNext={() =>
-                        setTourIndex((i) => Math.min(BRIDGE_STUDIO_TOUR_STEPS.length - 1, i + 1))
+                        setTourIndex((i) => Math.min(STUDIO_TOUR_STEPS.length - 1, i + 1))
                     }
                     onFinish={handleFinishTour}
                     onEnd={handleEndTour}

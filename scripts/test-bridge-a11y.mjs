@@ -503,43 +503,115 @@ try {
             }
         }
 
-        // 6. Interactive + keyboard + NumberStepper focus tests on Span 1
+        async function clickSelector(selector) {
+            const rect = await cdp.eval(`(() => {
+                const el = document.querySelector(${JSON.stringify(selector)});
+                if (!el) return null;
+                el.scrollIntoView({ block: 'center' });
+                const r = el.getBoundingClientRect();
+                return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+            })()`);
+            if (!rect) return false;
+            await cdp.send("Input.dispatchMouseEvent", {
+                type: "mousePressed",
+                x: rect.x,
+                y: rect.y,
+                button: "left",
+                clickCount: 1,
+            });
+            await cdp.send("Input.dispatchMouseEvent", {
+                type: "mouseReleased",
+                x: rect.x,
+                y: rect.y,
+                button: "left",
+                clickCount: 1,
+            });
+            await new Promise((r) => setTimeout(r, 180));
+            return true;
+        }
+
+        // 6. Interactive + cursor-based adjust pill + typing + keyboard + axe-core with pill shown on Span 1
+        for (const theme of ["dark", "light"]) {
+            await openPage("/bridge/1", 1440, 900, theme, 900);
+            await clickSelector('[data-alea-var="size"]');
+            const pillVisible = await cdp.eval(
+                `Boolean(document.querySelector('[data-alea-adjust-pill="size"]'))`,
+            );
+            if (!pillVisible) {
+                violations.push(`ADJUST PILL did not open on real click (${theme})`);
+            }
+            await auditCurrent(`/bridge/1 (with adjust pill shown) 1440x900 ${theme}`);
+        }
+
         await openPage("/bridge/1", 1440, 900, "dark", 900);
-        const interactive = await cdp.eval(`(async () => {
+        await clickSelector('[data-alea-var="size"]');
+        const pillOpenCheck = await cdp.eval(`(async () => {
             const swatch = document.querySelector('[data-alea-swatch]');
-            const numEl = document.querySelector('[data-alea-var="size"]');
-            if (!swatch || !numEl) return { ok: false, reason: 'missing swatch or number widget' };
+            const pill = document.querySelector('[data-alea-adjust-pill="size"]');
+            const dec = document.querySelector('button[aria-label="Decrease size"]');
+            const strip = document.querySelector('[data-alea-adjust-strip][role="slider"][aria-label="size"]');
+            const inc = document.querySelector('button[aria-label="Increase size"]');
+            if (!swatch || !pill || !dec || !strip || !inc) {
+                return { ok: false, reason: 'missing adjust pill controls' };
+            }
 
-            numEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: 10, clientY: 10, button: 0 }));
-            numEl.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: 10, clientY: 10, button: 0 }));
-            await new Promise(r => setTimeout(r, 150));
+            // Click + via pointerdown/pointerup: must step to 301 and keep focus in editor
+            inc.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, button: 0 }));
+            inc.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, button: 0 }));
+            await new Promise(r => setTimeout(r, 200));
 
-            const sliderFocused = document.activeElement?.tagName === 'INPUT' && document.activeElement?.type === 'range';
+            const editorStillFocused = Boolean(document.activeElement?.closest('.cm-editor'));
+            const steppedTo301 = document.querySelector('.cm-content')?.textContent?.includes('const size = 301') || false;
 
-            const inc = document.querySelector('button[aria-label="Increase"]');
-            if (!inc) return { ok: false, reason: 'NumberStepper did not open on tap' };
-            inc.click();
-            await new Promise(r => setTimeout(r, 400));
+            // Drag the strip right by 18px (+3 steps -> 304)
+            strip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 2, clientX: 100, clientY: 10, button: 0 }));
+            strip.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 2, clientX: 118, clientY: 10, button: 0 }));
+            strip.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2, clientX: 118, clientY: 10, button: 0 }));
+            await new Promise(r => setTimeout(r, 200));
+            const scrubbedTo304 = document.querySelector('.cm-content')?.textContent?.includes('const size = 304') || false;
 
-            const outside = document.querySelector('h1');
-            outside?.setAttribute('tabindex', '-1');
-            outside?.focus();
-            outside?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-            await new Promise(r => setTimeout(r, 100));
-            const stayedOpenOnOutsideEscape = Boolean(document.querySelector('input[type="range"][aria-label="size"]'));
+            return {
+                ok: editorStillFocused && steppedTo301 && scrubbedTo304,
+                editorStillFocused,
+                steppedTo301,
+                scrubbedTo304,
+            };
+        })()`);
+        // Type a digit directly while pill is visible (uninterrupted typing), then type a letter to verify pill hides
+        await cdp.send("Input.insertText", { text: "5" });
+        await new Promise((r) => setTimeout(r, 150));
+        const typedCheck = await cdp.eval(`(() => {
+            const text = document.querySelector('.cm-content')?.textContent || '';
+            const hasTyped = /const size = [0-9]*5[0-9]*;/.test(text);
+            const pillStillShown = Boolean(document.querySelector('[data-alea-adjust-pill="size"]'));
+            return { ok: hasTyped && pillStillShown, hasTyped, pillStillShown };
+        })()`);
+        await cdp.send("Input.insertText", { text: "a" });
+        await new Promise((r) => setTimeout(r, 150));
+        const nonNumericHide = await cdp.eval(`!document.querySelector('[data-alea-adjust-pill]')`);
 
-            const slider = document.querySelector('input[type="range"][aria-label="size"]');
-            slider?.focus();
-            slider?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-            await new Promise(r => setTimeout(r, 120));
-            const closedOnInsideEscape = !document.querySelector('input[type="range"][aria-label="size"]');
-            const returnedToEditor = Boolean(document.activeElement?.closest('.cm-editor'));
+        // Undo the "a", answer quiz, verify Escape exits editor cleanly
+        await cdp.send("Input.dispatchKeyEvent", {
+            type: "keyDown",
+            key: "z",
+            code: "KeyZ",
+            modifiers: process.platform === "darwin" ? 4 : 2,
+        });
+        await cdp.send("Input.dispatchKeyEvent", {
+            type: "keyUp",
+            key: "z",
+            code: "KeyZ",
+            modifiers: process.platform === "darwin" ? 4 : 2,
+        });
+        await new Promise((r) => setTimeout(r, 450));
 
+        const interactiveFinish = await cdp.eval(`(async () => {
             const cm = document.querySelector('.cm-content');
             cm?.focus();
             cm?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
             await new Promise(r => setTimeout(r, 100));
             const escapedEditor = document.activeElement?.textContent?.includes('Exited code editor') || false;
+            const pillClosedOnEscape = !document.querySelector('[data-alea-adjust-pill]');
 
             const radio = document.querySelector('input[type="radio"][value="size"]');
             radio?.click();
@@ -547,22 +619,22 @@ try {
 
             const quizFeedback = document.body.textContent.includes('Right. Each line controls one thing.');
             const sizeStepDone = document.body.textContent.includes('Done: Change size until the circle feels right.');
-            const editorUpdated = document.querySelector('.cm-content')?.textContent?.includes('const size = 301') || false;
             return {
-                ok: sliderFocused && stayedOpenOnOutsideEscape && closedOnInsideEscape && returnedToEditor && escapedEditor && quizFeedback && sizeStepDone && editorUpdated,
-                sliderFocused,
-                stayedOpenOnOutsideEscape,
-                closedOnInsideEscape,
-                returnedToEditor,
+                ok: escapedEditor && pillClosedOnEscape && quizFeedback && sizeStepDone,
                 escapedEditor,
+                pillClosedOnEscape,
                 quizFeedback,
                 sizeStepDone,
-                editorUpdated,
             };
         })()`);
-        console.log("interactive span 1 check:", JSON.stringify(interactive));
-        if (!interactive?.ok) {
-            violations.push(`INTERACTIVE Span 1 failed: ${JSON.stringify(interactive)}`);
+        console.log(
+            "interactive span 1 check:",
+            JSON.stringify({ pillOpenCheck, typedCheck, nonNumericHide, interactiveFinish }),
+        );
+        if (!pillOpenCheck?.ok || !typedCheck?.ok || !nonNumericHide || !interactiveFinish?.ok) {
+            violations.push(
+                `INTERACTIVE Span 1 failed: ${JSON.stringify({ pillOpenCheck, typedCheck, nonNumericHide, interactiveFinish })}`,
+            );
         }
 
         // 7. Glossary popover open + "More in the glossary" link + Escape close on Span 4
@@ -588,19 +660,16 @@ try {
         // 8. Step 6 anatomy flow: inherits Step 5 sketch, expanded & editable setup, gutter badges, Start over, and rule-breaking checks
         await cdp.eval(`localStorage.removeItem('aleatory:bridge:v1')`);
         await openPage("/bridge/5", 1440, 900, "dark", 900);
+        await clickSelector('[data-alea-var="minCount"]');
         await cdp.eval(`(async () => {
-            const numEl = document.querySelector('[data-alea-var="minCount"]');
-            if (numEl) {
-                numEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 2, clientX: 10, clientY: 10, button: 0 }));
-                numEl.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2, clientX: 10, clientY: 10, button: 0 }));
-                await new Promise(r => setTimeout(r, 150));
-                document.querySelector('button[aria-label="Increase"]')?.click();
-                const start = Date.now();
-                while (Date.now() - start < 2000) {
-                    const p = JSON.parse(localStorage.getItem('aleatory:bridge:v1') || '{}');
-                    if (p?.spans?.[5]?.html?.includes('const minCount = 61;')) break;
-                    await new Promise(r => setTimeout(r, 50));
-                }
+            const inc = document.querySelector('button[aria-label="Increase minCount"]');
+            inc?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 2, button: 0 }));
+            inc?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2, button: 0 }));
+            const start = Date.now();
+            while (Date.now() - start < 2000) {
+                const p = JSON.parse(localStorage.getItem('aleatory:bridge:v1') || '{}');
+                if (p?.spans?.[5]?.html?.includes('const minCount = 61;')) break;
+                await new Promise(r => setTimeout(r, 50));
             }
         })()`);
 
@@ -780,7 +849,11 @@ try {
             }
         }
 
-        // 10. Step 8 starter kit matches Step 7 template (p5.js), download zip returns 200, Copy confirms "Copied."
+        // 10. Step 8 WITH Step 7 draft ("Morning Study", p5.js): Continue + Start fresh cards, download ticks s8-download, Copy confirms "Copied."
+        for (const theme of ["dark", "light"]) {
+            await openPage("/bridge/8", 1440, 900, theme, 800);
+            await auditCurrent(`/bridge/8 (with step 7 draft) 1440x900 ${theme}`);
+        }
         await openPage("/bridge/8", 1440, 900, "dark", 700);
         const step8Flow = await cdp.eval(`(async () => {
             let copiedText = '';
@@ -790,8 +863,15 @@ try {
                     value: { writeText: async (t) => { copiedText = String(t); } },
                 });
             } catch {}
-            const dl = document.querySelector('a[download][href="/templates/p5.zip"]');
-            const dlLabel = dl?.textContent?.trim() || '';
+            const pieceBtn = document.querySelector('[data-bridge-download-piece="1"]');
+            const pieceLabel = pieceBtn?.textContent?.trim() || '';
+            const blankDl = document.querySelector('a[download][href="/templates/p5.zip"]');
+            const blankLabel = blankDl?.textContent?.trim() || '';
+            const hasReplaceCopy = document.body.textContent.includes('choose Replace above the code')
+                && document.body.textContent.includes('choose Export at the top');
+            pieceBtn?.click();
+            await new Promise(r => setTimeout(r, 150));
+            const downloadTicked = document.body.textContent.includes('Done: Download your piece or a blank kit.');
             const copyBtn = document.querySelector('button[aria-label="Copy node serve.mjs"]');
             copyBtn?.click();
             await new Promise(r => setTimeout(r, 150));
@@ -801,14 +881,17 @@ try {
             await new Promise(r => setTimeout(r, 150));
             const runningTicked = document.body.textContent.includes('Done: Get it running');
             return {
-                ok: Boolean(dl) && dlLabel.includes('p5.js') && copiedConfirm && runningTicked,
-                dlLabel,
+                ok: pieceLabel === 'Download Morning Study' && blankLabel === 'Download a blank p5.js kit' && hasReplaceCopy && downloadTicked && copiedConfirm && runningTicked,
+                pieceLabel,
+                blankLabel,
+                hasReplaceCopy,
+                downloadTicked,
                 copiedConfirm,
                 copiedText,
                 runningTicked,
             };
         })()`);
-        console.log("step 8 flow:", JSON.stringify(step8Flow));
+        console.log("step 8 flow (with draft):", JSON.stringify(step8Flow));
         if (!step8Flow?.ok) {
             violations.push(`STEP 8 FLOW failed: ${JSON.stringify(step8Flow)}`);
         }
@@ -840,6 +923,144 @@ try {
                     }
                 }
                 await captureShot(`bridge-done-${w}-${theme}.png`, true);
+            }
+        }
+
+        // 11b. Step 8 WITHOUT a Step 7 draft (only Start fresh) + Standalone Studio tour flows
+        await openPage("/studio", 1440, 900, "dark", 650);
+        await cdp.eval(`(async () => {
+            localStorage.removeItem('aleatory:studio-tour-offer-dismissed:v1');
+            await new Promise((resolve) => {
+                const req = indexedDB.open('aleatory-studio');
+                req.onerror = () => resolve();
+                req.onsuccess = () => {
+                    try {
+                        const tx = req.result.transaction('drafts', 'readwrite');
+                        tx.objectStore('drafts').clear();
+                        tx.oncomplete = () => resolve();
+                        tx.onerror = () => resolve();
+                    } catch {
+                        resolve();
+                    }
+                };
+            });
+        })()`);
+        await openPage("/bridge/8", 1440, 900, "dark", 650);
+        const step8NoDraft = await cdp.eval(`(() => {
+            const hasContinue = Boolean(document.querySelector('[data-bridge-download-piece="1"]'));
+            const hasStartFresh = document.body.textContent.includes('Start fresh');
+            return { ok: !hasContinue && hasStartFresh, hasContinue, hasStartFresh };
+        })()`);
+        console.log("step 8 flow (no draft):", JSON.stringify(step8NoDraft));
+        if (!step8NoDraft?.ok) {
+            violations.push(`STEP 8 NO DRAFT failed: ${JSON.stringify(step8NoDraft)}`);
+        }
+
+        await openPage("/studio", 1440, 900, "dark", 650);
+        const standaloneFromEmpty = await cdp.eval(`(async () => {
+            const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Take the Studio tour'));
+            if (!btn) return { ok: false, reason: 'missing Take the Studio tour link' };
+            btn.click();
+            const start = Date.now();
+            while (Date.now() - start < 3000) {
+                if (location.pathname.startsWith('/studio/') && location.search.includes('tour=studio')) {
+                    break;
+                }
+                await new Promise(r => setTimeout(r, 80));
+            }
+            await new Promise(r => setTimeout(r, 400));
+            const draftPath = location.pathname;
+            const hasBridgeBar = document.body.textContent.includes('The Bridge · Step 7 of 8');
+            const nameVal = document.querySelector('input[aria-label="Draft name"]')?.value || '';
+            const hasCallout = Boolean(document.querySelector('[data-studio-tour-callout="code"]'));
+            for (let step = 0; step < 5; step++) {
+                const callout = document.querySelector('[data-studio-tour-callout]');
+                const nextBtn = [...(callout?.querySelectorAll('button') || [])].find(b =>
+                    b.textContent?.includes(step === 4 ? 'Finish tour' : 'Next')
+                );
+                nextBtn?.click();
+                await new Promise(r => setTimeout(r, 200));
+            }
+            const stayedInStudio = location.pathname === draftPath;
+            const tourClosed = !document.querySelector('[data-studio-tour-callout]');
+            const announcedFinished = document.body.textContent.includes('Tour finished.');
+            return {
+                ok: !hasBridgeBar && nameVal === 'Tour sketch' && hasCallout && stayedInStudio && tourClosed && announcedFinished,
+                draftPath,
+                hasBridgeBar,
+                nameVal,
+                hasCallout,
+                stayedInStudio,
+                tourClosed,
+                announcedFinished,
+            };
+        })()`);
+        console.log("standalone studio tour (empty drafts):", JSON.stringify(standaloneFromEmpty));
+        if (!standaloneFromEmpty?.ok) {
+            violations.push(
+                `STANDALONE STUDIO TOUR failed: ${JSON.stringify(standaloneFromEmpty)}`,
+            );
+        }
+
+        if (standaloneFromEmpty?.draftPath) {
+            // Calling "Take the Studio tour" again from /studio with an existing draft opens that latest draft.
+            await openPage("/studio", 1440, 900, "dark", 650);
+            const openedExistingPath = await cdp.eval(`(async () => {
+                const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Take the Studio tour'));
+                btn?.click();
+                const start = Date.now();
+                while (Date.now() - start < 3000) {
+                    if (location.pathname.startsWith('/studio/') && location.search.includes('tour=studio')) {
+                        return location.pathname;
+                    }
+                    await new Promise(r => setTimeout(r, 80));
+                }
+                return '';
+            })()`);
+            if (openedExistingPath !== standaloneFromEmpty.draftPath) {
+                violations.push(
+                    `STUDIO TOUR EXISTING DRAFT expected ${standaloneFromEmpty.draftPath}, got ${openedExistingPath}`,
+                );
+            }
+
+            // Audit first-visit banner in dark + light, verify No thanks dismisses permanently, and test header Tour button.
+            for (const theme of ["dark", "light"]) {
+                await cdp.eval(
+                    `localStorage.removeItem('aleatory:studio-tour-offer-dismissed:v1')`,
+                );
+                await openPage(standaloneFromEmpty.draftPath, 1440, 900, theme, 800);
+                const bannerShown = await cdp.eval(
+                    `Boolean(document.querySelector('[data-studio-tour-banner]'))`,
+                );
+                if (!bannerShown) {
+                    violations.push(`STUDIO TOUR BANNER missing on first visit (${theme})`);
+                }
+                await auditCurrent(`Studio first-visit banner 1440x900 ${theme}`);
+            }
+
+            const bannerAndButtonCheck = await cdp.eval(`(async () => {
+                const noThanks = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'No thanks');
+                noThanks?.click();
+                await new Promise(r => setTimeout(r, 100));
+                const dismissed = !document.querySelector('[data-studio-tour-banner]');
+                const tourBtn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Tour');
+                tourBtn?.click();
+                await new Promise(r => setTimeout(r, 200));
+                const openedFromBtn = Boolean(document.querySelector('[data-studio-tour-callout="code"]'));
+                return { ok: dismissed && openedFromBtn, dismissed, openedFromBtn };
+            })()`);
+            await openPage(standaloneFromEmpty.draftPath, 1440, 900, "dark", 700);
+            const staysDismissed = await cdp.eval(
+                `!document.querySelector('[data-studio-tour-banner]')`,
+            );
+            console.log(
+                "studio banner & Tour button:",
+                JSON.stringify({ ...bannerAndButtonCheck, staysDismissed }),
+            );
+            if (!bannerAndButtonCheck?.ok || !staysDismissed) {
+                violations.push(
+                    `STUDIO BANNER/BUTTON failed: ${JSON.stringify({ ...bannerAndButtonCheck, staysDismissed })}`,
+                );
             }
         }
 

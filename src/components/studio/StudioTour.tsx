@@ -2,10 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Check, X } from "lucide-react";
-import { BRIDGE_STUDIO_TOUR_STEPS } from "@/lib/bridge-content";
-
-type BridgeStudioTourStep = (typeof BRIDGE_STUDIO_TOUR_STEPS)[number];
+import { ArrowLeft, ArrowRight, Check, Compass, X } from "lucide-react";
+import { STUDIO_TOUR_STEPS, type StudioTourStep } from "@/lib/studio-tour";
 
 export function BridgeStudioBar({
     tourActive,
@@ -45,7 +43,58 @@ export function BridgeStudioBar({
     );
 }
 
-export function BridgeStudioTourCallout({
+export function StudioTourBanner({
+    onStartTour,
+    onDismiss,
+}: {
+    onStartTour: () => void;
+    onDismiss: () => void;
+}) {
+    return (
+        <div
+            role="region"
+            aria-label="Studio tour offer"
+            data-studio-tour-banner="1"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-alea-600/30 bg-alea-100/70 px-4 py-2 text-xs text-foreground dark:bg-alea-900/40"
+        >
+            <div className="flex flex-wrap items-center gap-2">
+                <Compass
+                    className="h-4 w-4 shrink-0 text-alea-700 dark:text-alea-300"
+                    aria-hidden="true"
+                />
+                <span className="font-medium text-foreground">
+                    New to Studio? Take a one-minute tour.
+                </span>
+            </div>
+            <div className="flex items-center gap-2">
+                <button
+                    type="button"
+                    onClick={onStartTour}
+                    className="inline-flex min-h-[32px] items-center rounded-md bg-alea-600 px-3 py-1 text-xs font-semibold text-white hover:bg-alea-700 coarse-touch-target"
+                >
+                    Take the tour
+                </button>
+                <button
+                    type="button"
+                    onClick={onDismiss}
+                    className="inline-flex min-h-[32px] items-center rounded-md border border-border bg-background px-3 py-1 text-xs font-medium text-foreground hover:bg-accent coarse-touch-target"
+                >
+                    No thanks
+                </button>
+                <button
+                    type="button"
+                    onClick={onDismiss}
+                    aria-label="Dismiss tour offer"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground coarse-touch-target"
+                >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+            </div>
+        </div>
+    );
+}
+
+export function StudioTour({
     stepIndex,
     onBack,
     onNext,
@@ -59,9 +108,8 @@ export function BridgeStudioTourCallout({
     onEnd: () => void;
 }) {
     const calloutRef = useRef<HTMLDivElement>(null);
-    const total = BRIDGE_STUDIO_TOUR_STEPS.length;
-    const step: BridgeStudioTourStep =
-        BRIDGE_STUDIO_TOUR_STEPS[stepIndex] ?? BRIDGE_STUDIO_TOUR_STEPS[0];
+    const total = STUDIO_TOUR_STEPS.length;
+    const step: StudioTourStep = STUDIO_TOUR_STEPS[stepIndex] ?? STUDIO_TOUR_STEPS[0];
     const isFirst = stepIndex === 0;
     const isLast = stepIndex === total - 1;
 
@@ -86,6 +134,7 @@ export function BridgeStudioTourCallout({
             role="region"
             aria-label={`Studio tour, step ${stepIndex + 1} of ${total}: ${step.title}`}
             tabIndex={-1}
+            data-studio-tour-callout={step.id}
             data-bridge-tour-callout={step.id}
             className="fixed inset-x-3 bottom-3 z-40 rounded-xl border-2 border-alea-600 bg-background p-4 shadow-xl focus:outline-none focus:ring-2 focus:ring-alea-600 lg:inset-x-auto lg:bottom-5 lg:right-5 lg:w-[26rem]"
         >
