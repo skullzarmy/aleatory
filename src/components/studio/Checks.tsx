@@ -192,9 +192,9 @@ export function Checks({
                                     <span
                                         className={`text-xs font-semibold ${
                                             item.status === "pass" || item.status === "warn"
-                                                ? "text-success"
+                                                ? "text-emerald-700 dark:text-emerald-400"
                                                 : item.status === "fail"
-                                                  ? "text-destructive"
+                                                  ? "text-red-700 dark:text-red-400"
                                                   : "text-muted-foreground"
                                         }`}
                                     >

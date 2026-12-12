@@ -4,10 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CodePane, type EditorTipBanner } from "@/components/studio/CodePane";
 import { Frame } from "@/components/studio/Frame";
-import { Checks } from "@/components/studio/Checks";
-import type { Check } from "@/lib/checks";
 import { useStudioWorkspace } from "@/components/studio/useStudioWorkspace";
 import { getDraft, randomSeed, saveDraft, type Draft } from "@/lib/draft";
+import { evaluateBridgeChecks } from "@/lib/bridge-checks";
 import {
     BRIDGE_EDITOR_TIPS,
     BRIDGE_TOTAL_SPANS,
@@ -35,6 +34,7 @@ import {
     injectSpan6Features,
     stripAleaReady,
 } from "@/lib/bridge-sketches";
+import { BridgeChecks } from "./BridgeChecks";
 import { BridgeLayout, useBridgeViewport, type CompactTab } from "./BridgeLayout";
 import { BridgeSeedGrid, shortSeed } from "./BridgeSeedGrid";
 import { LessonPane } from "./LessonPane";
@@ -206,6 +206,21 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
         }, 300);
         return () => window.clearTimeout(timer);
     }, [draft.html, deferredHtml, isDragging]);
+
+    // Evaluate Step 7's Capture check 300ms after edits so it ticks even on compact tabs.
+    useEffect(() => {
+        if (!hydrated || span.number !== 7) return;
+        const timer = window.setTimeout(() => {
+            const capture = evaluateBridgeChecks(draft.html).find((c) => c.id === "capture");
+            const passing = capture?.status === "pass";
+            setFlags((prev) =>
+                prev.captureCheckPassed === passing
+                    ? prev
+                    : { ...prev, captureCheckPassed: passing },
+            );
+        }, 300);
+        return () => window.clearTimeout(timer);
+    }, [draft.html, hydrated, span.number]);
 
     // Track Span 3's minSize === maxSize match and Span 4's goldChance >= 0.3 high-water mark.
     useEffect(() => {
@@ -584,13 +599,10 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
         />
     );
 
-    const handleCheckResults = useCallback((results: Check[]) => {
-        const capture = results.find((r) => r.id === "capture");
-        if (capture?.status === "pass") {
-            setFlags((prev) =>
-                prev.captureCheckPassed ? prev : { ...prev, captureCheckPassed: true },
-            );
-        }
+    const handleCaptureChange = useCallback((passing: boolean) => {
+        setFlags((prev) =>
+            prev.captureCheckPassed === passing ? prev : { ...prev, captureCheckPassed: passing },
+        );
     }, []);
 
     const handleCheckChange = useCallback(
@@ -601,14 +613,9 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
     );
 
     const checksNode = (
-        <Checks
+        <BridgeChecks
             html={draft.html}
-            seed={draft.seed}
-            params={params}
-            deps={deps}
-            plainLanguage
-            autoRun={span.number === 7 && hydrated}
-            onResults={handleCheckResults}
+            onCaptureChange={handleCaptureChange}
             onCheckChange={handleCheckChange}
         />
     );

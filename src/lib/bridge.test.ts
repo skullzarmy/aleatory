@@ -12,6 +12,7 @@ import {
     buildBridgeEditorExtensions,
     clampDraggedNumber,
 } from "../components/studio/editorExtensions";
+import { evaluateBridgeChecks } from "./bridge-checks";
 import {
     BRIDGE_GLOSSARY,
     BRIDGE_SPANS,
@@ -632,6 +633,125 @@ test("diffCheckPassingChanges announces only when passing state changes between 
     // Third completed run where capture flips to pass announces Capture passing.
     const r3 = diffCheckPassingChanges(r2.nextPassing, mk("pass"));
     assert.deepEqual(r3.changes, [{ id: "capture", passing: true }]);
+});
+
+test("bridge instant code checks validate Capture, Network, Determinism, and ignore comments", () => {
+    const byId = (html: string) =>
+        Object.fromEntries(evaluateBridgeChecks(html).map((r) => [r.id, r]));
+
+    // Every starting sketch except Step 7 passes all three; Step 7 fails Capture only.
+    for (let n = 1; n <= BRIDGE_TOTAL_SPANS; n++) {
+        const res = byId(BRIDGE_SKETCHES[n].start);
+        assert.equal(res.determinism.status, "pass", `step ${n} start passes Determinism`);
+        assert.equal(res.network.status, "pass", `step ${n} start passes Network`);
+        assert.equal(
+            res.capture.status,
+            n === 7 ? "fail" : "pass",
+            `step ${n} start Capture matches expected`,
+        );
+    }
+
+    // Step 7 reference passes all three.
+    const s7Ref = byId(BRIDGE_SKETCHES[7].reference);
+    assert.equal(s7Ref.capture.status, "pass");
+    assert.equal(s7Ref.determinism.status, "pass");
+    assert.equal(s7Ref.network.status, "pass");
+
+    // Capture: fails when commented out or placed before a draw call; passes after the last draw call.
+    const commentedReady = BRIDGE_SKETCHES[1].start.replace("alea.ready();", "// alea.ready();");
+    assert.equal(byId(commentedReady).capture.status, "fail");
+    const blockCommentReady = BRIDGE_SKETCHES[1].start.replace(
+        "alea.ready();",
+        "/* alea.ready(); */",
+    );
+    assert.equal(byId(blockCommentReady).capture.status, "fail");
+    const earlyReady = BRIDGE_SKETCHES[1].start.replace(
+        "circle(x, y, size, color);\n\nalea.ready();",
+        "alea.ready();\ncircle(x, y, size, color);",
+    );
+    assert.equal(byId(earlyReady).capture.status, "fail");
+    const afterSquare = BRIDGE_SKETCHES[1].start.replace(
+        "alea.ready();",
+        'square(100, 100, 50, "#000000");\nalea.ready();',
+    );
+    assert.equal(byId(afterSquare).capture.status, "pass");
+
+    // Determinism: fails and names every forbidden API, ignores comments and setup section.
+    const detSnippets: [string, string][] = [
+        ["Math.random", "const r = Math.random();"],
+        ["Date", "const t = Date.now();"],
+        ["performance.now", "const t = performance.now();"],
+        ["crypto.getRandomValues", "crypto.getRandomValues(new Uint32Array(1));"],
+        ["innerWidth", "const w = innerWidth;"],
+        ["innerHeight", "const h = innerHeight;"],
+        ["devicePixelRatio", "const d = devicePixelRatio;"],
+        ["screen.", "const sw = screen.width;"],
+    ];
+    for (const [label, snippet] of detSnippets) {
+        const bad = BRIDGE_SKETCHES[1].start.replace("alea.ready();", `${snippet}\nalea.ready();`);
+        const res = byId(bad).determinism;
+        assert.equal(res.status, "fail", `Determinism catches ${label}`);
+        assert.equal(
+            res.detail,
+            `It uses ${label}. Every random choice needs to come from alea, never from the time or the screen size.`,
+        );
+
+        const inLineComment = BRIDGE_SKETCHES[1].start.replace(
+            "alea.ready();",
+            `// ${snippet}\nalea.ready();`,
+        );
+        assert.equal(
+            byId(inLineComment).determinism.status,
+            "pass",
+            `Determinism ignores // ${label}`,
+        );
+
+        const inBlockComment = BRIDGE_SKETCHES[1].start.replace(
+            "alea.ready();",
+            `/* ${snippet} */\nalea.ready();`,
+        );
+        assert.equal(
+            byId(inBlockComment).determinism.status,
+            "pass",
+            `Determinism ignores /* ${label} */`,
+        );
+    }
+
+    // Network: fails and names every forbidden pattern, ignores comments.
+    const netSnippets: [string, string][] = [
+        ["fetch", 'fetch("/data.json");'],
+        ["XMLHttpRequest", "new XMLHttpRequest();"],
+        ["WebSocket", 'new WebSocket("ws://localhost");'],
+        ["EventSource", 'new EventSource("/events");'],
+        ["import(", 'import("./mod.js");'],
+        ["http://", 'const u = "http://example.com";'],
+        ["https://", 'const u = "https://example.com";'],
+        ["<script src", 'const tag = "<script src=a.js></script>";'],
+        ["<link", 'const tag = "<link rel=stylesheet>";'],
+        ["<img", 'const tag = "<img src=a.png>";'],
+        ["url(", 'const css = "url(bg.png)";'],
+    ];
+    for (const [label, snippet] of netSnippets) {
+        const bad = BRIDGE_SKETCHES[1].start.replace("alea.ready();", `${snippet}\nalea.ready();`);
+        const res = byId(bad).network;
+        assert.equal(res.status, "fail", `Network catches ${label}`);
+        assert.equal(
+            res.detail,
+            `It uses ${label}, which reaches out to the internet. Everything your piece needs has to be inside the file.`,
+        );
+
+        const inLineComment = BRIDGE_SKETCHES[1].start.replace(
+            "alea.ready();",
+            `// ${snippet}\nalea.ready();`,
+        );
+        assert.equal(byId(inLineComment).network.status, "pass", `Network ignores // ${label}`);
+
+        const inBlockComment = BRIDGE_SKETCHES[1].start.replace(
+            "alea.ready();",
+            `/* ${snippet} */\nalea.ready();`,
+        );
+        assert.equal(byId(inBlockComment).network.status, "pass", `Network ignores /* ${label} */`);
+    }
 });
 
 void Promise.all(pending).then(() => {

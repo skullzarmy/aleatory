@@ -614,11 +614,13 @@ try {
                 numEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 2, clientX: 10, clientY: 10, button: 0 }));
                 numEl.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2, clientX: 10, clientY: 10, button: 0 }));
                 await new Promise(r => setTimeout(r, 150));
-                for (let i = 0; i < 5; i++) {
-                    document.querySelector('button[aria-label="Increase"]')?.click();
+                document.querySelector('button[aria-label="Increase"]')?.click();
+                const start = Date.now();
+                while (Date.now() - start < 2000) {
+                    const p = JSON.parse(localStorage.getItem('aleatory:bridge:v1') || '{}');
+                    if (p?.spans?.[5]?.html?.includes('const minCount = 61;') && p?.pieceDraftId) break;
                     await new Promise(r => setTimeout(r, 50));
                 }
-                await new Promise(r => setTimeout(r, 600));
             }
         })()`);
 
@@ -627,7 +629,7 @@ try {
             const beforeProgress = JSON.parse(localStorage.getItem('aleatory:bridge:v1') || '{}');
             const entryHtml = beforeProgress?.spans?.[6]?.entryHtml || '';
             const draftId = beforeProgress?.pieceDraftId || '';
-            if (!entryHtml || !entryHtml.includes('const minCount = 65;') || !entryHtml.includes('alea.features(')) {
+            if (!entryHtml || !entryHtml.includes('const minCount = 61;') || !entryHtml.includes('alea.features(')) {
                 return { ok: false, reason: 'missing customized step 6 entryHtml', hasEntry: Boolean(entryHtml), draftId };
             }
 
@@ -681,45 +683,93 @@ try {
         await new Promise((r) => setTimeout(r, 900));
         await captureShot("step6-after-reset-1440-dark.png", false);
 
-        // 8b. Step 7 auto-run stability: Capture fails once with no loop, then passes after "Add it for me"
-        await openPage("/bridge/7", 1440, 900, "dark", 900);
-        const step7Check = await cdp.eval(`(async () => {
-            const waitFor = async (pred, maxMs = 15000) => {
-                const start = Date.now();
-                while (Date.now() - start < maxMs) {
-                    if (pred()) return true;
-                    await new Promise(r => setTimeout(r, 150));
-                }
-                return false;
-            };
-            const btn = () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Run checks' || b.textContent === 'Running');
+        // 8b. Step 7 instant code checks: Capture fails immediately on load, Math.random() flips Determinism and back, "Add it for me" passes Capture within 500ms
+        await openPage("/bridge/7", 1440, 900, "dark", 700);
+        const step7Init = await cdp.eval(`(() => {
+            const text = document.body.textContent || '';
+            const initialCaptureFail = text.includes('Needs attention') && text.includes('These are quick checks of your code.');
+            const initialDetPass = !text.includes('It uses Math.random.');
+            return { ok: initialCaptureFail && initialDetPass, initialCaptureFail, initialDetPass };
+        })()`);
+        if (!step7Init?.ok) {
+            violations.push(`STEP 7 INIT failed: ${JSON.stringify(step7Init)}`);
+        }
 
-            // Wait for initial auto-run to finish (two sequential 20s capture timeouts = ~40s when alea.ready() is missing)
-            const initialDone = await waitFor(() => document.body.textContent.includes('Needs attention') && btn()?.textContent === 'Run checks', 50000);
-            if (!initialDone) return { ok: false, reason: 'initial step 7 auto-run did not settle' };
-
-            // Observe for 2s: button must stay "Run checks" (never re-enter "Running")
-            let restarted = false;
-            for (let i = 0; i < 14; i++) {
-                await new Promise(r => setTimeout(r, 150));
-                if (btn()?.textContent === 'Running') { restarted = true; break; }
+        // Insert Math.random() via real typing in CodeMirror, verify Determinism flips to Needs attention, then remove it
+        await cdp.eval(`(() => {
+            const lines = document.querySelectorAll('.cm-content .cm-line');
+            const target = lines[lines.length - 4] || lines[lines.length - 1];
+            target?.scrollIntoView();
+            const cm = document.querySelector('.cm-content');
+            cm?.focus();
+            const range = document.createRange();
+            if (target) {
+                range.selectNodeContents(target);
+                range.collapse(false);
+                const sel = window.getSelection();
+                sel?.removeAllRanges();
+                sel?.addRange(range);
             }
-            if (restarted) return { ok: false, reason: 'step 7 auto-run looped on failing sketch' };
+        })()`);
+        await cdp.send("Input.insertText", { text: "\nconst r = Math.random();" });
+        const detFlipped = await cdp.eval(`(async () => {
+            const start = Date.now();
+            while (Date.now() - start < 2000) {
+                if (document.body.textContent.includes('It uses Math.random.')) {
+                    return { ok: true, ms: Date.now() - start };
+                }
+                await new Promise(r => setTimeout(r, 50));
+            }
+            return { ok: false, ms: Date.now() - start };
+        })()`);
+        // Remove the typed line via undo (Cmd+Z on macOS, Ctrl+Z on Linux)
+        await cdp.send("Input.dispatchKeyEvent", {
+            type: "keyDown",
+            key: "z",
+            code: "KeyZ",
+            modifiers: process.platform === "darwin" ? 4 : 2,
+        });
+        await cdp.send("Input.dispatchKeyEvent", {
+            type: "keyUp",
+            key: "z",
+            code: "KeyZ",
+            modifiers: process.platform === "darwin" ? 4 : 2,
+        });
+        const detRestored = await cdp.eval(`(async () => {
+            const start = Date.now();
+            while (Date.now() - start < 2000) {
+                if (!document.body.textContent.includes('It uses Math.random.')) {
+                    return { ok: true, ms: Date.now() - start };
+                }
+                await new Promise(r => setTimeout(r, 50));
+            }
+            return { ok: false, ms: Date.now() - start };
+        })()`);
 
-            // Open hints and click "Add it for me"
+        const step7Capture = await cdp.eval(`(async () => {
             const hintBtn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Need a hint?'));
             hintBtn?.click();
-            await new Promise(r => setTimeout(r, 100));
+            await new Promise(r => setTimeout(r, 80));
             const addBtn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Add it for me'));
+            const t0 = Date.now();
             addBtn?.click();
 
-            // Wait for debounced auto-run (800ms + check execution) to turn Capture green and tick goal
-            const passed = await waitFor(() => document.body.textContent.includes('Done: Get all three checks green.'), 15000);
-            return { ok: initialDone && !restarted && passed, initialDone, restarted, passed };
+            while (Date.now() - t0 < 1200) {
+                if (document.body.textContent.includes('Done: Get all three checks green.')) {
+                    return { ok: true, ms: Date.now() - t0 };
+                }
+                await new Promise(r => setTimeout(r, 40));
+            }
+            return { ok: false, ms: Date.now() - t0 };
         })()`);
-        console.log("step 7 auto-run check:", JSON.stringify(step7Check));
-        if (!step7Check?.ok) {
-            violations.push(`STEP 7 AUTO-RUN failed: ${JSON.stringify(step7Check)}`);
+        console.log(
+            "step 7 instant checks:",
+            JSON.stringify({ step7Init, detFlipped, detRestored, step7Capture }),
+        );
+        if (!detFlipped?.ok || !detRestored?.ok || !step7Capture?.ok) {
+            violations.push(
+                `STEP 7 INSTANT CHECKS failed: ${JSON.stringify({ detFlipped, detRestored, step7Capture })}`,
+            );
         }
 
         // 9. Verify Step 8 has only "Open in Studio to publish" primary action and no "Finish The Bridge" link
