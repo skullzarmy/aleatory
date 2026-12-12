@@ -15,6 +15,7 @@ export function GlossaryTerm({ termId, label }: { termId: GlossaryTermId; label:
     const [pinned, setPinned] = useState(false);
     const wrapRef = useRef<HTMLSpanElement>(null);
     const buttonRef = useRef<HTMLButtonElement>(null);
+    const suppressNextFocusOpen = useRef(false);
     const popoverId = useId();
     const closeTimer = useRef<number | null>(null);
 
@@ -37,7 +38,10 @@ export function GlossaryTerm({ termId, label }: { termId: GlossaryTermId; label:
             if (e.key === "Escape") {
                 setOpen(false);
                 setPinned(false);
-                buttonRef.current?.focus();
+                if (document.activeElement !== buttonRef.current) {
+                    suppressNextFocusOpen.current = true;
+                    buttonRef.current?.focus();
+                }
             }
         };
         const onPointerDown = (e: PointerEvent) => {
@@ -86,6 +90,10 @@ export function GlossaryTerm({ termId, label }: { termId: GlossaryTermId; label:
                     });
                 }}
                 onFocus={() => {
+                    if (suppressNextFocusOpen.current) {
+                        suppressNextFocusOpen.current = false;
+                        return;
+                    }
                     cancelClose();
                     setOpen(true);
                 }}
