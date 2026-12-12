@@ -10,73 +10,9 @@ import { getResumeSpan, getSpanStatus, type BridgeProgressState } from "./bridge
 import type { Draft } from "./draft";
 import type { FeedPiece } from "./feed";
 import type { GeneratorSummary } from "./generator";
+import { HOME_COPY, shortSeed, type DoorBranch, type ResolvedDoorBranches } from "./home-copy";
 
-export const HOME_COPY = {
-    meta: {
-        title: `${BRAND.name}: Art written in code. Drawn by chance.`,
-        description:
-            "Stored on Tezos, rendering forever. Collect a one-of-a-kind piece drawn just for you, or make generative art of your own.",
-    },
-    skipToDoors: "Skip to Collect and Make",
-    hero: {
-        headline: "Art written in code. Drawn by chance.",
-        subline: "Stored on Tezos, rendering forever.",
-        newSeedLabel: "New seed",
-        fallbackTitle: "The Bridge: Wobble Grid",
-        fallbackArtist: BRAND.name,
-    },
-    doors: {
-        collect: {
-            title: "Collect",
-            line: "Own a one-of-a-kind piece, drawn just for you when you mint.",
-            primary: { label: "Browse generators", href: "/explore" },
-            secondary: { label: "New to Tezos? Start here", href: "/tezos" },
-            returningSecondary: { label: "Your pieces", href: "/mine" },
-        },
-        make: {
-            title: "Make",
-            line: "Write the rules. Every collector gets a new original.",
-            primary: { label: "Open Studio", href: "/studio" },
-            secondary: { label: "New to code? Take the Bridge", href: "/bridge" },
-            returningFinishedSecondary: { label: "Starter kits", href: "/templates" },
-            previewCaption: "Code on the left changes the drawing on the right.",
-        },
-    },
-    plaza: {
-        heading: "Live now",
-        browseAll: { label: "Browse all generators", href: "/explore" },
-    },
-    howItWorks: {
-        heading: "How Aleatory works",
-        steps: [
-            { caption: "An artist writes the rules." },
-            { caption: "Every mint brings its own seed." },
-            { caption: "Together they draw a piece that's yours alone." },
-        ] as const,
-    },
-    trust: [
-        {
-            id: "on-chain",
-            title: "Fully on-chain.",
-            body: "Every generator's code lives on Tezos itself.",
-        },
-        {
-            id: "redrawn",
-            title: "Redrawn forever.",
-            body: "Anyone can redraw any piece from its seed.",
-        },
-        {
-            id: "permanent",
-            title: "Nothing to go dark.",
-            body: "Pieces render from the chain, with no servers to keep alive.",
-        },
-        {
-            id: "open-source",
-            title: "Open source.",
-            body: "Aleatory's own code is public domain.",
-        },
-    ] as const,
-} as const;
+export { HOME_COPY, shortSeed, type DoorBranch, type ResolvedDoorBranches };
 
 export interface GenuaryStripData {
     readonly season: "december" | "january";
@@ -215,13 +151,6 @@ export function countMintsLast24h(
     return count;
 }
 
-/** Truncates a seed cleanly for compact UI labels (`oo7a3f…8b2c`). */
-export function shortSeed(seed: string): string {
-    if (!seed) return "";
-    if (seed.length <= 14) return seed;
-    return `${seed.slice(0, 8)}…${seed.slice(-4)}`;
-}
-
 /**
  * Extracts the first `maxLines` lines of art code from a generator HTML document
  * for the "How it works" panel.
@@ -299,18 +228,6 @@ export function extractHeroArtLines(code: string, maxLines = 10): string[] {
     const trimBy = Number.isFinite(minIndent) ? minIndent : 0;
 
     return slice.map((l) => (trimBy > 0 ? l.slice(trimBy) : l));
-}
-
-export interface DoorBranch {
-    readonly label: string;
-    readonly href: string;
-}
-
-export interface ResolvedDoorBranches {
-    readonly collectPrimary: DoorBranch;
-    readonly collectSecondary: DoorBranch;
-    readonly makePrimary: DoorBranch;
-    readonly makeSecondary: DoorBranch;
 }
 
 export function requiredStepIdsBySpan(): Record<number, readonly string[]> {

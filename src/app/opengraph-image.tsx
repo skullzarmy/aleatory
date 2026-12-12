@@ -8,7 +8,7 @@ import { convertIpfsToGatewayUrl } from "@/utils/ipfs";
 
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
-export const alt = HOME_COPY.meta.title;
+export const alt = HOME_COPY.meta.ogAlt;
 export const revalidate = 3600;
 
 function resolveServerImageUrl(url: string): string | null {

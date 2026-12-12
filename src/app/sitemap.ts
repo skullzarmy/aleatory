@@ -68,27 +68,38 @@ const MAX_PIECES = 5_000;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const now = new Date();
+    const base = BRAND.url.replace(/\/+$/, "");
+
+    const bridgeSteps = Array.from(
+        { length: 8 },
+        (_, i) => [`${base}/bridge/${i + 1}`, "weekly" as const, 0.75] as const,
+    );
 
     const stat: MetadataRoute.Sitemap = (
         [
-            [BRAND.url, "hourly", 1],
-            [`${BRAND.url}/explore`, "hourly", 0.95],
-            [`${BRAND.url}/bridge`, "weekly", 0.9],
-            [`${BRAND.url}/bridge/glossary`, "monthly", 0.6],
-            [`${BRAND.url}${GENUARY.route}`, "daily", 0.9],
-            [`${BRAND.url}/docs/genuary-tags`, "weekly", 0.7],
-            [`${BRAND.url}/docs/genuary-draw`, "weekly", 0.7],
-            [`${BRAND.url}/mints`, "hourly", 0.9],
-            [`${BRAND.url}/market`, "hourly", 0.8],
-            [`${BRAND.url}/providers`, "weekly", 0.5],
-            [`${BRAND.url}/contracts`, "weekly", 0.5],
-            [`${BRAND.url}/about`, "monthly", 0.7],
-            [`${BRAND.url}/docs/interface`, "monthly", 0.6],
-            [`${BRAND.url}/templates`, "monthly", 0.7],
-            [`${BRAND.url}/docs/libraries`, "monthly", 0.6],
-            [`${BRAND.url}/tezos`, "monthly", 0.6],
-            [`${BRAND.url}/terms`, "yearly", 0.3],
-            [`${BRAND.url}/terms/privacy`, "yearly", 0.3],
+            [base, "hourly", 1],
+            [`${base}/explore`, "hourly", 0.95],
+            [`${base}/bridge`, "weekly", 0.9],
+            ...bridgeSteps,
+            [`${base}/bridge/glossary`, "monthly", 0.6],
+            [`${base}${GENUARY.route}`, "daily", 0.9],
+            [`${base}/docs`, "monthly", 0.7],
+            [`${base}/docs/interface`, "monthly", 0.6],
+            [`${base}/docs/libraries`, "monthly", 0.6],
+            [`${base}/docs/onchain`, "monthly", 0.6],
+            [`${base}/docs/params`, "monthly", 0.6],
+            [`${base}/docs/provider`, "monthly", 0.6],
+            [`${base}/docs/genuary-tags`, "weekly", 0.7],
+            [`${base}/docs/genuary-draw`, "weekly", 0.7],
+            [`${base}/mints`, "hourly", 0.9],
+            [`${base}/market`, "hourly", 0.8],
+            [`${base}/providers`, "weekly", 0.5],
+            [`${base}/contracts`, "weekly", 0.5],
+            [`${base}/about`, "monthly", 0.7],
+            [`${base}/templates`, "monthly", 0.7],
+            [`${base}/tezos`, "monthly", 0.6],
+            [`${base}/terms`, "yearly", 0.3],
+            [`${base}/terms/privacy`, "yearly", 0.3],
         ] as const
     ).map(([url, changeFrequency, priority]) => ({
         url,
@@ -108,13 +119,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     return [
         ...stat,
         ...generators.map((c) => ({
-            url: `${BRAND.url}/generator/${c.address}`,
+            url: `${base}/generator/${c.address}`,
             lastModified: c.firstActivityTime ? new Date(c.firstActivityTime) : now,
             changeFrequency: "daily" as const,
             priority: 0.8,
         })),
         ...tokens.map((t) => ({
-            url: `${BRAND.url}/piece/${t.contract.address}/${t.tokenId}`,
+            url: `${base}/piece/${t.contract.address}/${t.tokenId}`,
             lastModified: t.firstTime ? new Date(t.firstTime) : now,
             changeFrequency: "weekly" as const,
             priority: 0.7,

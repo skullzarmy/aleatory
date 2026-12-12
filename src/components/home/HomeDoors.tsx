@@ -4,14 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { useWallet } from "@/context/WalletContext";
-import { listDrafts } from "@/lib/draft";
-import { loadBridgeProgress } from "@/lib/bridge-progress";
 import {
+    DEFAULT_DOOR_BRANCHES,
     HOME_COPY,
-    resolveReturningBranches,
     type DoorBranch,
     type ResolvedDoorBranches,
-} from "@/lib/home";
+} from "@/lib/home-copy";
 
 const WOBBLE_STEPS = [0, 12, 25] as const;
 
@@ -235,6 +233,7 @@ function DoorRail({
                     />
                     <Link
                         href={primary.href}
+                        prefetch
                         className={`group flex min-h-[44px] items-center justify-between gap-2 rounded-md border border-transparent px-2.5 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-card-background/80 ${primaryHover}`}
                     >
                         <span className="truncate">{primary.label}</span>
@@ -252,6 +251,7 @@ function DoorRail({
                     />
                     <Link
                         href={secondary.href}
+                        prefetch
                         className="group flex min-h-[44px] items-center justify-between gap-2 rounded-md border border-transparent px-2.5 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-card-background/70 hover:text-foreground"
                     >
                         <span className="truncate">{secondary.label}</span>
@@ -277,9 +277,7 @@ export function HomeDoors({ recentCovers }: { recentCovers: readonly string[] })
     const [tabVisible, setTabVisible] = useState(true);
     const [reducedMotion, setReducedMotion] = useState(false);
 
-    const [branches, setBranches] = useState<ResolvedDoorBranches>(() =>
-        resolveReturningBranches({}),
-    );
+    const [branches, setBranches] = useState<ResolvedDoorBranches>(DEFAULT_DOOR_BRANCHES);
 
     useEffect(() => {
         const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -307,29 +305,17 @@ export function HomeDoors({ recentCovers }: { recentCovers: readonly string[] })
         return () => obs.disconnect();
     }, []);
 
-    // Browser-only returning-visitor resolution: nothing leaves this browser.
+    // Browser-only returning-visitor resolution, dynamically imported after hydration
+    // so IndexedDB draft helpers and Bridge metadata stay out of `/` first-load JS.
     useEffect(() => {
         let cancelled = false;
-        const progress = loadBridgeProgress();
-        setBranches(
-            resolveReturningBranches({
-                bridgeProgress: progress,
-                walletAddress: address,
-            }),
-        );
-        void listDrafts()
-            .then((drafts) => {
-                if (cancelled) return;
-                setBranches(
-                    resolveReturningBranches({
-                        latestDraft: drafts[0] ?? null,
-                        bridgeProgress: progress,
-                        walletAddress: address,
-                    }),
-                );
+        void import("@/lib/home-returning")
+            .then(({ loadReturningBranches }) => loadReturningBranches(address))
+            .then((resolved) => {
+                if (!cancelled) setBranches(resolved);
             })
             .catch(() => {
-                // IndexedDB unavailable in private browsing or restricted mode.
+                // Storage unavailable in private browsing or restricted mode.
             });
         return () => {
             cancelled = true;

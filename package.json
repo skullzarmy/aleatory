@@ -33,6 +33,8 @@
         "test:bridge": "npx tsx src/lib/bridge.test.ts",
         "test:home": "npx tsx src/lib/home.test.ts",
         "test:bridge-a11y": "node scripts/test-bridge-a11y.mjs",
+        "check:bundle": "node scripts/check-bundle.mjs",
+        "lhci": "lhci autorun",
         "test:format": "biome check .",
         "build:embed": "cd embed && npm run build",
         "test:embed": "cd embed && npm test",
@@ -101,6 +103,7 @@
     },
     "devDependencies": {
         "@biomejs/biome": "2.6.10",
+        "@lhci/cli": "^0.17.0",
         "@netlify/plugin-nextjs": "5.16.11",
         "@tailwindcss/postcss": "4.3.5",
         "@taquito/signer": "^25.2.0",

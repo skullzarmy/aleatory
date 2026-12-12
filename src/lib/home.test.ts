@@ -7,6 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { POST as revalidatePost } from "../app/api/revalidate/route";
 import { lineForPath } from "./lines";
 import {
     HOME_COPY,
@@ -398,9 +399,81 @@ test("resolveReturningBranches adapts labels and hrefs for drafts, Bridge, and w
     assert.deepEqual(afterBridge.makeSecondary, { label: "Starter kits", href: "/templates" });
 });
 
-test("home copy contains no em dashes", () => {
+test("home copy contains no em dashes and uses current headline in title and OG alt", () => {
     assert.ok(!JSON.stringify(HOME_COPY).includes("—"), "unexpected em dash in HOME_COPY");
+    assert.equal(HOME_COPY.hero.headline, "Art written in code. Drawn by chance.");
+    assert.equal(HOME_COPY.meta.title, "Aleatory: Art written in code. Drawn by chance.");
+    assert.equal(
+        HOME_COPY.meta.ogAlt,
+        "Nine generative artworks from Aleatory, with the words Art written in code. Drawn by chance.",
+    );
 });
 
-console.log(failures === 0 ? "\nAll home checks passed.\n" : `\n${failures} failure(s).\n`);
-process.exit(failures === 0 ? 0 : 1);
+async function runAsyncTests() {
+    const prevToken = process.env.REVALIDATE_TOKEN;
+    const prevSiteId = process.env.NETLIFY_SITE_ID;
+    const prevPurgeToken = process.env.NETLIFY_PURGE_TOKEN;
+    try {
+        process.env.REVALIDATE_TOKEN = "test-secret-token-123";
+        delete process.env.NETLIFY_SITE_ID;
+        delete process.env.NETLIFY_PURGE_TOKEN;
+
+        // Missing header -> 401
+        const noAuth = await revalidatePost(
+            new Request("http://localhost/api/revalidate", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ tags: ["catalog"] }),
+            }),
+        );
+        assert.equal(noAuth.status, 401, "expected 401 without REVALIDATE_TOKEN header");
+
+        // Wrong header -> 401
+        const badAuth = await revalidatePost(
+            new Request("http://localhost/api/revalidate", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    REVALIDATE_TOKEN: "wrong-token",
+                },
+                body: JSON.stringify({ tags: ["catalog"] }),
+            }),
+        );
+        assert.equal(badAuth.status, 401, "expected 401 with invalid REVALIDATE_TOKEN header");
+
+        // Valid header + valid tags -> 200
+        const okRes = await revalidatePost(
+            new Request("http://localhost/api/revalidate", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    REVALIDATE_TOKEN: "test-secret-token-123",
+                },
+                body: JSON.stringify({ tags: ["catalog", "home"] }),
+            }),
+        );
+        assert.equal(okRes.status, 200, "expected 200 with valid REVALIDATE_TOKEN header");
+        const okJson = (await okRes.json()) as { purged: boolean; tags: string[] };
+        assert.equal(okJson.purged, true);
+        assert.deepEqual(okJson.tags, ["catalog", "home"]);
+        console.log(
+            "  ok   POST /api/revalidate rejects unauthorized requests with 401 and purges valid tags",
+        );
+    } catch (e) {
+        failures++;
+        console.log("  FAIL POST /api/revalidate authorization and tag purge");
+        console.log(`       ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+        if (prevToken === undefined) delete process.env.REVALIDATE_TOKEN;
+        else process.env.REVALIDATE_TOKEN = prevToken;
+        if (prevSiteId === undefined) delete process.env.NETLIFY_SITE_ID;
+        else process.env.NETLIFY_SITE_ID = prevSiteId;
+        if (prevPurgeToken === undefined) delete process.env.NETLIFY_PURGE_TOKEN;
+        else process.env.NETLIFY_PURGE_TOKEN = prevPurgeToken;
+    }
+
+    console.log(failures === 0 ? "\nAll home checks passed.\n" : `\n${failures} failure(s).\n`);
+    process.exit(failures === 0 ? 0 : 1);
+}
+
+void runAsyncTests();

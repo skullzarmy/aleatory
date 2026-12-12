@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { timeAgo, timeAgoShort } from "@/lib/utils";
+import { timeAgo, timeAgoShort } from "@/lib/time";
 
 /**
  * A relative time that keeps moving. Computed on the server it is the age at

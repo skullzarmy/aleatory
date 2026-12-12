@@ -10,12 +10,7 @@ import {
     type ReactNode,
 } from "react";
 import { useWallet } from "./WalletContext";
-import {
-    fetchAccountOffers,
-    type AccountOffers,
-    type IncomingOffer,
-    type Offer,
-} from "@/lib/market";
+import type { AccountOffers, IncomingOffer, Offer } from "@/lib/market";
 
 /**
  * Standing offers, for whoever is connected. One provider, so the header and
@@ -97,7 +92,8 @@ export function OffersProvider({ children }: { children: ReactNode }) {
         // Only the first read for an address blanks the view. A poll that fails
         // or is slow should leave what is on screen alone.
         setLoading((was) => was || tick === 0);
-        void fetchAccountOffers(address)
+        void import("@/lib/market")
+            .then(({ fetchAccountOffers }) => fetchAccountOffers(address))
             .then((next) => {
                 if (!cancelled) setOffers(next);
             })

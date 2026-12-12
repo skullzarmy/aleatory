@@ -10,15 +10,16 @@ import { parseSortKey } from "@/lib/generator-sort";
 
 const EXPLORE_TITLE = "Explore generators";
 const EXPLORE_DESCRIPTION =
-    "Every generator live on Aleatory, fully on-chain generative art on Tezos.";
+    "Every generator live on Aleatory, fully on-chain generative art on Tezos. Browse, compare and mint a one-of-a-kind piece.";
+const EXPLORE_CANONICAL = `${BRAND.url.replace(/\/+$/, "")}/explore`;
 
 export const metadata: Metadata = {
     title: EXPLORE_TITLE,
     description: EXPLORE_DESCRIPTION,
-    alternates: { canonical: "/explore" },
+    alternates: { canonical: EXPLORE_CANONICAL },
     openGraph: {
         type: "website",
-        url: `${BRAND.url}/explore`,
+        url: EXPLORE_CANONICAL,
         title: `${EXPLORE_TITLE} · ${BRAND.name}`,
         description: EXPLORE_DESCRIPTION,
     },

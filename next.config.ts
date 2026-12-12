@@ -150,6 +150,11 @@ const config: NextConfig = {
      */
     agentRules: false,
     reactStrictMode: true,
+    trailingSlash: false,
+    images: {
+        formats: ["image/avif", "image/webp"],
+        localPatterns: [{ pathname: "/api/img/**" }, { pathname: "/bridge/**" }],
+    },
     /**
      * What collections were called before they were called generators.
      *
@@ -216,9 +221,14 @@ const config: NextConfig = {
                 source: "/",
                 headers: [
                     {
-                        key: "Netlify-CDN-Cache-Control",
-                        value: "public, s-maxage=60, stale-while-revalidate=600, durable",
+                        key: "Cache-Control",
+                        value: "public, max-age=0, must-revalidate",
                     },
+                    {
+                        key: "Netlify-CDN-Cache-Control",
+                        value: "public, s-maxage=60, stale-while-revalidate=86400, durable",
+                    },
+                    { key: "Netlify-Cache-Tag", value: "home,catalog" },
                     { key: "Netlify-Vary", value: "query" },
                 ],
             },
@@ -226,9 +236,14 @@ const config: NextConfig = {
                 source: "/explore",
                 headers: [
                     {
-                        key: "Netlify-CDN-Cache-Control",
-                        value: "public, s-maxage=60, stale-while-revalidate=600, durable",
+                        key: "Cache-Control",
+                        value: "public, max-age=0, must-revalidate",
                     },
+                    {
+                        key: "Netlify-CDN-Cache-Control",
+                        value: "public, s-maxage=30, stale-while-revalidate=86400, durable",
+                    },
+                    { key: "Netlify-Cache-Tag", value: "explore,catalog" },
                     { key: "Netlify-Vary", value: "query" },
                 ],
             },

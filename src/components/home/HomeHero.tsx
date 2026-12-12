@@ -1,14 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import Image from "next/image";
 import Link from "next/link";
 import { Shuffle } from "lucide-react";
-import { IsolateFrame } from "@/components/IsolateFrame";
-import { useDeps } from "@/components/useDeps";
-import { randomSeed } from "@/lib/draft";
-import { HOME_COPY, shortSeed } from "@/lib/home";
+import { HOME_COPY, shortSeed } from "@/lib/home-copy";
 
-const CYCLE_MS = 6_000;
+const HomeHeroLive = dynamic(() => import("./HomeHeroLive").then((m) => m.HomeHeroLive), {
+    ssr: false,
+});
 
 export interface HeroArtwork {
     readonly address: string;
@@ -23,8 +24,9 @@ export interface HeroArtwork {
 
 /**
  * Home hero with headline on the left and a live on-chain generator on the right.
- * First paint renders the generator's priority cover image; once idle and in view,
- * it switches to a dual-slot isolate frame that crossfades a new seed every 6s.
+ * First paint renders the generator's priority AVIF/WebP cover through `next/image`.
+ * Once the page is idle and the hero is in view, it dynamically loads the isolate
+ * renderer to crossfade fresh seeds every 6s.
  */
 export function HomeHero({ artwork }: { artwork: HeroArtwork }) {
     const stageRef = useRef<HTMLDivElement>(null);
@@ -32,18 +34,11 @@ export function HomeHero({ artwork }: { artwork: HeroArtwork }) {
     const [idleReady, setIdleReady] = useState(false);
     const [reducedMotion, setReducedMotion] = useState(false);
     const [tabVisible, setTabVisible] = useState(true);
-
-    // Dual slots let the next seed finish drawing offscreen before crossfading over 600ms.
-    const [slots, setSlots] = useState<[string, string]>([
-        artwork.initialSeed,
-        artwork.initialSeed,
-    ]);
-    const [activeSlot, setActiveSlot] = useState<0 | 1>(0);
-    const [pendingSlot, setPendingSlot] = useState<0 | 1 | null>(null);
+    const [displayedSeed, setDisplayedSeed] = useState(artwork.initialSeed);
+    const [seedTrigger, setSeedTrigger] = useState(0);
     const [livePainted, setLivePainted] = useState(false);
     const [coverFailed, setCoverFailed] = useState(false);
 
-    // Observe prefers-reduced-motion.
     useEffect(() => {
         const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
         setReducedMotion(mq.matches);
@@ -52,7 +47,6 @@ export function HomeHero({ artwork }: { artwork: HeroArtwork }) {
         return () => mq.removeEventListener("change", onChange);
     }, []);
 
-    // Pause cycling when the browser tab is hidden.
     useEffect(() => {
         const onVis = () => setTabVisible(document.visibilityState === "visible");
         onVis();
@@ -60,7 +54,6 @@ export function HomeHero({ artwork }: { artwork: HeroArtwork }) {
         return () => document.removeEventListener("visibilitychange", onVis);
     }, []);
 
-    // Pause live rendering and cycling when the hero scrolls out of view.
     useEffect(() => {
         const el = stageRef.current;
         if (!el || typeof IntersectionObserver === "undefined") return;
@@ -72,7 +65,7 @@ export function HomeHero({ artwork }: { artwork: HeroArtwork }) {
         return () => obs.disconnect();
     }, []);
 
-    // Upgrade from cover image to live isolate render only after the browser is idle.
+    // Load live isolate bundle only after browser idle so first paint stays minimal.
     useEffect(() => {
         if (!artwork.code) return;
         const win = window as Window & {
@@ -80,38 +73,17 @@ export function HomeHero({ artwork }: { artwork: HeroArtwork }) {
             cancelIdleCallback?: (id: number) => void;
         };
         if (typeof win.requestIdleCallback === "function") {
-            const id = win.requestIdleCallback(() => setIdleReady(true), { timeout: 1400 });
+            const id = win.requestIdleCallback(() => setIdleReady(true), { timeout: 1500 });
             return () => win.cancelIdleCallback?.(id);
         }
-        const timer = window.setTimeout(() => setIdleReady(true), 500);
+        const timer = window.setTimeout(() => setIdleReady(true), 600);
         return () => window.clearTimeout(timer);
     }, [artwork.code]);
 
-    const wantLive = Boolean(artwork.code) && (idleReady || coverFailed) && inView;
-    const { deps, ready: depsReady, error: depsError } = useDeps(wantLive ? artwork.code : "");
-    const canMountFrame = wantLive && (depsReady || depsError !== null);
+    const handleFirstPaint = useCallback(() => setLivePainted(true), []);
+    const handleSeedChange = useCallback((seed: string) => setDisplayedSeed(seed), []);
 
-    const requestNextSeed = useCallback(() => {
-        const nextSeed = randomSeed();
-        const nextSlot: 0 | 1 = activeSlot === 0 ? 1 : 0;
-        setSlots((prev) => (nextSlot === 0 ? [nextSeed, prev[1]] : [prev[0], nextSeed]));
-        setPendingSlot(nextSlot);
-    }, [activeSlot]);
-
-    // Cycle every 6 seconds when visible and motion is permitted.
-    useEffect(() => {
-        if (!canMountFrame || !livePainted || reducedMotion || !tabVisible || !inView) return;
-        const id = window.setInterval(requestNextSeed, CYCLE_MS);
-        return () => window.clearInterval(id);
-    }, [canMountFrame, livePainted, reducedMotion, tabVisible, inView, requestNextSeed]);
-
-    const handleSlotReady = useCallback((slot: 0 | 1) => {
-        setLivePainted(true);
-        setActiveSlot(slot);
-        setPendingSlot((curr) => (curr === slot ? null : curr));
-    }, []);
-
-    const displayedSeed = slots[activeSlot];
+    const mountLive = Boolean(artwork.code) && (idleReady || coverFailed) && inView;
     const short = shortSeed(displayedSeed);
     const accessibleName = `${artwork.title} by ${artwork.artist}, drawn live at seed ${short}`;
 
@@ -142,15 +114,14 @@ export function HomeHero({ artwork }: { artwork: HeroArtwork }) {
                         className="w-[72vw] max-w-[280px] sm:w-[300px] sm:max-w-[300px] md:w-[310px] md:max-w-[310px] xl:w-[332px] xl:max-w-[332px]"
                     >
                         <div className="relative aspect-square w-full overflow-hidden rounded-xl border border-border bg-card-background shadow-sm">
-                            {/* First-paint priority cover image; fades out once the live isolate paints. */}
                             {artwork.coverUrl && !coverFailed && (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
+                                <Image
                                     src={artwork.coverUrl}
                                     alt={accessibleName}
                                     width={640}
                                     height={640}
-                                    loading="eager"
+                                    sizes="(max-width: 767px) 72vw, (max-width: 1279px) 310px, 332px"
+                                    priority
                                     fetchPriority="high"
                                     onError={() => setCoverFailed(true)}
                                     className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-[600ms] ${
@@ -161,47 +132,19 @@ export function HomeHero({ artwork }: { artwork: HeroArtwork }) {
                                 />
                             )}
 
-                            {/* Slot 0 */}
-                            {canMountFrame &&
-                                (activeSlot === 0 || pendingSlot === 0 || !livePainted) && (
-                                    <div
-                                        className={`absolute inset-0 transition-opacity duration-[600ms] ${
-                                            livePainted && activeSlot === 0
-                                                ? "z-10 opacity-100"
-                                                : "pointer-events-none z-0 opacity-0"
-                                        }`}
-                                    >
-                                        <IsolateFrame
-                                            code={artwork.code}
-                                            seed={slots[0]}
-                                            deps={deps}
-                                            maxDpr={artwork.maxDpr ?? 2}
-                                            title={accessibleName}
-                                            decorative={activeSlot !== 0}
-                                            onReady={() => handleSlotReady(0)}
-                                        />
-                                    </div>
-                                )}
-
-                            {/* Slot 1 */}
-                            {canMountFrame && (activeSlot === 1 || pendingSlot === 1) && (
-                                <div
-                                    className={`absolute inset-0 transition-opacity duration-[600ms] ${
-                                        livePainted && activeSlot === 1
-                                            ? "z-10 opacity-100"
-                                            : "pointer-events-none z-0 opacity-0"
-                                    }`}
-                                >
-                                    <IsolateFrame
-                                        code={artwork.code}
-                                        seed={slots[1]}
-                                        deps={deps}
-                                        maxDpr={artwork.maxDpr ?? 2}
-                                        title={accessibleName}
-                                        decorative={activeSlot !== 1}
-                                        onReady={() => handleSlotReady(1)}
-                                    />
-                                </div>
+                            {mountLive && (
+                                <HomeHeroLive
+                                    code={artwork.code}
+                                    initialSeed={artwork.initialSeed}
+                                    maxDpr={artwork.maxDpr}
+                                    accessibleName={accessibleName}
+                                    inView={inView}
+                                    tabVisible={tabVisible}
+                                    reducedMotion={reducedMotion}
+                                    seedTrigger={seedTrigger}
+                                    onSeedChange={handleSeedChange}
+                                    onFirstPaint={handleFirstPaint}
+                                />
                             )}
                         </div>
 
@@ -212,7 +155,7 @@ export function HomeHero({ artwork }: { artwork: HeroArtwork }) {
                                 {reducedMotion && artwork.code && (
                                     <button
                                         type="button"
-                                        onClick={requestNextSeed}
+                                        onClick={() => setSeedTrigger((n) => n + 1)}
                                         className="inline-flex min-h-[32px] items-center gap-1 rounded border border-border bg-card-background px-2 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
                                     >
                                         <Shuffle className="h-3 w-3" aria-hidden="true" />

@@ -12,7 +12,12 @@ import { GenuaryBanner } from "@/components/layout/GenuaryBanner";
 import { LineSync } from "@/components/layout/LineSync";
 import { BRAND } from "@/lib/config";
 
-const anybody = Anybody({ subsets: ["latin"], display: "swap" });
+const anybody = Anybody({
+    subsets: ["latin"],
+    weight: ["400", "500", "600", "700"],
+    display: "swap",
+    adjustFontFallback: true,
+});
 
 export const metadata: Metadata = {
     metadataBase: new URL(BRAND.url),
@@ -46,7 +51,10 @@ export const metadata: Metadata = {
 
 // Matches the app background so an install doesn't flash white before it starts.
 export const viewport: Viewport = {
-    themeColor: "#17191c",
+    themeColor: [
+        { media: "(prefers-color-scheme: light)", color: "#fafafa" },
+        { media: "(prefers-color-scheme: dark)", color: "#09090b" },
+    ],
     colorScheme: "dark light",
 };
 

@@ -96,6 +96,7 @@ export default async function GeneratorPage({ params }: { params: Params }) {
             const profile = await fetchProfile(a).catch(() => null);
             return {
                 address: a,
+                name: profile?.name || shortAddress(a),
                 twitter: socialHandle(profile, "twitter") ?? undefined,
                 bluesky: socialHandle(profile, "bluesky") ?? undefined,
                 farcaster: socialHandle(profile, "farcaster") ?? undefined,
@@ -103,6 +104,11 @@ export default async function GeneratorPage({ params }: { params: Params }) {
             };
         }),
     );
+    const ldImageUrl =
+        generator.coverUrl ||
+        pieces.find((p) => !p.pending && Boolean(p.imageUrl))?.imageUrl ||
+        undefined;
+    const ldDateCreated = pieces.length > 0 ? pieces[pieces.length - 1]?.mintedAt : undefined;
 
     return (
         <LastGood>
@@ -111,7 +117,13 @@ export default async function GeneratorPage({ params }: { params: Params }) {
                 <GeneratorJsonLd
                     name={generator.name || shortAddress(generator.address)}
                     description={generator.description}
+                    imageUrl={ldImageUrl}
                     creators={credited}
+                    creatorProfiles={artistHandles.map((h) => ({
+                        address: h.address,
+                        name: h.name,
+                    }))}
+                    dateCreated={ldDateCreated}
                     size={generator.editionSize || undefined}
                     url={`${siteUrl()}/generator/${address}`}
                 />
