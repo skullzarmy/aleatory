@@ -573,7 +573,7 @@ try {
             btn.click();
             await new Promise(r => setTimeout(r, 100));
             const moreLink = document.querySelector('a[href="/bridge/glossary#seed"]');
-            const hasCapitalDef = document.body.textContent.includes('A unique code that steers every random choice.');
+            const hasCapitalDef = document.body.textContent.includes('fingerprint of that mint');
             const opened = btn.getAttribute('aria-expanded') === 'true' && hasCapitalDef && Boolean(moreLink);
             document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
             await new Promise(r => setTimeout(r, 100));

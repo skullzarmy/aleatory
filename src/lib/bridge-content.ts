@@ -136,7 +136,7 @@ export const BRIDGE_GLOSSARY: readonly GlossaryEntry[] = [
         term: "Seed",
         matchPatterns: ["seed", "seeds"],
         definition:
-            "A unique code that steers every random choice. The same seed always draws the same picture.",
+            "A unique code that steers every random choice. On a minted piece, it's the fingerprint of that mint's transaction on Tezos, so no two mints share one. The same seed always draws the same picture.",
     },
     {
         id: "piece",
@@ -569,10 +569,16 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
         whereYoureHeadedAlt:
             "The loose grid of orange-red circles with three small gold squares scattered among them.",
         referenceImage: "/bridge/ref/span-4.png",
-        intro: "Next to your preview are 16 versions of this piece. Each comes from a different seed, a code that steers every random choice. The same seed always draws exactly the same picture, on any computer, forever. When a collector mints your piece, they get their own seed, and their own version.",
+        intro: "Next to your preview are 16 versions of this piece. Each comes from a different seed, a code that steers every random choice. The same seed always draws exactly the same picture, on any computer, forever. When someone mints your piece, their seed is the fingerprint of their own mint transaction on Tezos. Every transaction on Tezos gets its own fingerprint, secured by the same cryptography that protects the whole blockchain, so every mint gets its own seed and its own version.",
         insideTheCode: {
             lead: "Here's what's new in this step.",
             items: [
+                {
+                    code: "alea.seed",
+                    explanation:
+                        "This version's seed. In the course and in Studio it's a test seed. On a minted piece, it's the fingerprint of that mint's transaction.",
+                    matchLines: [],
+                },
                 {
                     code: "const goldChance",
                     explanation:
@@ -609,25 +615,33 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
             },
         ],
         quiz: {
-            question: "Two collectors mint the same seed. What do they get?",
+            question: "Where does a minted piece's seed come from?",
             options: [
                 {
-                    id: "same",
-                    label: "The exact same picture",
+                    id: "tx",
+                    label: "The fingerprint of its own mint transaction on Tezos",
                     correct: true,
-                    feedback: "Yes. That's what makes each piece verifiable forever.",
+                    feedback:
+                        "Right. Every transaction has its own fingerprint, so every mint draws its own version, and anyone can redraw it from that seed forever.",
                 },
                 {
-                    id: "different",
-                    label: "Two different pictures",
+                    id: "artist",
+                    label: "The artist picks one for each mint",
                     correct: false,
                     feedback:
-                        "Same seed, same picture, every time. Different seeds give different pictures.",
+                        "The artist designs the rules. The seed comes from the mint transaction itself, so no two mints share one.",
+                },
+                {
+                    id: "time",
+                    label: "The time of the mint",
+                    correct: false,
+                    feedback:
+                        "Time can repeat across mints. The seed is the mint transaction's own fingerprint, which never repeats.",
                 },
             ],
         },
         whatYouLearned:
-            "Every piece is unique and exactly repeatable. Rare things can be truly rare.",
+            "Every mint gets its own seed from Tezos itself, and every seed redraws exactly, forever.",
         glossaryTerms: ["seed", "piece"],
     },
     {

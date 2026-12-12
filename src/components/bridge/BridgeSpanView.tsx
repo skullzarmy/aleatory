@@ -494,7 +494,7 @@ function BridgeEditorSpanView({ span }: { span: BridgeSpanContent }) {
                         : { ...prev, openedCodeParts: [...prev.openedCodeParts, partKey] },
                 );
             }
-            if (mode === "compact") {
+            if (mode === "compact" && note.matchLines.length > 0) {
                 setCompactTab("code");
             }
         },
