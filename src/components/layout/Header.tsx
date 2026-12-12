@@ -8,6 +8,7 @@ import { Logo } from "@/components/brand/Logo";
 import { ThemeToggle } from "@/components/themeToggle";
 import { ConnectButton } from "./ConnectButton";
 import { BRAND, NETWORK } from "@/lib/config";
+import { lineForPath, type SiteLine } from "@/lib/lines";
 
 // Manage lives in the account menu, not here: it's an account-scoped
 // concern (generators this wallet administers), not site navigation.
@@ -17,19 +18,32 @@ import { BRAND, NETWORK } from "@/lib/config";
 // an artist picks one inside the deploy form, so nobody arrives at the list on
 // their way somewhere.
 const NAV = [
-    { href: "/", label: "Generators" },
+    { href: "/explore", label: "Explore" },
     { href: "/mints", label: "Mints" },
     { href: "/market", label: "Market" },
     { href: "/studio", label: "Studio" },
 ];
 
+const STRIPE_CLASS: Record<SiteLine, string> = {
+    collect: "bg-line-collect",
+    make: "bg-line-make",
+    genuary: "bg-genuary",
+};
+
+const ACTIVE_BAR_CLASS: Record<SiteLine, string> = {
+    collect: "after:bg-line-collect",
+    make: "after:bg-line-make",
+    genuary: "after:bg-genuary",
+};
+
 function isHere(pathname: string, href: string) {
-    return href === "/" ? pathname === "/" : pathname.startsWith(href);
+    return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 export function Header() {
     const pathname = usePathname();
     const [open, setOpen] = useState(false);
+    const line = lineForPath(pathname);
 
     // Close the mobile menu on navigation, or it covers the page just requested.
     useEffect(() => setOpen(false), [pathname]);
@@ -44,7 +58,12 @@ export function Header() {
     }, [open]);
 
     return (
-        <header className="sticky top-0 z-40 border-b border-border bg-background/80 backdrop-blur">
+        <header
+            data-line={line ?? undefined}
+            className={`sticky top-0 z-40 bg-background/80 backdrop-blur ${
+                line ? "" : "border-b border-border"
+            }`}
+        >
             <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:h-20 sm:gap-6">
                 {/* Two Logo instances, not one scaled by CSS: Logo sets its
                     size as an inline style, which a class can't override. */}
@@ -72,8 +91,12 @@ export function Header() {
                                 key={item.href}
                                 href={item.href}
                                 aria-current={here ? "page" : undefined}
-                                className={`transition-colors hover:text-foreground ${
-                                    here ? "font-medium text-foreground" : ""
+                                className={`relative inline-flex items-center py-1 transition-colors hover:text-foreground ${
+                                    here
+                                        ? `font-semibold text-foreground after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:rounded-full ${
+                                              line ? ACTIVE_BAR_CLASS[line] : "after:bg-foreground"
+                                          }`
+                                        : ""
                                 }`}
                             >
                                 {item.label}
@@ -124,7 +147,7 @@ export function Header() {
                                         aria-current={here ? "page" : undefined}
                                         className={`flex min-h-[44px] items-center rounded-md px-3 text-base transition-colors hover:bg-accent ${
                                             here
-                                                ? "font-medium text-foreground"
+                                                ? "border-l-[3px] border-line-active font-semibold text-foreground"
                                                 : "text-muted-foreground"
                                         }`}
                                     >
@@ -139,6 +162,13 @@ export function Header() {
                         </li>
                     </ul>
                 </nav>
+            )}
+            {line && (
+                <div
+                    aria-hidden="true"
+                    data-line-stripe={line}
+                    className={`h-[3px] w-full ${STRIPE_CLASS[line]}`}
+                />
             )}
         </header>
     );

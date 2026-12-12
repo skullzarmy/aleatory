@@ -28,7 +28,7 @@ export default function TezosPage() {
     });
 
     return (
-        <div className="pb-16 sm:pb-20">
+        <div className="bg-gradient-to-b from-line-collect-tint/55 via-background to-background pb-16 sm:pb-20 dark:from-line-collect-tint/35">
             {/* Hero */}
             <section
                 aria-label={TEZOS_GUIDE.meta.title}
@@ -140,7 +140,7 @@ export default function TezosPage() {
                 <div className="flex flex-wrap items-center gap-3 border-t border-border pt-8">
                     <Link
                         href={TEZOS_GUIDE.closingCtas.studio.href}
-                        className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-alea-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-alea-700"
+                        className="btn-line-primary inline-flex min-h-[44px] items-center justify-center rounded-md px-5 py-2.5 text-sm font-semibold"
                     >
                         {TEZOS_GUIDE.closingCtas.studio.label}
                     </Link>

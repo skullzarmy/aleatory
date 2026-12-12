@@ -143,7 +143,7 @@ export function ConnectButton() {
             type="button"
             onClick={() => void connect()}
             disabled={connecting}
-            className="inline-flex h-9 items-center gap-2 rounded-md bg-alea-600 px-3 text-sm font-medium text-white transition-colors hover:bg-alea-700 disabled:opacity-60"
+            className="btn-line-primary inline-flex h-9 items-center gap-2 rounded-md px-3 text-sm font-medium disabled:opacity-60"
         >
             <Wallet className="h-4 w-4" />
             {connecting ? "Connecting" : "Connect"}

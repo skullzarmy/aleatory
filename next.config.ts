@@ -159,10 +159,28 @@ const config: NextConfig = {
      */
     async redirects() {
         return [
-            { source: "/collections", destination: "/", permanent: true },
+            { source: "/collections", destination: "/explore", permanent: true },
             {
                 source: "/collection/:address",
                 destination: "/generator/:address",
+                permanent: true,
+            },
+            {
+                source: "/",
+                has: [{ type: "query", key: "sort" }],
+                destination: "/explore",
+                permanent: true,
+            },
+            {
+                source: "/",
+                has: [{ type: "query", key: "soldOut" }],
+                destination: "/explore",
+                permanent: true,
+            },
+            {
+                source: "/",
+                has: [{ type: "query", key: "covers" }],
+                destination: "/explore",
                 permanent: true,
             },
         ];
@@ -196,6 +214,16 @@ const config: NextConfig = {
             },
             {
                 source: "/",
+                headers: [
+                    {
+                        key: "Netlify-CDN-Cache-Control",
+                        value: "public, s-maxage=60, stale-while-revalidate=600, durable",
+                    },
+                    { key: "Netlify-Vary", value: "query" },
+                ],
+            },
+            {
+                source: "/explore",
                 headers: [
                     {
                         key: "Netlify-CDN-Cache-Control",

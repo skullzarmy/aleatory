@@ -80,6 +80,8 @@ export const GENUARY = {
     dateRange: "Jan 1–31",
     startLabel: "Jan 1, 2027 · 00:00 UTC",
     bannerDismissKey: GENUARY_BANNER_DISMISS_KEY,
+    /** Daily prompts keyed by day number (1..31), populated as prompts are announced. */
+    prompts: {} as Readonly<Record<number, string>>,
 
     /** Public specs, partner handles, and follow URLs. */
     links: {

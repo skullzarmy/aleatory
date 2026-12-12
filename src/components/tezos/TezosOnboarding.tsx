@@ -286,7 +286,7 @@ export function TezosOnboarding() {
                                     type="button"
                                     onClick={() => void connect()}
                                     disabled={connecting}
-                                    className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-alea-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-alea-700 disabled:opacity-60"
+                                    className="btn-line-primary inline-flex min-h-[44px] items-center gap-2 rounded-md px-5 py-2.5 text-sm font-semibold disabled:opacity-60"
                                 >
                                     <Wallet className="h-4 w-4" aria-hidden="true" />
                                     {connecting
@@ -335,7 +335,7 @@ export function TezosOnboarding() {
                                         href={l.href}
                                         className={
                                             idx === 0
-                                                ? "inline-flex min-h-[42px] items-center justify-center rounded-md bg-alea-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-alea-700"
+                                                ? "btn-line-primary inline-flex min-h-[42px] items-center justify-center rounded-md px-4 py-2 text-sm font-semibold"
                                                 : "inline-flex min-h-[42px] items-center justify-center rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
                                         }
                                     >
@@ -364,7 +364,7 @@ export function TezosOnboarding() {
                             <div className="mt-6 flex flex-wrap gap-3">
                                 <Link
                                     href={TEZOS_GUIDE.steps.step5.create.primary.href}
-                                    className="inline-flex min-h-[42px] items-center justify-center rounded-md bg-alea-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-alea-700"
+                                    className="btn-line-primary inline-flex min-h-[42px] items-center justify-center rounded-md px-4 py-2 text-sm font-semibold"
                                 >
                                     {TEZOS_GUIDE.steps.step5.create.primary.label}
                                 </Link>

@@ -30,7 +30,12 @@ export function GenuaryBanner() {
         [swatchSeed],
     );
 
-    if (dismissed || pathname === GENUARY.route || pathname?.startsWith(`${GENUARY.route}/`)) {
+    if (
+        dismissed ||
+        pathname === "/" ||
+        pathname === GENUARY.route ||
+        pathname?.startsWith(`${GENUARY.route}/`)
+    ) {
         return null;
     }
 
