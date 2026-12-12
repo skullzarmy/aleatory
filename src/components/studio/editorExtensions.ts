@@ -20,6 +20,7 @@ import {
     gutter,
     keymap,
 } from "@codemirror/view";
+import { findClosingTagIndex } from "@/lib/bridge-html";
 
 export interface ActiveNumberTarget {
     varName: string;
@@ -125,7 +126,7 @@ export function findTargetLineOffset(
     patterns: readonly string[],
 ): number {
     const editableStart = findEditableStart(docText, setupEndMarker);
-    const scriptClose = setupEndMarker ? docText.indexOf("</script>", editableStart) : -1;
+    const scriptClose = setupEndMarker ? findClosingTagIndex(docText, "script", editableStart) : -1;
     const editableEnd = scriptClose === -1 ? docText.length : scriptClose;
     let offset = editableStart;
     let lastNonEmptyOffset = editableStart;

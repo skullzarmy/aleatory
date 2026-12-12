@@ -23,12 +23,20 @@ import {
 import { evaluateBridgeChecks } from "./bridge-checks";
 import {
     BRIDGE_GLOSSARY,
+    BRIDGE_HELP,
     BRIDGE_SPANS,
     BRIDGE_TEMPLATES,
     BRIDGE_TOTAL_SPANS,
     bridgeSpanTitle,
     firstStepForGlossaryTerm,
 } from "./bridge-content";
+import {
+    extractInlineScript,
+    findClosingTagIndex,
+    hasOpeningTag,
+    hasScriptSrcTag,
+    isAllowedHttpsUrl,
+} from "./bridge-html";
 import { STUDIO_TOUR_STEPS } from "./studio-tour";
 import {
     BRIDGE_SETUP_MARKER,
@@ -78,16 +86,6 @@ const coreSandbox: Record<string, unknown> = {};
 vm.runInNewContext(`${coreSrc}\nthis.xmur3 = xmur3; this.sfc32 = sfc32;`, coreSandbox);
 const xmur3 = coreSandbox.xmur3 as (str: string) => () => number;
 const sfc32 = coreSandbox.sfc32 as (a: number, b: number, c: number, d: number) => () => number;
-
-function extractInlineScript(html: string): string | null {
-    const open = "<script>";
-    const close = "</script>";
-    const start = html.indexOf(open);
-    if (start === -1) return null;
-    const end = html.indexOf(close, start + open.length);
-    if (end === -1) return null;
-    return html.slice(start + open.length, end);
-}
 
 function runSketchInVm(html: string, seed: string) {
     const script = extractInlineScript(html);
@@ -429,6 +427,12 @@ test("progress helpers compute Not started, In progress, Done, and resume step",
 
 test("every /bridge link uses allowed hosts and nothing in /bridge links to publishing", () => {
     const allowedHosts = new Set(["aleatory.art", "code.visualstudio.com", "nodejs.org"]);
+    const helpHosts = new Set(["discord.gg", "discord.com"]);
+    assert.ok(
+        isAllowedHttpsUrl(BRIDGE_HELP.href, helpHosts),
+        `unexpected BRIDGE_HELP.href "${BRIDGE_HELP.href}"`,
+    );
+
     const files = [
         ...globSync("src/app/bridge/**/*.tsx"),
         ...globSync("src/components/bridge/**/*.tsx"),
@@ -438,13 +442,61 @@ test("every /bridge link uses allowed hosts and nothing in /bridge links to publ
         assert.ok(!src.includes("/publish"), `unexpected publish link in ${file}`);
         assert.ok(!src.includes("from=bridge"), `unexpected publish handoff query in ${file}`);
         for (const m of src.matchAll(/href=["'](https?:\/\/[^"']+)["']/g)) {
-            const parsed = new URL(m[1]);
             assert.ok(
-                parsed.protocol === "https:" && allowedHosts.has(parsed.hostname),
+                isAllowedHttpsUrl(m[1], allowedHosts),
                 `unexpected external href "${m[1]}" in ${file}`,
             );
         }
     }
+});
+
+test("HTML tag helpers and URL allowlist handle uppercase, whitespace, attributes, comments, and host-suffix bypasses", () => {
+    // Uppercase, mixed-case, attributes, and closing-tag whitespace permutations.
+    assert.equal(extractInlineScript("<SCRIPT>const x = 1;</SCRIPT>"), "const x = 1;");
+    assert.equal(
+        extractInlineScript('<ScRiPt type="text/javascript">const x = 2;</ScRiPt \n\t>'),
+        "const x = 2;",
+    );
+    assert.equal(findClosingTagIndex("abc</SCRIPT  >", "script", 0), 3);
+
+    // Script src / link / img tag permutations (multi-space, newline, tabs, intermediate attributes).
+    for (const bad of [
+        '<SCRIPT SRC="a.js"></SCRIPT>',
+        '<script  src="a.js"></script>',
+        '<script\nsrc="a.js"></script>',
+        '<script type="module" defer src="a.js"></script>',
+    ]) {
+        assert.equal(hasScriptSrcTag(bad), true, `hasScriptSrcTag detects ${bad}`);
+        const sketch = BRIDGE_SKETCHES[6].start.replace(
+            "alea.ready();",
+            `const t = \`${bad}\`;\nalea.ready();`,
+        );
+        const net = evaluateBridgeChecks(sketch).find((c) => c.id === "network");
+        assert.equal(net?.status, "fail", `bridge checks catch ${bad}`);
+    }
+    assert.equal(hasScriptSrcTag("<scripted src=a.js>"), false);
+    assert.equal(hasOpeningTag('<LINK\trel="stylesheet">', "link"), true);
+    assert.equal(hasOpeningTag('<IMG\nsrc="x.png">', "img"), true);
+    assert.equal(hasOpeningTag("<linker>", "link"), false);
+    assert.equal(hasOpeningTag("<imgbox>", "img"), false);
+
+    // HTML5 --!> comment terminator is handled cleanly by stripComments.
+    const html5Comment = BRIDGE_SKETCHES[6].start.replace(
+        "alea.ready();",
+        "<!-- Math.random() --!>\nalea.ready();",
+    );
+    assert.equal(
+        evaluateBridgeChecks(html5Comment).find((c) => c.id === "determinism")?.status,
+        "pass",
+    );
+
+    // Strict HTTPS host allowlist rejects suffix, userinfo, and protocol bypasses.
+    const hosts = new Set(["aleatory.art"]);
+    assert.equal(isAllowedHttpsUrl("https://aleatory.art/bridge", hosts), true);
+    assert.equal(isAllowedHttpsUrl("https://aleatory.art.evil.com/bridge", hosts), false);
+    assert.equal(isAllowedHttpsUrl("https://aleatory.art@evil.com/bridge", hosts), false);
+    assert.equal(isAllowedHttpsUrl("http://aleatory.art/bridge", hosts), false);
+    assert.equal(isAllowedHttpsUrl("javascript:alert(1)", hosts), false);
 });
 
 test("start this step over keeps the artist's entry sketch on step 6 and resets 1 to 5 to built-in", () => {

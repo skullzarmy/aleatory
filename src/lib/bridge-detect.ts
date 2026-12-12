@@ -2,6 +2,8 @@
  * Pure variable parser and step completion evaluator for Bridge spans 1 to 8.
  */
 
+import { findClosingTagIndex } from "./bridge-html";
+
 export const BRIDGE_SETUP_MARKER = "// --- Your art starts here ---";
 
 export interface BridgeInteractionFlags {
@@ -43,7 +45,7 @@ export const EMPTY_INTERACTION_FLAGS: BridgeInteractionFlags = {
 function editableBody(html: string): string {
     const markerIdx = html.indexOf(BRIDGE_SETUP_MARKER);
     const start = markerIdx === -1 ? 0 : markerIdx + BRIDGE_SETUP_MARKER.length;
-    const scriptClose = html.indexOf("</script>", start);
+    const scriptClose = findClosingTagIndex(html, "script", start);
     return scriptClose === -1 ? html.slice(start) : html.slice(start, scriptClose);
 }
 

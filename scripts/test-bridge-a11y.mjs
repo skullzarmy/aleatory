@@ -179,9 +179,19 @@ try {
             permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"],
         });
 
+        const ALLOWED_ISOLATE_ORIGINS = new Set([
+            "http://localhost:4321",
+            "https://isolated.aleatory.art",
+        ]);
+
         // Serve isolate/index.html to iframe requests without binding any operator dev port.
-        cdp.onRequestPaused = async ({ requestId }) => {
+        cdp.onRequestPaused = async ({ requestId, request }) => {
             try {
+                const origin = new URL(request.url).origin;
+                if (!ALLOWED_ISOLATE_ORIGINS.has(origin)) {
+                    await cdp.send("Fetch.continueRequest", { requestId });
+                    return;
+                }
                 await cdp.send("Fetch.fulfillRequest", {
                     requestId,
                     responseCode: 200,
@@ -199,8 +209,8 @@ try {
         };
         await cdp.send("Fetch.enable", {
             patterns: [
-                { urlPattern: "http://localhost:4321*" },
-                { urlPattern: "https://isolated.aleatory.art*" },
+                { urlPattern: "http://localhost:4321/*" },
+                { urlPattern: "https://isolated.aleatory.art/*" },
             ],
         });
 

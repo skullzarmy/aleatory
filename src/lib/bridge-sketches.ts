@@ -4,6 +4,7 @@
  * randomness strictly through `alea`, and `alea.ready()` after drawing.
  */
 import { BRIDGE_SETUP_MARKER } from "./bridge-detect";
+import { findClosingTagIndex } from "./bridge-html";
 
 const SETUP_HEAD = `<!doctype html>
 <html lang="en">
@@ -390,7 +391,9 @@ export function injectSpan6Features(html: string): string {
     if (/alea\.ready\s*\(\s*\)\s*;?/.test(html)) {
         return html.replace(/(\s*alea\.ready\s*\(\s*\)\s*;?)/, `\n${FEATURES_SNIPPET}\n$1`);
     }
-    return html.replace("</script>", `\n${FEATURES_SNIPPET}\n</script>`);
+    const closeIdx = findClosingTagIndex(html, "script", 0);
+    if (closeIdx === -1) return `${html}\n${FEATURES_SNIPPET}`;
+    return `${html.slice(0, closeIdx)}\n${FEATURES_SNIPPET}\n${html.slice(closeIdx)}`;
 }
 
 const SPAN_5_WITH_TRAITS_START = injectSpan6Features(SPAN_5_START);

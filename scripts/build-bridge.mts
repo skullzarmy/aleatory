@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import vm from "node:vm";
+import { extractInlineScript } from "../src/lib/bridge-html";
 import { BRIDGE_SKETCHES } from "../src/lib/bridge-sketches";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -75,16 +76,6 @@ interface DrawOp {
     r: number;
     color: [number, number, number];
     hex: string;
-}
-
-function extractInlineScript(html: string): string | null {
-    const open = "<script>";
-    const close = "</script>";
-    const start = html.indexOf(open);
-    if (start === -1) return null;
-    const end = html.indexOf(close, start + open.length);
-    if (end === -1) return null;
-    return html.slice(start + open.length, end);
 }
 
 function executeSketch(html: string, seed: string): { ops: DrawOp[]; ready: boolean } {

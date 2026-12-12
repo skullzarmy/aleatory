@@ -4,6 +4,7 @@
  */
 import { BRIDGE_PLAIN_CHECKS } from "./bridge-content";
 import { BRIDGE_SETUP_MARKER } from "./bridge-detect";
+import { hasOpeningTag, hasScriptSrcTag } from "./bridge-html";
 
 export type BridgeCheckId = "determinism" | "network" | "capture";
 
@@ -83,11 +84,16 @@ function stripComments(src: string, blankStrings: boolean): string {
             continue;
         }
 
-        // HTML comment
+        // HTML comment (supports both standard --> and HTML5 --!> terminators)
         if (ch === "<" && src.startsWith("<!--", i)) {
-            const end = src.indexOf("-->", i + 4);
-            if (end === -1) break;
-            i = end + 3;
+            const stdEnd = src.indexOf("-->", i + 4);
+            const bangEnd = src.indexOf("--!>", i + 4);
+            if (stdEnd === -1 && bangEnd === -1) break;
+            if (bangEnd !== -1 && (stdEnd === -1 || bangEnd < stdEnd)) {
+                i = bangEnd + 4;
+            } else {
+                i = stdEnd + 3;
+            }
             out.push(" ");
             continue;
         }
@@ -119,9 +125,9 @@ const NETWORK_RULES: readonly { label: string; test: (code: string, lower: strin
         { label: "import(", test: (c) => /\bimport\s*\(/.test(c) },
         { label: "http://", test: (_c, l) => l.includes("http://") },
         { label: "https://", test: (_c, l) => l.includes("https://") },
-        { label: "<script src", test: (_c, l) => l.includes("<script src") },
-        { label: "<link", test: (_c, l) => l.includes("<link") },
-        { label: "<img", test: (_c, l) => l.includes("<img") },
+        { label: "<script src", test: (_c, l) => hasScriptSrcTag(l) },
+        { label: "<link", test: (_c, l) => hasOpeningTag(l, "link") },
+        { label: "<img", test: (_c, l) => hasOpeningTag(l, "img") },
         { label: "url(", test: (c) => /\burl\s*\(/i.test(c) },
     ];
 
