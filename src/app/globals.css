@@ -452,9 +452,7 @@ body {
     .btn-line-primary {
         background-color: #3c67dd;
         color: #ffffff;
-        transition:
-            opacity 150ms ease,
-            background-color 150ms ease;
+        transition: opacity 150ms ease;
     }
 
     .btn-line-primary:hover {

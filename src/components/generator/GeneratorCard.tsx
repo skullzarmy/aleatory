@@ -46,7 +46,7 @@ export const GeneratorCard = memo(function GeneratorCard({
                         alt=""
                         loading={priority ? "eager" : "lazy"}
                         fetchPriority={priority ? "high" : "auto"}
-                        onError={() => onCoverError?.(c.address)}
+                        onError={onCoverError ? () => onCoverError(c.address) : undefined}
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                     />
                 ) : (

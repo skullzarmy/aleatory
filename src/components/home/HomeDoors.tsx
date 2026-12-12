@@ -171,7 +171,7 @@ function MakePreview({ active, reducedMotion }: { active: boolean; reducedMotion
                 <span className="block truncate">
                     const wobble ={" "}
                     <span
-                        className={`rounded px-1 font-semibold transition-colors duration-300 ${
+                        className={`rounded px-1 font-semibold ${
                             flash
                                 ? "bg-line-make text-line-make-fg"
                                 : "bg-line-make-tint text-foreground"

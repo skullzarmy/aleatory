@@ -151,8 +151,8 @@ export const GeneratorSortFilter = memo(function GeneratorSortFilter({
                 aria-pressed={requireCover}
                 aria-label={
                     requireCover
-                        ? "Show generators without a working cover"
-                        : "Only show generators with a working cover"
+                        ? "Has cover: showing only generators with a working cover"
+                        : "Has cover: showing all generators"
                 }
                 className={cn(
                     "inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium transition-all select-none active:scale-[0.98] cursor-pointer",
@@ -209,7 +209,7 @@ export const GeneratorSortFilter = memo(function GeneratorSortFilter({
                 <DropdownMenuTrigger asChild>
                     <button
                         type="button"
-                        aria-label={`Sort generators: currently sorted by ${activeOption.label}`}
+                        aria-label={`Sort: ${activeOption.label}, change generator sort order`}
                         className={cn(
                             "inline-flex min-h-[40px] items-center justify-between gap-2.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium text-foreground transition-all active:scale-[0.98] cursor-pointer",
                             "hover:border-foreground/30 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",

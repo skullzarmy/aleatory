@@ -26,11 +26,11 @@ export function HomeHowItWorks({ sample }: { sample: HowItWorksSample }) {
                 {HOME_COPY.howItWorks.heading}
             </h2>
 
-            <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-[1fr_auto_1fr_auto_1fr] lg:items-center lg:gap-4">
+            <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] lg:items-center lg:gap-4">
                 {/* Panel 1: Hero generator's first 10 lines of art code */}
-                <figure className="flex h-full flex-col">
-                    <div className="relative h-[220px] overflow-hidden rounded-xl border border-border bg-card-background p-4">
-                        <pre className="overflow-hidden font-mono text-xs leading-5 text-foreground/90">
+                <figure className="flex h-full min-w-0 flex-col">
+                    <div className="relative h-[220px] min-w-0 overflow-hidden rounded-xl border border-border bg-card-background p-4">
+                        <pre className="w-full overflow-hidden font-mono text-xs leading-5 text-foreground/90">
                             {sample.codeLines.map((line, i) => (
                                 <span key={i} className="block truncate">
                                     {line || " "}
@@ -55,8 +55,8 @@ export function HomeHowItWorks({ sample }: { sample: HowItWorksSample }) {
                 </div>
 
                 {/* Panel 2: Piece seed */}
-                <figure className="flex h-full flex-col">
-                    <div className="flex h-[220px] items-center justify-center overflow-hidden rounded-xl border border-border bg-card-background p-6">
+                <figure className="flex h-full min-w-0 flex-col">
+                    <div className="flex h-[220px] min-w-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-card-background p-6">
                         <p className="break-all text-center font-mono text-lg font-semibold leading-snug tracking-tight text-foreground sm:text-xl">
                             {truncatedSeed}
                         </p>
@@ -74,10 +74,10 @@ export function HomeHowItWorks({ sample }: { sample: HowItWorksSample }) {
                 </div>
 
                 {/* Panel 3: Piece cover linking to the piece */}
-                <figure className="flex h-full flex-col">
+                <figure className="flex h-full min-w-0 flex-col">
                     <Link
                         href={sample.pieceHref}
-                        className="group block h-[220px] overflow-hidden rounded-xl border border-border bg-card-background transition-colors hover:border-foreground/40"
+                        className="group block h-[220px] min-w-0 overflow-hidden rounded-xl border border-border bg-card-background transition-colors hover:border-foreground/40"
                     >
                         {sample.pieceCoverUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element

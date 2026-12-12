@@ -163,7 +163,9 @@ export function pickHeroGenerator(
     }
 
     const withCovers = live.filter(hasUsableCover);
-    const pool = withCovers.length > 0 ? withCovers : live;
+    const verifiedCovers = withCovers.filter((g) => g.coverOk === true);
+    const pool =
+        verifiedCovers.length > 0 ? verifiedCovers : withCovers.length > 0 ? withCovers : live;
 
     const mints30d = new Map<string, number>();
     for (const p of recentPieces) {
@@ -257,6 +259,29 @@ export function extractHeroArtLines(code: string, maxLines = 10): string[] {
             pos = closeStart + 9;
         }
         if (best) body = best;
+    }
+
+    // Skip local dev-harness shims (`if (!window.$alea) { ... }`) so the excerpt shows the artist's rules.
+    const harnessMatch = /if\s*\(\s*!\s*window\.\$alea\s*\)/.exec(body);
+    if (harnessMatch) {
+        const openBrace = body.indexOf("{", harnessMatch.index);
+        if (openBrace !== -1) {
+            let depth = 0;
+            let endIdx = -1;
+            for (let i = openBrace; i < body.length; i++) {
+                if (body[i] === "{") depth++;
+                else if (body[i] === "}") {
+                    depth--;
+                    if (depth === 0) {
+                        endIdx = i + 1;
+                        break;
+                    }
+                }
+            }
+            if (endIdx !== -1 && body.slice(endIdx).trim().length > 0) {
+                body = body.slice(endIdx);
+            }
+        }
     }
 
     const rawLines = body.replace(/\r\n/g, "\n").split("\n");

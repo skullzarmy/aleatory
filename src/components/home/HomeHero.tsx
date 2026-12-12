@@ -41,6 +41,7 @@ export function HomeHero({ artwork }: { artwork: HeroArtwork }) {
     const [activeSlot, setActiveSlot] = useState<0 | 1>(0);
     const [pendingSlot, setPendingSlot] = useState<0 | 1 | null>(null);
     const [livePainted, setLivePainted] = useState(false);
+    const [coverFailed, setCoverFailed] = useState(false);
 
     // Observe prefers-reduced-motion.
     useEffect(() => {
@@ -86,7 +87,7 @@ export function HomeHero({ artwork }: { artwork: HeroArtwork }) {
         return () => window.clearTimeout(timer);
     }, [artwork.code]);
 
-    const wantLive = Boolean(artwork.code) && idleReady && inView;
+    const wantLive = Boolean(artwork.code) && (idleReady || coverFailed) && inView;
     const { deps, ready: depsReady, error: depsError } = useDeps(wantLive ? artwork.code : "");
     const canMountFrame = wantLive && (depsReady || depsError !== null);
 
@@ -142,7 +143,7 @@ export function HomeHero({ artwork }: { artwork: HeroArtwork }) {
                     >
                         <div className="relative aspect-square w-full overflow-hidden rounded-xl border border-border bg-card-background shadow-sm">
                             {/* First-paint priority cover image; fades out once the live isolate paints. */}
-                            {artwork.coverUrl && (
+                            {artwork.coverUrl && !coverFailed && (
                                 // eslint-disable-next-line @next/next/no-img-element
                                 <img
                                     src={artwork.coverUrl}
@@ -151,6 +152,7 @@ export function HomeHero({ artwork }: { artwork: HeroArtwork }) {
                                     height={640}
                                     loading="eager"
                                     fetchPriority="high"
+                                    onError={() => setCoverFailed(true)}
                                     className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-[600ms] ${
                                         livePainted
                                             ? "pointer-events-none opacity-0"
