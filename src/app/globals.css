@@ -414,11 +414,11 @@ body {
 }
 
 .dark .cm-editor .cm-activeLine {
-    background-color: #1f232d;
+    background-color: #191c23;
 }
 
 .dark .cm-editor .cm-activeLineGutter {
-    background-color: #1f232d;
+    background-color: #191c23;
     color: #f4f4f6;
 }
 

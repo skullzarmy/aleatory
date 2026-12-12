@@ -29,6 +29,12 @@ export interface ActiveNumberTarget {
     to: number;
 }
 
+export interface EditorGutterBadge {
+    patterns: readonly string[];
+    label: string;
+    ariaLabel: string;
+}
+
 export interface EditorExtensionOptions {
     /** Line marker that separates the read-only setup header from editable art code. */
     setupEndMarker?: string;
@@ -36,6 +42,8 @@ export interface EditorExtensionOptions {
     highlightedVars?: readonly string[];
     /** Substring patterns for lines introduced in this step ("New" gutter marker). */
     newLinePatterns?: readonly string[];
+    /** Custom section badges shown in the gutter (used on Step 6 anatomy). */
+    gutterBadges?: readonly EditorGutterBadge[];
     /** Substring patterns for lines focused via "Inside the code". */
     focusedLinePatterns?: readonly string[];
     /** Called when a user taps/clicks a numeric literal to open the accessible stepper. */
@@ -83,13 +91,16 @@ function findEditableStart(docText: string, marker?: string): number {
 
 export function lineMatchesPatterns(lineText: string, patterns: readonly string[]): boolean {
     const trimmed = lineText.trim();
-    if (!trimmed || trimmed.startsWith("//")) return false;
-    return patterns.some((p) => trimmed.includes(p));
+    if (!trimmed) return false;
+    return patterns.some((p) => {
+        if (trimmed.startsWith("//") && !p.trimStart().startsWith("//")) return false;
+        return trimmed.includes(p);
+    });
 }
 
 /**
- * Finds the 1-based line number in the editable region matching the first pattern,
- * or falls back to the last non-empty editable line (e.g. Step 7 before alea.ready() is added).
+ * Finds the 0-based character offset of the first line matching any pattern.
+ * When setupEndMarker is omitted, searches the full document.
  */
 export function findTargetLineOffset(
     docText: string,
@@ -97,7 +108,7 @@ export function findTargetLineOffset(
     patterns: readonly string[],
 ): number {
     const editableStart = findEditableStart(docText, setupEndMarker);
-    const scriptClose = docText.indexOf("</script>", editableStart);
+    const scriptClose = setupEndMarker ? docText.indexOf("</script>", editableStart) : -1;
     const editableEnd = scriptClose === -1 ? docText.length : scriptClose;
     let offset = editableStart;
     let lastNonEmptyOffset = editableStart;
@@ -116,18 +127,29 @@ export function findTargetLineOffset(
     return lastNonEmptyOffset;
 }
 
-class NewLineGutterMarker extends GutterMarker {
+class TextGutterMarker extends GutterMarker {
+    constructor(
+        readonly label: string,
+        readonly ariaLabel: string,
+    ) {
+        super();
+    }
+
+    eq(other: TextGutterMarker) {
+        return this.label === other.label && this.ariaLabel === other.ariaLabel;
+    }
+
     toDOM() {
         const badge = document.createElement("span");
         badge.className = "cm-alea-new-badge";
-        badge.textContent = "New";
-        badge.setAttribute("aria-label", "New in this step");
-        badge.setAttribute("title", "New in this step");
+        badge.textContent = this.label;
+        badge.setAttribute("aria-label", this.ariaLabel);
+        badge.setAttribute("title", this.ariaLabel);
         return badge;
     }
 }
 
-const NEW_LINE_MARKER = new NewLineGutterMarker();
+const NEW_LINE_MARKER = new TextGutterMarker("New", "New in this step");
 
 export function formatEditedNumber(value: number, isDecimal: boolean): string {
     if (!isDecimal) return String(Math.round(value));
@@ -291,6 +313,7 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
         setupEndMarker,
         highlightedVars = [],
         newLinePatterns = [],
+        gutterBadges = [],
         focusedLinePatterns = [],
         onOpenStepper,
         onLiveCommit,
@@ -352,8 +375,25 @@ export function buildBridgeEditorExtensions(options: EditorExtensionOptions = {}
         extensions.push(setupExpandedField, setupDecorationField, setupGuard);
     }
 
-    // Gutter marking lines that are new in the current step.
-    if (newLinePatterns.length > 0) {
+    // Gutter marking lines that are new in the current step or labelled file sections.
+    if (gutterBadges.length > 0) {
+        const markers = gutterBadges.map((b) => ({
+            patterns: b.patterns,
+            marker: new TextGutterMarker(b.label, b.ariaLabel),
+        }));
+        extensions.push(
+            gutter({
+                class: "cm-alea-new-gutter",
+                lineMarker(view, line) {
+                    const text = view.state.doc.sliceString(line.from, line.to);
+                    for (const entry of markers) {
+                        if (lineMatchesPatterns(text, entry.patterns)) return entry.marker;
+                    }
+                    return null;
+                },
+            }),
+        );
+    } else if (newLinePatterns.length > 0) {
         extensions.push(
             gutter({
                 class: "cm-alea-new-gutter",

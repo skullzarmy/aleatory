@@ -1,14 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { CodePane, type EditorTipBanner } from "@/components/studio/CodePane";
+import { type EditorGutterBadge } from "@/components/studio/editorExtensions";
 import { Frame } from "@/components/studio/Frame";
 import { useStudioWorkspace } from "@/components/studio/useStudioWorkspace";
-import { getDraft, randomSeed, saveDraft, type Draft } from "@/lib/draft";
+import { randomSeed, type Draft } from "@/lib/draft";
 import { evaluateBridgeChecks } from "@/lib/bridge-checks";
 import {
     BRIDGE_EDITOR_TIPS,
+    BRIDGE_STEP6_RULES,
     BRIDGE_TOTAL_SPANS,
     type BridgeCodeNote,
     type BridgeSpanContent,
@@ -28,33 +30,45 @@ import {
     recordSpanEntrySketch,
     updateBridgeProgress,
 } from "@/lib/bridge-progress";
-import {
-    addAleaReady,
-    getBridgeSketch,
-    injectSpan6Features,
-    stripAleaReady,
-} from "@/lib/bridge-sketches";
+import { getBridgeSketch } from "@/lib/bridge-sketches";
 import { BridgeChecks } from "./BridgeChecks";
 import { BridgeLayout, useBridgeViewport, type CompactTab } from "./BridgeLayout";
+import { BridgeLocalStepView } from "./BridgeLocalStepView";
 import { BridgeSeedGrid, shortSeed } from "./BridgeSeedGrid";
+import { BridgeStudioStepView } from "./BridgeStudioStepView";
 import { LessonPane } from "./LessonPane";
 
+function varsEqual(a: Record<string, string>, b: Record<string, string>): boolean {
+    const keysA = Object.keys(a);
+    const keysB = Object.keys(b);
+    if (keysA.length !== keysB.length) return false;
+    return keysA.every((k) => a[k] === b[k]);
+}
+
 export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
-    const router = useRouter();
+    if (span.number === 7) {
+        return <BridgeStudioStepView span={span} />;
+    }
+    if (span.number === 8) {
+        return <BridgeLocalStepView span={span} />;
+    }
+    return <BridgeEditorSpanView span={span} />;
+}
+
+function BridgeEditorSpanView({ span }: { span: BridgeSpanContent }) {
     const { mode } = useBridgeViewport();
     const sketchPair = useMemo(() => getBridgeSketch(span.number), [span.number]);
-    const isPieceSpan = span.number >= 5;
+    const isAnatomySpan = span.number === 6;
 
     const initialDraft = useMemo<Draft>(
         () => ({
             id: `bridge-span-${span.number}`,
             name: `Bridge Step ${span.number}`,
-            kindId: 0,
+            kindId: 1,
             html: sketchPair.start,
             seed: sketchPair.referenceSeed,
             createdAt: 0,
             updatedAt: 0,
-            source: "bridge",
         }),
         [span.number, sketchPair],
     );
@@ -84,9 +98,8 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
     const [hydrated, setHydrated] = useState(false);
 
     const toastTimer = useRef<number | null>(null);
-    const prevTicksRef = useRef<Record<string, boolean>>({});
-    const pieceDraftIdRef = useRef<string | null>(null);
     const wasDraggingRef = useRef(false);
+    const varsAtFirstShowMoreRef = useRef<Record<string, string> | null>(null);
 
     const announce = useCallback((msg: string) => {
         setLiveAnnouncement("");
@@ -99,95 +112,69 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
         toastTimer.current = window.setTimeout(() => setCompactToast(null), 3500);
     }, []);
 
-    // Load saved progress and carry-forward draft (for spans 5 to 8) after mount.
+    // Load saved progress; Step 6 inherits the learner's Step 5 sketch on first entry.
     useEffect(() => {
-        let cancelled = false;
         const progress = loadBridgeProgress();
         const sp = progress.spans[span.number] ?? emptySpanProgress();
+        const loadedFlags: BridgeInteractionFlags = {
+            ...EMPTY_INTERACTION_FLAGS,
+            ...sp.flags,
+            openedCodeParts: sp.flags?.openedCodeParts ? [...sp.flags.openedCodeParts] : [],
+        };
 
         setTicks(sp.ticks);
-        prevTicksRef.current = sp.ticks;
         setSkipped(sp.skipped);
         setQuizAnswer(sp.quizAnswer);
-        setFlags({ ...EMPTY_INTERACTION_FLAGS, ...sp.flags });
+        setFlags(loadedFlags);
         setSwatchTipDismissed(progress.swatchTipDismissed);
         setNumberTipDismissed(progress.numberTipDismissed);
 
         updateBridgeProgress((cur) => ({ ...cur, lastSpan: span.number }));
 
-        async function hydrateSketch() {
-            if (isPieceSpan) {
-                let existing: Draft | null = null;
-                if (progress.pieceDraftId) {
-                    try {
-                        existing = await getDraft(progress.pieceDraftId);
-                    } catch {
-                        // Fall back to starting sketch if IndexedDB is unavailable.
-                    }
-                }
-                if (cancelled) return;
-
-                let carriedHtml = existing?.html ?? sp.html ?? sketchPair.start;
-                if (span.number === 6) {
-                    carriedHtml = injectSpan6Features(carriedHtml);
-                } else if (span.number === 7 && !sp.span7Stripped) {
-                    carriedHtml = stripAleaReady(carriedHtml);
-                    updateBridgeProgress((cur) => ({
-                        ...cur,
-                        spans: {
-                            ...cur.spans,
-                            7: {
-                                ...(cur.spans[7] ?? emptySpanProgress()),
-                                span7Stripped: true,
-                            },
-                        },
-                    }));
-                }
-
-                let resolvedEntryHtml = carriedHtml;
-                updateBridgeProgress((cur) => {
-                    const recorded = recordSpanEntrySketch(cur, span.number, carriedHtml);
-                    resolvedEntryHtml = recorded.resolvedEntryHtml;
-                    return recorded.nextProgress;
-                });
-
-                if (existing) {
-                    pieceDraftIdRef.current = existing.id;
-                    const carriedDraft = { ...existing, html: carriedHtml };
-                    setDraft(carriedDraft);
-                    setGridBaseSeed(existing.seed);
-                } else {
-                    setDraft((cur) => ({
-                        ...cur,
-                        html: carriedHtml,
-                        seed: sp.seed ?? cur.seed,
-                    }));
-                    if (sp.seed) setGridBaseSeed(sp.seed);
-                }
-                setStartingHtml(resolvedEntryHtml);
-                setDeferredHtml(carriedHtml);
-                setHydrated(true);
-                return;
+        if (isAnatomySpan) {
+            const step5Html = progress.spans[5]?.html;
+            const candidateHtml = sp.html ?? step5Html ?? sketchPair.start;
+            let resolvedEntryHtml = candidateHtml;
+            updateBridgeProgress((cur) => {
+                const recorded = recordSpanEntrySketch(cur, span.number, candidateHtml);
+                resolvedEntryHtml = recorded.resolvedEntryHtml;
+                return recorded.nextProgress;
+            });
+            setDraft((cur) => ({
+                ...cur,
+                html: candidateHtml,
+                seed: sp.seed ?? progress.spans[5]?.seed ?? cur.seed,
+            }));
+            if (sp.seed ?? progress.spans[5]?.seed) {
+                setGridBaseSeed((sp.seed ?? progress.spans[5]?.seed) as string);
             }
-            if (sp.html && !cancelled) {
-                setDraft((cur) => ({
-                    ...cur,
-                    html: sp.html ?? cur.html,
-                    seed: sp.seed ?? cur.seed,
-                }));
-                setDeferredHtml(sp.html);
-                if (sp.seed) setGridBaseSeed(sp.seed);
-            } else if (!cancelled) {
-                setDeferredHtml(sketchPair.start);
-            }
-            if (!cancelled) setHydrated(true);
+            setStartingHtml(resolvedEntryHtml);
+            setDeferredHtml(candidateHtml);
+            setHydrated(true);
+            return;
         }
 
-        void hydrateSketch();
-        return () => {
-            cancelled = true;
-        };
-    }, [span.number, isPieceSpan, sketchPair.start, setDraft]);
+        const loadedHtml = sp.html ?? sketchPair.start;
+        if (
+            span.number === 5 &&
+            loadedFlags.showMoreCount >= 1 &&
+            !loadedFlags.changedAfterShowMore
+        ) {
+            varsAtFirstShowMoreRef.current = parseSketchVariables(loadedHtml);
+        } else {
+            varsAtFirstShowMoreRef.current = null;
+        }
+
+        setDraft((cur) => ({
+            ...cur,
+            html: loadedHtml,
+            seed: sp.seed ?? cur.seed,
+        }));
+        setStartingHtml(sketchPair.start);
+        setDeferredHtml(loadedHtml);
+        if (sp.seed) setGridBaseSeed(sp.seed);
+        setHydrated(true);
+    }, [span.number, isAnatomySpan, sketchPair.start, setDraft]);
 
     // Update secondary thumbnails when a drag ends, or after 300ms idle while typing.
     useEffect(() => {
@@ -207,22 +194,37 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
         return () => window.clearTimeout(timer);
     }, [draft.html, deferredHtml, isDragging]);
 
-    // Evaluate Step 7's Capture check 300ms after edits so it ticks even on compact tabs.
+    // Evaluate Step 6's instant code checks 300ms after edits so rule-breaking ticks work on every layout.
     useEffect(() => {
-        if (!hydrated || span.number !== 7) return;
+        if (!hydrated || !isAnatomySpan) return;
         const timer = window.setTimeout(() => {
-            const capture = evaluateBridgeChecks(draft.html).find((c) => c.id === "capture");
-            const passing = capture?.status === "pass";
-            setFlags((prev) =>
-                prev.captureCheckPassed === passing
-                    ? prev
-                    : { ...prev, captureCheckPassed: passing },
-            );
+            const results = evaluateBridgeChecks(draft.html);
+            const detPassing = results.find((c) => c.id === "determinism")?.status === "pass";
+            const capPassing = results.find((c) => c.id === "capture")?.status === "pass";
+            setFlags((prev) => {
+                const nextSawDet = prev.sawDeterminismFail || !detPassing;
+                const nextSawCap = prev.sawCaptureFail || !capPassing;
+                if (
+                    prev.sawDeterminismFail === nextSawDet &&
+                    prev.determinismPassingNow === detPassing &&
+                    prev.sawCaptureFail === nextSawCap &&
+                    prev.capturePassingNow === capPassing
+                ) {
+                    return prev;
+                }
+                return {
+                    ...prev,
+                    sawDeterminismFail: nextSawDet,
+                    determinismPassingNow: detPassing,
+                    sawCaptureFail: nextSawCap,
+                    capturePassingNow: capPassing,
+                };
+            });
         }, 300);
         return () => window.clearTimeout(timer);
-    }, [draft.html, hydrated, span.number]);
+    }, [draft.html, hydrated, isAnatomySpan]);
 
-    // Track Span 3's minSize === maxSize match and Span 4's goldChance >= 0.3 high-water mark.
+    // Track Span 3 minSize === maxSize, Span 4 goldChance high-water mark, and Span 5 post-Show-more edits.
     useEffect(() => {
         if (!hydrated) return;
         if (span.number === 3) {
@@ -236,19 +238,33 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
             }
             return;
         }
-        if (span.number !== 4) return;
-        const vars = parseSketchVariables(draft.html);
-        const gold = numericVar(vars, "goldChance");
-        if (gold === null) return;
-        setFlags((prev) => {
-            let next = prev;
-            if (gold >= 0.3 && !prev.goldChanceHitHigh) {
-                next = { ...next, goldChanceHitHigh: true };
-            } else if (prev.goldChanceHitHigh && gold < 0.3 && !prev.goldChanceChangedAfterHigh) {
-                next = { ...next, goldChanceChangedAfterHigh: true };
+        if (span.number === 4) {
+            const vars = parseSketchVariables(draft.html);
+            const gold = numericVar(vars, "goldChance");
+            if (gold === null) return;
+            setFlags((prev) => {
+                let next = prev;
+                if (gold >= 0.3 && !prev.goldChanceHitHigh) {
+                    next = { ...next, goldChanceHitHigh: true };
+                } else if (
+                    prev.goldChanceHitHigh &&
+                    gold < 0.3 &&
+                    !prev.goldChanceChangedAfterHigh
+                ) {
+                    next = { ...next, goldChanceChangedAfterHigh: true };
+                }
+                return next;
+            });
+            return;
+        }
+        if (span.number === 5 && varsAtFirstShowMoreRef.current) {
+            const currentVars = parseSketchVariables(draft.html);
+            if (!varsEqual(currentVars, varsAtFirstShowMoreRef.current)) {
+                setFlags((prev) =>
+                    prev.changedAfterShowMore ? prev : { ...prev, changedAfterShowMore: true },
+                );
             }
-            return next;
-        });
+        }
     }, [draft.html, hydrated, span.number]);
 
     // Evaluate step completion rules whenever code or interaction flags change.
@@ -301,7 +317,6 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
                 showCompactToast(msg);
             }
 
-            prevTicksRef.current = merged;
             return merged;
         });
     }, [
@@ -316,7 +331,7 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
         showCompactToast,
     ]);
 
-    // Persist progress (localStorage) and piece draft (IndexedDB for spans 5 to 8).
+    // Persist span progress in localStorage.
     useEffect(() => {
         if (!hydrated) return;
         const timer = window.setTimeout(() => {
@@ -336,30 +351,10 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
                     },
                 },
             }));
-
-            if (isPieceSpan) {
-                const draftId = pieceDraftIdRef.current ?? `bridge-piece-${Date.now()}`;
-                pieceDraftIdRef.current = draftId;
-                const toSave: Draft = {
-                    ...draft,
-                    id: draftId,
-                    name: draft.name.startsWith("Bridge Step") ? "My first piece" : draft.name,
-                    source: "bridge",
-                    updatedAt: Date.now(),
-                };
-                void saveDraft(toSave)
-                    .then(() => {
-                        updateBridgeProgress((cur) => ({ ...cur, pieceDraftId: draftId }));
-                    })
-                    .catch(() => {
-                        // IndexedDB unavailable.
-                    });
-            }
         }, 350);
         return () => window.clearTimeout(timer);
-    }, [draft, ticks, skipped, quizAnswer, flags, hydrated, span.number, isPieceSpan]);
+    }, [draft.html, draft.seed, ticks, skipped, quizAnswer, flags, hydrated, span.number]);
 
-    // Highlight variables named by the next unticked step (or all goal vars).
     const activeHighlightVars = useMemo(() => {
         if (span.mode === "steps" && span.steps) {
             const nextStep = span.steps.find((s) => !s.informational && !ticks[s.id]);
@@ -422,13 +417,16 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
     const handleShowMore = useCallback(() => {
         const nextBase = randomSeed();
         setGridBaseSeed(nextBase);
+        if (span.number === 5 && varsAtFirstShowMoreRef.current === null) {
+            varsAtFirstShowMoreRef.current = parseSketchVariables(draft.html);
+        }
         setFlags((prev) => ({
             ...prev,
             openedShowMore: true,
             showMoreCount: prev.showMoreCount + 1,
         }));
         announce("16 new versions shown.");
-    }, [announce]);
+    }, [announce, draft.html, span.number]);
 
     const handleReset = useCallback(() => {
         let resetHtml = sketchPair.start;
@@ -438,35 +436,15 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
             return result.nextProgress;
         });
 
+        varsAtFirstShowMoreRef.current = null;
         setHtml(resetHtml);
         setStartingHtml(resetHtml);
         setDeferredHtml(resetHtml);
         setTicks({});
         setSkipped(false);
         setFlags({ ...EMPTY_INTERACTION_FLAGS });
-
-        if (isPieceSpan) {
-            const draftId = pieceDraftIdRef.current ?? `bridge-piece-${Date.now()}`;
-            pieceDraftIdRef.current = draftId;
-            const restoredDraft: Draft = {
-                ...draft,
-                id: draftId,
-                name: draft.name.startsWith("Bridge Step") ? "My first piece" : draft.name,
-                html: resetHtml,
-                source: "bridge",
-                updatedAt: Date.now(),
-            };
-            void saveDraft(restoredDraft)
-                .then(() => {
-                    updateBridgeProgress((cur) => ({ ...cur, pieceDraftId: draftId }));
-                })
-                .catch(() => {
-                    // IndexedDB unavailable.
-                });
-        }
-
         announce("Step reset to its starting sketch.");
-    }, [sketchPair.start, span.number, isPieceSpan, draft, setHtml, announce]);
+    }, [sketchPair.start, span.number, setHtml, announce]);
 
     const handleCopyContext = useCallback(async () => {
         try {
@@ -482,41 +460,24 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
         }
     }, [draft.html, span.number, span.title, announce]);
 
-    const handleOpenStudio = useCallback(async () => {
-        const draftId = pieceDraftIdRef.current ?? `bridge-piece-${Date.now()}`;
-        pieceDraftIdRef.current = draftId;
-        const toSave: Draft = {
-            ...draft,
-            id: draftId,
-            name: draft.name.startsWith("Bridge Step") ? "My first piece" : draft.name,
-            source: "bridge",
-            updatedAt: Date.now(),
-        };
-        try {
-            await saveDraft(toSave);
-            updateBridgeProgress((cur) => ({
-                ...cur,
-                pieceDraftId: draftId,
-                spans: {
-                    ...cur.spans,
-                    8: {
-                        ...(cur.spans[8] ?? emptySpanProgress()),
-                        ticks: { ...ticks, "s8-studio": true },
-                        flags: { ...flags, openedStudio: true },
-                    },
-                },
-            }));
-        } catch {
-            // Proceed even if storage write failed.
-        }
-        setFlags((prev) => ({ ...prev, openedStudio: true }));
-        router.push(`/studio/${draftId}/publish?from=bridge`);
-    }, [draft, flags, router, ticks]);
-
     const newLinePatterns = useMemo(
-        () => span.insideTheCode?.items.flatMap((item) => item.matchLines) ?? [],
-        [span],
+        () =>
+            isAnatomySpan
+                ? []
+                : (span.insideTheCode?.items.flatMap((item) => item.matchLines) ?? []),
+        [span, isAnatomySpan],
     );
+
+    const gutterBadges = useMemo<readonly EditorGutterBadge[] | undefined>(() => {
+        if (!isAnatomySpan || !span.insideTheCode) return undefined;
+        return span.insideTheCode.items
+            .filter((item) => item.gutterLabel && item.matchLines.length > 0)
+            .map((item) => ({
+                patterns: [item.matchLines[0]],
+                label: item.gutterLabel!,
+                ariaLabel: `${item.code} section`,
+            }));
+    }, [isAnatomySpan, span]);
 
     const handleSelectCodeNote = useCallback(
         (note: BridgeCodeNote) => {
@@ -525,16 +486,24 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
                 patterns: note.matchLines,
                 nonce: Date.now(),
             });
+            if (isAnatomySpan) {
+                const partKey = note.id ?? note.code;
+                setFlags((prev) =>
+                    prev.openedCodeParts.includes(partKey)
+                        ? prev
+                        : { ...prev, openedCodeParts: [...prev.openedCodeParts, partKey] },
+                );
+            }
             if (mode === "compact") {
                 setCompactTab("code");
             }
         },
-        [mode],
+        [isAnatomySpan, mode],
     );
 
     const previewTitle = `Preview of your piece, seed ${shortSeed(draft.seed)}`;
     const editorAriaLabel = `Code for step ${span.number}. Press Escape, then Tab, to leave the editor.`;
-    const nextHref = span.number < BRIDGE_TOTAL_SPANS ? `/bridge/${span.number + 1}` : null;
+    const nextHref = `/bridge/${Math.min(span.number + 1, BRIDGE_TOTAL_SPANS)}`;
 
     const previewNode = (
         <div className="space-y-2">
@@ -579,9 +548,10 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
             showToolbar={false}
             fontSize={mode === "compact" ? 16 : 13}
             lineWrapping={mode === "compact"}
-            setupEndMarker={BRIDGE_SETUP_MARKER}
+            setupEndMarker={isAnatomySpan ? undefined : BRIDGE_SETUP_MARKER}
             highlightedVars={activeHighlightVars}
             newLinePatterns={newLinePatterns}
+            gutterBadges={gutterBadges}
             codeFocusRequest={codeFocusRequest}
             ariaLabel={editorAriaLabel}
             tips={editorTips}
@@ -599,12 +569,6 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
         />
     );
 
-    const handleCaptureChange = useCallback((passing: boolean) => {
-        setFlags((prev) =>
-            prev.captureCheckPassed === passing ? prev : { ...prev, captureCheckPassed: passing },
-        );
-    }, []);
-
     const handleCheckChange = useCallback(
         (name: string, passing: boolean) => {
             announce(passing ? `${name} check now passing.` : `${name} check needs attention.`);
@@ -613,11 +577,40 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
     );
 
     const checksNode = (
-        <BridgeChecks
-            html={draft.html}
-            onCaptureChange={handleCaptureChange}
-            onCheckChange={handleCheckChange}
-        />
+        <div className="space-y-4">
+            <BridgeChecks html={draft.html} onCheckChange={handleCheckChange} />
+            {isAnatomySpan && (
+                <div className="space-y-4 rounded-lg border border-border bg-card-background p-4">
+                    <section aria-labelledby="step6-three-rules" className="space-y-2">
+                        <h3
+                            id="step6-three-rules"
+                            className="text-xs font-semibold uppercase tracking-wider text-alea-700 dark:text-alea-300"
+                        >
+                            The three rules
+                        </h3>
+                        <ul className="space-y-1.5 text-xs leading-relaxed text-foreground">
+                            {BRIDGE_STEP6_RULES.map((r) => (
+                                <li key={r.title}>
+                                    <strong className="font-semibold">{r.title}:</strong> {r.body}
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                    <p className="border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
+                        A piece can also offer params: up to five settings, like a density or a
+                        color, that a collector chooses when they mint. Your code reads them with{" "}
+                        <code className="font-mono">alea.param</code>. They&apos;re optional, and{" "}
+                        <Link
+                            href="/docs/params"
+                            className="font-medium text-foreground underline underline-offset-4 hover:text-alea-600 dark:hover:text-alea-300"
+                        >
+                            the params guide
+                        </Link>{" "}
+                        covers them when you want them.
+                    </p>
+                </div>
+            )}
+        </div>
     );
 
     const lessonNode = (
@@ -637,19 +630,9 @@ export function BridgeSpanView({ span }: { span: BridgeSpanContent }) {
             onReset={handleReset}
             onCopyContext={() => void handleCopyContext()}
             copiedContext={copiedContext}
-            onAddReady={
-                span.number === 7
-                    ? () => {
-                          setHtml(addAleaReady(draft.html));
-                          announce("Added alea.ready() to your code.");
-                      }
-                    : undefined
-            }
-            onOpenTezos={() => setFlags((prev) => ({ ...prev, openedTezos: true }))}
-            onSkipTezos={() => setFlags((prev) => ({ ...prev, skippedTezos: true }))}
-            onOpenStudio={() => void handleOpenStudio()}
             onSelectCodeNote={handleSelectCodeNote}
             activeCodeNote={codeFocusRequest?.code ?? null}
+            openedCodeParts={isAnatomySpan ? flags.openedCodeParts : undefined}
             nextHref={nextHref}
         />
     );

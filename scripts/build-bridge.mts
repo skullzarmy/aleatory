@@ -1,20 +1,17 @@
 /**
  * Build-time generator for The Bridge:
- * 1. Renders reference images (`public/bridge/ref/span-N.png`) by executing
- *    each span's reference solution with the canonical xmur3/sfc32 PRNG.
- * 2. Packages standalone offline sketches into `public/bridge/aleatory-bridge-sketches.zip`
- *    with the dev-harness guard from `public/templates/vanilla/index.html`.
+ * Renders reference images (`public/bridge/ref/span-1.png` through `span-7.png`)
+ * by executing Steps 1 to 5 reference solutions with the canonical xmur3/sfc32
+ * PRNG, plus schematic diagrams for Step 6 (anatomy) and Step 7 (Studio).
  *
  * Run: npm run bridge:build
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import vm from "node:vm";
-import { BRIDGE_SPANS } from "../src/lib/bridge-content";
 import { BRIDGE_SKETCHES } from "../src/lib/bridge-sketches";
-import { zip } from "./lib/zip.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -255,39 +252,202 @@ function encodePng(rgba: Uint8Array, width: number, height: number): Buffer {
     ]);
 }
 
+function fillBox(
+    buf: Uint8Array,
+    size: number,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    hex: string,
+) {
+    const [r, g, b] = parseHex(hex);
+    const x0 = Math.max(0, Math.floor(x));
+    const y0 = Math.max(0, Math.floor(y));
+    const x1 = Math.min(size, Math.ceil(x + w));
+    const y1 = Math.min(size, Math.ceil(y + h));
+    for (let py = y0; py < y1; py++) {
+        for (let px = x0; px < x1; px++) {
+            const idx = (py * size + px) * 4;
+            buf[idx] = r;
+            buf[idx + 1] = g;
+            buf[idx + 2] = b;
+            buf[idx + 3] = 255;
+        }
+    }
+}
+
+function blit(
+    dst: Uint8Array,
+    dstSize: number,
+    src: Uint8Array,
+    srcSize: number,
+    ox: number,
+    oy: number,
+) {
+    for (let y = 0; y < srcSize; y++) {
+        if (oy + y < 0 || oy + y >= dstSize) continue;
+        const srcStart = y * srcSize * 4;
+        const dstStart = ((oy + y) * dstSize + ox) * 4;
+        dst.set(src.subarray(srcStart, srcStart + srcSize * 4), dstStart);
+    }
+}
+
 function renderGridPng(html: string, baseSeed: string, outSize: number): Buffer {
     const gap = 8;
     const tile = Math.floor((outSize - gap * 5) / 4);
     const out = new Uint8Array(outSize * outSize * 4);
-    for (let i = 0; i < out.length; i += 4) {
-        out[i] = 24;
-        out[i + 1] = 25;
-        out[i + 2] = 29;
-        out[i + 3] = 255;
-    }
+    fillBox(out, outSize, 0, 0, outSize, outSize, "#18191d");
     for (let idx = 0; idx < 16; idx++) {
         const { ops } = executeSketch(html, `${baseSeed}:${idx}`);
         const buf = rasterizeOps(ops, tile);
         const gx = idx % 4;
         const gy = Math.floor(idx / 4);
-        const ox = gap + gx * (tile + gap);
-        const oy = gap + gy * (tile + gap);
-        for (let y = 0; y < tile; y++) {
-            const srcStart = y * tile * 4;
-            const dstStart = ((oy + y) * outSize + ox) * 4;
-            out.set(buf.subarray(srcStart, srcStart + tile * 4), dstStart);
-        }
+        blit(out, outSize, buf, tile, gap + gx * (tile + gap), gap + gy * (tile + gap));
     }
     return encodePng(out, outSize, outSize);
 }
 
-// 1. Render reference images for every defined span sketch.
+// 5x7 uppercase bitmap glyphs for diagram labels on span-6.png and span-7.png.
+const FONT_5X7: Record<string, readonly string[]> = {
+    A: ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+    C: ["01110", "10001", "10000", "10000", "10000", "10001", "01110"],
+    D: ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
+    E: ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
+    G: ["01110", "10001", "10000", "10111", "10001", "10001", "01111"],
+    I: ["11111", "00100", "00100", "00100", "00100", "00100", "11111"],
+    L: ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+    O: ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
+    P: ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+    R: ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+    S: ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+    T: ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
+    U: ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
+    V: ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
+    Y: ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
+    " ": ["00000", "00000", "00000", "00000", "00000", "00000", "00000"],
+};
+
+function drawLabel(
+    buf: Uint8Array,
+    size: number,
+    text: string,
+    x: number,
+    y: number,
+    scale: number,
+    hex: string,
+) {
+    let cursor = x;
+    for (const ch of text.toUpperCase()) {
+        const glyph = FONT_5X7[ch] ?? FONT_5X7[" "];
+        for (let gy = 0; gy < 7; gy++) {
+            for (let gx = 0; gx < 5; gx++) {
+                if (glyph[gy][gx] === "1") {
+                    fillBox(buf, size, cursor + gx * scale, y + gy * scale, scale, scale, hex);
+                }
+            }
+        }
+        cursor += 6 * scale;
+    }
+}
+
+/** Step 6 reference: a complete file in the editor with 4 labelled parts (page, setup, your art, ready). */
+function renderStep6AnatomyPng(outSize: number): Buffer {
+    const out = new Uint8Array(outSize * outSize * 4);
+    fillBox(out, outSize, 0, 0, outSize, outSize, "#16181e");
+    // Gutter column
+    fillBox(out, outSize, 0, 0, 140, outSize, "#121419");
+    fillBox(out, outSize, 140, 0, 2, outSize, "#2a2e39");
+
+    const bands = [
+        { y: 28, h: 96, badge: "PAGE", accent: "#6084e9", lines: [190, 260, 150] },
+        { y: 142, h: 152, badge: "SETUP", accent: "#2a9d8f", lines: [240, 310, 280, 220, 260] },
+        {
+            y: 312,
+            h: 176,
+            badge: "YOUR ART",
+            accent: "#e4572e",
+            lines: [290, 330, 250, 310, 200, 270],
+        },
+        { y: 506, h: 66, badge: "READY", accent: "#e9c46a", lines: [180] },
+    ];
+
+    for (const band of bands) {
+        // Section panel + accent stripe
+        fillBox(out, outSize, 156, band.y, 418, band.h, "#1d2029");
+        fillBox(out, outSize, 156, band.y, 5, band.h, band.accent);
+        // Gutter pill
+        fillBox(out, outSize, 16, band.y + 12, 110, 28, "#1f2433");
+        fillBox(out, outSize, 16, band.y + 12, 4, 28, band.accent);
+        drawLabel(out, outSize, band.badge, 26, band.y + 19, 2, "#f4f4f6");
+        // Stylized code bars inside the section
+        band.lines.forEach((len, idx) => {
+            const ly = band.y + 18 + idx * 24;
+            if (ly + 10 < band.y + band.h) {
+                fillBox(out, outSize, 178, ly, len, 10, idx === 0 ? band.accent : "#5b6478");
+            }
+        });
+    }
+
+    return encodePng(out, outSize, outSize);
+}
+
+/** Step 7 reference: Studio split-pane workspace (code left, preview + 16 versions right). */
+function renderStep7StudioPng(scatterHtml: string, seed: string, outSize: number): Buffer {
+    const out = new Uint8Array(outSize * outSize * 4);
+    fillBox(out, outSize, 0, 0, outSize, outSize, "#16181e");
+    // Top Studio header bar
+    fillBox(out, outSize, 0, 0, outSize, 56, "#1c1f27");
+    fillBox(out, outSize, 0, 56, outSize, 2, "#2b2f3a");
+    drawLabel(out, outSize, "STUDIO", 22, 20, 2, "#f4f4f6");
+    fillBox(out, outSize, 476, 14, 104, 28, "#3e63dd");
+
+    // Left half: code editor pane
+    fillBox(out, outSize, 0, 58, 286, outSize - 58, "#14161c");
+    fillBox(out, outSize, 286, 58, 2, outSize - 58, "#2b2f3a");
+    drawLabel(out, outSize, "CODE", 20, 74, 2, "#9aa5b8");
+    const codeLines = [170, 210, 140, 220, 190, 120, 230, 160, 200, 180, 150, 215, 130, 195];
+    codeLines.forEach((len, idx) => {
+        const ly = 108 + idx * 32;
+        if (ly + 10 < outSize - 16) {
+            const color =
+                idx === 1 ? "#e4572e" : idx === 2 ? "#2a9d8f" : idx === 6 ? "#6084e9" : "#495164";
+            fillBox(out, outSize, 20, ly, 24, 10, "#2f3542");
+            fillBox(out, outSize, 56, ly, len, 10, color);
+        }
+    });
+
+    // Right half: main preview on top + 16 versions grid below
+    const { ops } = executeSketch(scatterHtml, seed);
+    const mainPreview = rasterizeOps(ops, 244);
+    fillBox(out, outSize, 322, 74, 248, 248, "#2b2f3a");
+    blit(out, outSize, mainPreview, 244, 324, 76);
+
+    const gridGap = 6;
+    const tile = 56;
+    const gridX = 324;
+    const gridY = 340;
+    for (let idx = 0; idx < 16; idx++) {
+        const { ops: tileOps } = executeSketch(scatterHtml, `${seed}:${idx}`);
+        const buf = rasterizeOps(tileOps, tile);
+        const gx = idx % 4;
+        const gy = Math.floor(idx / 4);
+        blit(out, outSize, buf, tile, gridX + gx * (tile + gridGap), gridY + gy * (tile + gridGap));
+    }
+
+    return encodePng(out, outSize, outSize);
+}
+
 const refDir = join(root, "public/bridge/ref");
 mkdirSync(refDir, { recursive: true });
 
+// Remove legacy artifacts replaced by the workspace restructure.
+rmSync(join(root, "public/bridge/aleatory-bridge-sketches.zip"), { force: true });
+rmSync(join(refDir, "span-8.png"), { force: true });
+
 let rendered = 0;
-for (const key of Object.keys(BRIDGE_SKETCHES).sort((a, b) => Number(a) - Number(b))) {
-    const pair = BRIDGE_SKETCHES[Number(key)];
+for (const spanNum of [1, 2, 3, 4, 5]) {
+    const pair = BRIDGE_SKETCHES[spanNum];
     let seed = pair.referenceSeed;
     if (pair.span === 4) {
         // Ensure reference seed draws exactly 3 gold squares to match the alt text.
@@ -296,18 +456,6 @@ for (const key of Object.keys(BRIDGE_SKETCHES).sort((a, b) => Number(a) - Number
             const { ops } = executeSketch(pair.reference, candidate);
             const goldCount = ops.filter((o) => o.kind === "rect" && o.hex === "#d4af37").length;
             if (goldCount === 3) {
-                seed = candidate;
-                break;
-            }
-        }
-    }
-    if (pair.span === 5 || pair.span === 7 || pair.span === 8) {
-        // Pick a deterministic seed drawing ~100 shapes to match the alt text.
-        for (let attempt = 0; attempt < 200; attempt++) {
-            const candidate = attempt === 0 ? seed : `${seed}:${attempt}`;
-            const { ops } = executeSketch(pair.reference, candidate);
-            const shapeCount = ops.length - 1; // minus background fillRect
-            if (shapeCount >= 95 && shapeCount <= 105) {
                 seed = candidate;
                 break;
             }
@@ -324,29 +472,13 @@ for (const key of Object.keys(BRIDGE_SKETCHES).sort((a, b) => Number(a) - Number
     rendered++;
 }
 
-// 2. Package standalone offline sketches with the vanilla dev-harness guard.
-const vanillaHtml = readFileSync(join(root, "public/templates/vanilla/index.html"), "utf8");
-const HARNESS_RE = /\/\/ alea:harness:start\n([\s\S]*?)\n\s*\/\/ alea:harness:end/;
-const devHarness = vanillaHtml.match(HARNESS_RE)?.[1];
-if (!devHarness) {
-    console.error("No harness markers in public/templates/vanilla/index.html");
-    process.exit(1);
-}
+writeFileSync(join(refDir, "span-6.png"), renderStep6AnatomyPng(600));
+rendered++;
 
-const zipEntries: { name: string; data: string }[] = [];
-for (const span of BRIDGE_SPANS) {
-    const pair = BRIDGE_SKETCHES[span.number];
-    if (!pair) continue;
-    const standalone = pair.start.replace("// alea:dev-harness", () => devHarness);
-    zipEntries.push({
-        name: `${span.slug}.html`,
-        data: standalone,
-    });
-}
-if (zipEntries.length > 0) {
-    writeFileSync(join(root, "public/bridge/aleatory-bridge-sketches.zip"), zip(zipEntries));
-}
-
-console.log(
-    `bridge: ${rendered} reference image(s) rendered, ${zipEntries.length} offline sketch(es) zipped`,
+writeFileSync(
+    join(refDir, "span-7.png"),
+    renderStep7StudioPng(BRIDGE_SKETCHES[5].reference, BRIDGE_SKETCHES[5].referenceSeed, 600),
 );
+rendered++;
+
+console.log(`bridge: ${rendered} reference image(s) rendered`);

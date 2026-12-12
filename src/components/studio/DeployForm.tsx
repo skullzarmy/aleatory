@@ -19,7 +19,6 @@ import { tzktApi, tzktLink, objktManageLink, objktTokenLinkTemplate } from "@/li
 import { CopyField } from "@/components/CopyField";
 import { fetchProviders, type Provider } from "@/lib/providers";
 import { saveDraft, type Draft } from "@/lib/draft";
-import { updateBridgeProgress } from "@/lib/bridge-progress";
 import { getKind } from "@/lib/runtimes";
 import { detectParams } from "@/lib/detect";
 import { AccountName } from "@/components/account/AccountName";
@@ -635,18 +634,6 @@ export function DeployForm({ providers, draft }: { providers: Provider[]; draft?
                 setUpload,
             );
             setDone(result);
-            if (draft?.source === "bridge" && result.generator) {
-                updateBridgeProgress((cur) => ({
-                    ...cur,
-                    published: {
-                        address: result.generator,
-                        title: name.trim() || "My first piece",
-                        seed: cover?.seed ?? draft.seed,
-                        coverUri: cover?.thumbUri ?? cover?.uri,
-                        publishedAt: Date.now(),
-                    },
-                }));
-            }
         } catch (e) {
             setError(e instanceof Error ? e.message : "The wallet refused it.");
         } finally {
@@ -659,19 +646,6 @@ export function DeployForm({ providers, draft }: { providers: Provider[]; draft?
         return (
             <div className="space-y-4 rounded-lg border border-success/40 bg-success/10 p-6">
                 <h2 className="text-lg font-semibold">{name} is on chain</h2>
-                {draft?.source === "bridge" && (
-                    <div className="rounded-lg border border-alea-600/50 bg-card-background p-4">
-                        <h3 className="text-sm font-semibold text-foreground">
-                            Your first piece is live.
-                        </h3>
-                        <Link
-                            href="/bridge/done"
-                            className="mt-2 inline-flex items-center rounded-md bg-alea-600 px-4 py-2 text-sm font-semibold text-white hover:bg-alea-700 coarse-touch-target"
-                        >
-                            Finish the Bridge
-                        </Link>
-                    </div>
-                )}
                 <p className="text-sm">
                     {startPaused
                         ? "It is paused, so nothing can mint until you open it."

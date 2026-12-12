@@ -2,15 +2,7 @@
 
 import { useId, useState, type ReactNode } from "react";
 import Link from "next/link";
-import {
-    ArrowRight,
-    Check,
-    ChevronDown,
-    Circle,
-    Copy,
-    ExternalLink,
-    RotateCcw,
-} from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Circle, Copy, RotateCcw } from "lucide-react";
 import {
     BRIDGE_CONTEXT,
     BRIDGE_GLOSSARY_MAP,
@@ -26,7 +18,7 @@ import { GlossaryTerm } from "./GlossaryTerm";
  * Replaces the first occurrence of each span glossary term with an inline
  * accessible popover button, preserving the exact prose verbatim.
  */
-function renderWithGlossary(
+export function renderWithGlossary(
     text: string,
     termIds: readonly GlossaryTermId[],
     used: Set<GlossaryTermId>,
@@ -79,7 +71,7 @@ function renderWithGlossary(
 }
 
 /**
- * Full 8-part lesson column shared across wide, medium, and compact layouts.
+ * Shared lesson column used across Steps 1 to 7.
  */
 export function LessonPane({
     span,
@@ -90,14 +82,12 @@ export function LessonPane({
     onSkipAhead,
     onReset,
     onCopyContext,
-    copiedContext,
-    onAddReady,
-    onOpenTezos,
-    onSkipTezos,
-    onOpenStudio,
+    copiedContext = false,
     onSelectCodeNote,
     activeCodeNote,
+    openedCodeParts,
     nextHref,
+    nextLabel = "Next step",
 }: {
     span: BridgeSpanContent;
     ticks: Record<string, boolean>;
@@ -106,15 +96,13 @@ export function LessonPane({
     onQuizAnswer: (optionId: string, feedback: string) => void;
     onSkipAhead: () => void;
     onReset: () => void;
-    onCopyContext: () => void;
-    copiedContext: boolean;
-    onAddReady?: () => void;
-    onOpenTezos?: () => void;
-    onSkipTezos?: () => void;
-    onOpenStudio?: () => void;
+    onCopyContext?: () => void;
+    copiedContext?: boolean;
     onSelectCodeNote?: (note: BridgeCodeNote) => void;
     activeCodeNote?: string | null;
-    nextHref: string | null;
+    openedCodeParts?: readonly string[];
+    nextHref: string;
+    nextLabel?: string;
 }) {
     const [hintsOpen, setHintsOpen] = useState(false);
     const quizFeedbackId = useId();
@@ -134,6 +122,7 @@ export function LessonPane({
             ? (span.quiz.options.find((o) => o.id === quizAnswer) ?? null)
             : null;
     const usedGlossary = new Set<GlossaryTermId>();
+    const openedSet = new Set(openedCodeParts ?? []);
 
     return (
         <div className="space-y-6 p-4 sm:p-5">
@@ -187,24 +176,26 @@ export function LessonPane({
             </section>
 
             {/* 3. Where you're headed */}
-            <section aria-labelledby={`headed-${span.number}`}>
-                <h2
-                    id={`headed-${span.number}`}
-                    className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-                >
-                    Where you&apos;re headed
-                </h2>
-                <div className="mt-2 overflow-hidden rounded-lg border border-border bg-card-background">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                        src={span.referenceImage}
-                        alt={span.whereYoureHeadedAlt}
-                        width={600}
-                        height={600}
-                        className="aspect-square w-full object-cover"
-                    />
-                </div>
-            </section>
+            {span.referenceImage && (
+                <section aria-labelledby={`headed-${span.number}`}>
+                    <h2
+                        id={`headed-${span.number}`}
+                        className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                    >
+                        Where you&apos;re headed
+                    </h2>
+                    <div className="mt-2 overflow-hidden rounded-lg border border-border bg-card-background">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                            src={span.referenceImage}
+                            alt={span.whereYoureHeadedAlt ?? span.title}
+                            width={600}
+                            height={600}
+                            className="aspect-square w-full object-cover"
+                        />
+                    </div>
+                </section>
+            )}
 
             {/* 4. Intro */}
             <section aria-label="Lesson introduction">
@@ -213,7 +204,7 @@ export function LessonPane({
                 </p>
             </section>
 
-            {/* 4b. Inside the code (steps 1 to 7) */}
+            {/* 4b. Inside the code (steps 1 to 6) */}
             {span.insideTheCode && (
                 <section aria-labelledby={`inside-code-${span.number}`} className="space-y-2.5">
                     <div>
@@ -230,6 +221,8 @@ export function LessonPane({
                     <ul className="space-y-2">
                         {span.insideTheCode.items.map((item) => {
                             const active = activeCodeNote === item.code;
+                            const partKey = item.id ?? item.code;
+                            const opened = openedSet.has(partKey);
                             return (
                                 <li key={item.code}>
                                     <button
@@ -240,12 +233,22 @@ export function LessonPane({
                                         className={`w-full rounded-lg border px-3 py-2.5 text-left transition-colors coarse-touch-target ${
                                             active
                                                 ? "border-alea-600 bg-alea-600/10"
-                                                : "border-border bg-card-background hover:bg-accent/50"
+                                                : opened
+                                                  ? "border-emerald-700/40 bg-emerald-500/5 hover:bg-accent/50 dark:border-emerald-400/40"
+                                                  : "border-border bg-card-background hover:bg-accent/50"
                                         }`}
                                     >
-                                        <code className="block break-words font-mono text-xs font-semibold text-foreground">
-                                            {item.code}
-                                        </code>
+                                        <span className="flex items-center justify-between gap-2">
+                                            <code className="block break-words font-mono text-xs font-semibold text-foreground">
+                                                {item.code}
+                                            </code>
+                                            {opened && (
+                                                <Check
+                                                    className="h-3.5 w-3.5 shrink-0 text-emerald-700 dark:text-emerald-400"
+                                                    aria-hidden="true"
+                                                />
+                                            )}
+                                        </span>
                                         <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
                                             {item.explanation}
                                         </span>
@@ -315,33 +318,6 @@ export function LessonPane({
                                                 usedGlossary,
                                             )}
                                         </span>
-
-                                        {step.id === "s8-tezos" && (
-                                            <div className="mt-2 flex flex-wrap items-center gap-2">
-                                                <Link
-                                                    href="/tezos"
-                                                    target="_blank"
-                                                    rel="noreferrer"
-                                                    onClick={() => onOpenTezos?.()}
-                                                    className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-accent coarse-touch-target"
-                                                >
-                                                    New to Tezos
-                                                    <ExternalLink
-                                                        className="h-3 w-3"
-                                                        aria-hidden="true"
-                                                    />
-                                                </Link>
-                                                {!done && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => onSkipTezos?.()}
-                                                        className="text-xs font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground coarse-touch-target"
-                                                    >
-                                                        I already have a wallet
-                                                    </button>
-                                                )}
-                                            </div>
-                                        )}
                                     </div>
                                 </li>
                             );
@@ -407,17 +383,6 @@ export function LessonPane({
                                             )}
                                         </li>
                                     ))}
-                                    {span.number === 7 && onAddReady && (
-                                        <li className="pt-1">
-                                            <button
-                                                type="button"
-                                                onClick={onAddReady}
-                                                className="inline-flex items-center gap-1.5 rounded-md bg-alea-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-alea-700 coarse-touch-target"
-                                            >
-                                                Add it for me
-                                            </button>
-                                        </li>
-                                    )}
                                 </ul>
                             )}
                         </div>
@@ -505,32 +470,21 @@ export function LessonPane({
 
             {/* 8. Next step + controls */}
             <div className="space-y-3 border-t border-border pt-4">
-                {nextHref ? (
-                    canAdvance ? (
-                        <Link
-                            href={nextHref}
-                            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-alea-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-alea-700 coarse-touch-target"
-                        >
-                            <span>Next step</span>
-                            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                        </Link>
-                    ) : (
-                        <button
-                            type="button"
-                            disabled
-                            className="inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-md bg-muted px-4 py-2.5 text-sm font-semibold text-muted-foreground coarse-touch-target"
-                        >
-                            <span>Next step</span>
-                            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                    )
+                {canAdvance ? (
+                    <Link
+                        href={nextHref}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-alea-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-alea-700 coarse-touch-target"
+                    >
+                        <span>{nextLabel}</span>
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </Link>
                 ) : (
                     <button
                         type="button"
-                        onClick={() => onOpenStudio?.()}
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-alea-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-alea-700 coarse-touch-target"
+                        disabled
+                        className="inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-md bg-muted px-4 py-2.5 text-sm font-semibold text-muted-foreground coarse-touch-target"
                     >
-                        <span>Open in Studio to publish</span>
+                        <span>{nextLabel}</span>
                         <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </button>
                 )}
@@ -554,23 +508,30 @@ export function LessonPane({
                 </div>
 
                 {/* Copy Aleatory context */}
-                <div className="rounded-lg border border-border bg-card-background p-3">
-                    <button
-                        type="button"
-                        onClick={onCopyContext}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent coarse-touch-target"
-                    >
-                        {copiedContext ? (
-                            <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
-                        ) : (
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
-                        <span>{copiedContext ? BRIDGE_CONTEXT.copied : BRIDGE_CONTEXT.label}</span>
-                    </button>
-                    <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                        {BRIDGE_CONTEXT.note}
-                    </p>
-                </div>
+                {onCopyContext && (
+                    <div className="rounded-lg border border-border bg-card-background p-3">
+                        <button
+                            type="button"
+                            onClick={onCopyContext}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent coarse-touch-target"
+                        >
+                            {copiedContext ? (
+                                <Check
+                                    className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400"
+                                    aria-hidden="true"
+                                />
+                            ) : (
+                                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                            <span>
+                                {copiedContext ? BRIDGE_CONTEXT.copied : BRIDGE_CONTEXT.label}
+                            </span>
+                        </button>
+                        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                            {BRIDGE_CONTEXT.note}
+                        </p>
+                    </div>
+                )}
 
                 {/* Help link in the same place on every page */}
                 <p className="text-xs text-muted-foreground">

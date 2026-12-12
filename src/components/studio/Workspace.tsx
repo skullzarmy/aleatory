@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CodePane } from "./CodePane";
 import { Frame } from "./Frame";
@@ -11,9 +12,12 @@ import { Cost } from "./Cost";
 import { ParamsPanel } from "./ParamsPanel";
 import { MetadataPanel } from "./MetadataPanel";
 import { LibraryPicker } from "./LibraryPicker";
+import { BridgeStudioBar, BridgeStudioTourCallout } from "./BridgeStudioTour";
 import { useStudioWorkspace } from "./useStudioWorkspace";
 import { declaredIn } from "@/lib/libraries";
 import type { Draft } from "@/lib/draft";
+import { BRIDGE_STUDIO_TOUR_STEPS } from "@/lib/bridge-content";
+import { emptySpanProgress, updateBridgeProgress } from "@/lib/bridge-progress";
 import { downloadText } from "@/lib/project";
 import { resolveParams } from "@/lib/params";
 import { withParams } from "@/lib/detect";
@@ -71,6 +75,69 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
     } = useStudioWorkspace(initial);
     const [tool, setTool] = useState<Tool>("preview");
     const [showPreflight, setShowPreflight] = useState(false);
+    const [bridgeContext, setBridgeContext] = useState(false);
+    const [tourActive, setTourActive] = useState(false);
+    const [tourIndex, setTourIndex] = useState(0);
+    const [tourAnnouncement, setTourAnnouncement] = useState("");
+
+    // Detect ?tour=bridge when opened from Step 7 of The Bridge.
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("tour") === "bridge") {
+            setBridgeContext(true);
+            setTourActive(true);
+            setTourIndex(0);
+        }
+    }, []);
+
+    // Switch Studio tab to match the active tour step (including compact screens).
+    useEffect(() => {
+        if (!tourActive) return;
+        const step = BRIDGE_STUDIO_TOUR_STEPS[tourIndex];
+        if (!step) return;
+        const isWide = window.matchMedia("(min-width: 1024px)").matches;
+        if (step.id === "code") {
+            setTool(isWide ? "preview" : "code");
+        } else if (step.id === "preview") {
+            setTool("seeds");
+        } else if (step.id === "checks") {
+            setTool("checks");
+        } else if (step.id === "params") {
+            setTool("params");
+        } else if (step.id === "drafts") {
+            setTool("preview");
+        }
+        setTourAnnouncement(
+            `Studio tour step ${tourIndex + 1} of ${BRIDGE_STUDIO_TOUR_STEPS.length}: ${step.title}`,
+        );
+    }, [tourActive, tourIndex]);
+
+    const activeTourTarget = tourActive ? (BRIDGE_STUDIO_TOUR_STEPS[tourIndex]?.id ?? null) : null;
+
+    const handleFinishTour = useCallback(() => {
+        updateBridgeProgress((cur) => {
+            const prev7 = cur.spans[7] ?? emptySpanProgress();
+            return {
+                ...cur,
+                lastSpan: 7,
+                spans: {
+                    ...cur.spans,
+                    7: {
+                        ...prev7,
+                        ticks: { ...prev7.ticks, "s7-tour": true },
+                        flags: { ...prev7.flags, tourCompleted: true },
+                    },
+                },
+            };
+        });
+        setTourActive(false);
+        router.push("/bridge/7");
+    }, [router]);
+
+    const handleEndTour = useCallback(() => {
+        setTourActive(false);
+        setTourAnnouncement("Studio tour ended.");
+    }, []);
 
     // Code has its own column from lg up, so the tab is offered only below it.
     // Widening the window while that tab is open would otherwise leave the
@@ -92,7 +159,29 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
     return (
         // Full height, not a column of content. This is a workbench.
         <div className="flex h-[calc(100vh-5rem)] flex-col">
-            <header className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-border px-4 py-3">
+            <h1 className="sr-only">Studio: {draft.name || "Untitled"}</h1>
+            <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+                {tourAnnouncement}
+            </div>
+
+            {bridgeContext && (
+                <BridgeStudioBar
+                    tourActive={tourActive}
+                    onResumeTour={() => {
+                        setTourIndex(0);
+                        setTourActive(true);
+                    }}
+                />
+            )}
+
+            <header
+                data-tour-target="drafts"
+                className={`flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-border px-4 py-3 ${
+                    activeTourTarget === "drafts"
+                        ? "bg-alea-600/10 ring-2 ring-inset ring-alea-600"
+                        : ""
+                }`}
+            >
                 <div className="min-w-0">
                     <input
                         value={draft.name}
@@ -107,13 +196,20 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
                     </p>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <Link
+                        href="/studio"
+                        className="inline-flex min-h-[38px] items-center rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-accent coarse-touch-target"
+                    >
+                        Drafts
+                    </Link>
+
                     <button
                         type="button"
                         onClick={() =>
                             downloadText(`${draft.name || "generator"}.html`, draft.html)
                         }
-                        className="inline-flex items-center gap-1.5 rounded-md border border-border px-4 py-2 text-sm font-medium hover:bg-accent"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-border px-4 py-2 text-sm font-medium hover:bg-accent coarse-touch-target"
                     >
                         <Download size={14} aria-hidden />
                         Export
@@ -122,7 +218,7 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
                     <button
                         type="button"
                         onClick={() => setShowPreflight(true)}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-alea-600 px-4 py-2 text-sm font-medium text-white hover:bg-alea-700"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-alea-600 px-4 py-2 text-sm font-medium text-white hover:bg-alea-700 coarse-touch-target"
                     >
                         Publish
                         <ArrowRight size={14} aria-hidden />
@@ -136,13 +232,27 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
                     code editor above a preview above a panel gives all three
                     too little and makes the page a scroll. */}
                 <section
-                    className="hidden min-h-0 flex-col border-border lg:flex lg:w-1/2 lg:border-r"
+                    data-tour-target="code"
+                    className={`hidden min-h-0 flex-col border-border lg:flex lg:w-1/2 lg:border-r ${
+                        activeTourTarget === "code" ? "ring-2 ring-inset ring-alea-600" : ""
+                    }`}
                     aria-label="Generator source"
                 >
                     <CodePane value={draft.html} onChange={setHtml} onReplace={setHtml} />
                 </section>
 
-                <section className="flex min-h-0 flex-1 flex-col lg:w-1/2" aria-label="Workspace">
+                <section
+                    data-tour-target="workspace"
+                    className={`flex min-h-0 flex-1 flex-col lg:w-1/2 ${
+                        activeTourTarget === "preview" ||
+                        activeTourTarget === "checks" ||
+                        activeTourTarget === "params" ||
+                        (activeTourTarget === "code" && tool === "code")
+                            ? "ring-2 ring-inset ring-alea-600"
+                            : ""
+                    }`}
+                    aria-label="Workspace"
+                >
                     {/* One row of tabs owning one area. The preview used to be
                         pinned above them, which left every panel a strip at the
                         bottom of the column and put the parameters below the
@@ -176,21 +286,26 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
                                     </span>
                                 )}
                                 {t.id === "details" && (
-                                    <span
-                                        className={`ml-1.5 inline-block h-2 w-2 rounded-full ${
-                                            detailsStatus.complete ? "bg-success" : "bg-destructive"
-                                        }`}
-                                        title={
-                                            detailsStatus.complete
-                                                ? "Details complete"
-                                                : "Details incomplete"
-                                        }
-                                        aria-label={
-                                            detailsStatus.complete
-                                                ? "Details complete"
-                                                : "Details incomplete"
-                                        }
-                                    />
+                                    <>
+                                        <span
+                                            aria-hidden="true"
+                                            className={`ml-1.5 inline-block h-2 w-2 rounded-full ${
+                                                detailsStatus.complete
+                                                    ? "bg-success"
+                                                    : "bg-destructive"
+                                            }`}
+                                            title={
+                                                detailsStatus.complete
+                                                    ? "Details complete"
+                                                    : "Details incomplete"
+                                            }
+                                        />
+                                        <span className="sr-only">
+                                            {detailsStatus.complete
+                                                ? " (Details complete)"
+                                                : " (Details incomplete)"}
+                                        </span>
+                                    </>
                                 )}
                             </button>
                         ))}
@@ -223,7 +338,10 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
                             <CodePane value={draft.html} onChange={setHtml} onReplace={setHtml} />
                         </div>
                     ) : (
-                        <div className="min-h-0 flex-1 overflow-auto p-3">
+                        <div
+                            tabIndex={0}
+                            className="min-h-0 flex-1 overflow-auto p-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-alea-600"
+                        >
                             {(tool === "preview" || tool === "params") && (
                                 <div
                                     className={`relative mx-auto aspect-square w-full overflow-hidden rounded-lg border border-border ${
@@ -332,6 +450,18 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
                     )}
                 </section>
             </div>
+
+            {tourActive && (
+                <BridgeStudioTourCallout
+                    stepIndex={tourIndex}
+                    onBack={() => setTourIndex((i) => Math.max(0, i - 1))}
+                    onNext={() =>
+                        setTourIndex((i) => Math.min(BRIDGE_STUDIO_TOUR_STEPS.length - 1, i + 1))
+                    }
+                    onFinish={handleFinishTour}
+                    onEnd={handleEndTour}
+                />
+            )}
 
             <PreflightModal
                 open={showPreflight}

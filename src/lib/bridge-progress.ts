@@ -1,8 +1,8 @@
 /**
  * Local browser persistence for The Bridge progress, step ticks, quizzes,
- * editor tips, and published piece metadata (wrapped in try/catch).
+ * editor tips, and Step 7 workspace draft reference (wrapped in try/catch).
  */
-import { BRIDGE_TOTAL_SPANS } from "./bridge-content";
+import { BRIDGE_TOTAL_SPANS, type BridgeTemplateId } from "./bridge-content";
 import { EMPTY_INTERACTION_FLAGS, type BridgeInteractionFlags } from "./bridge-detect";
 
 const STORAGE_KEY = "aleatory:bridge:v1";
@@ -14,30 +14,21 @@ export interface BridgeSpanProgress {
     flags: BridgeInteractionFlags;
     /** Saved HTML for this span so returning preserves edits. */
     html?: string;
-    /** Sketch captured on first entry to piece spans 5 to 8 for "Start this step over". */
+    /** Sketch captured on first entry to Step 6 for "Start this step over". */
     entryHtml?: string;
     seed?: string;
-    /** Whether span 7 already stripped alea.ready() on first entry. */
-    span7Stripped?: boolean;
-}
-
-export interface BridgePublishedPiece {
-    address: string;
-    title: string;
-    seed: string;
-    coverUri?: string;
-    publishedAt: number;
 }
 
 export interface BridgeProgressState {
     spans: Record<number, BridgeSpanProgress>;
-    /** IndexedDB draft ID shared across spans 5 to 8 and Studio handoff. */
-    pieceDraftId?: string;
+    /** Studio draft ID created in Step 7. */
+    workspaceDraftId?: string;
+    /** Starter template chosen in Step 7. */
+    workspaceTemplate?: BridgeTemplateId;
     /** Last active span number for "Continue step N". */
     lastSpan?: number;
     swatchTipDismissed: boolean;
     numberTipDismissed: boolean;
-    published?: BridgePublishedPiece;
 }
 
 export function emptySpanProgress(): BridgeSpanProgress {
@@ -108,8 +99,11 @@ export function getSpanStatus(
         sp.quizAnswer !== null ||
         Boolean(sp.html) ||
         sp.flags.openedShowMore ||
-        sp.flags.openedTezos ||
-        sp.flags.openedStudio;
+        sp.flags.openedCodeParts?.length > 0 ||
+        sp.flags.workspaceDraftCreated ||
+        sp.flags.tourCompleted ||
+        sp.flags.downloadedStarterKit ||
+        sp.flags.runningLocally;
     return anyActivity ? "In progress" : "Not started";
 }
 
@@ -136,15 +130,15 @@ export function getResumeSpan(
 }
 
 /**
- * Records the entry sketch on first entry to piece spans 5 to 8 and returns
- * the reset target for any span (entry sketch for 5 to 8, built-in sketch for 1 to 4).
+ * Records the entry sketch on first entry to Step 6 (which opens the learner's
+ * Step 5 sketch) so "Start this step over" restores that entry sketch.
  */
 export function recordSpanEntrySketch(
     progress: BridgeProgressState,
     spanNumber: number,
     entryHtml: string,
 ): { nextProgress: BridgeProgressState; resolvedEntryHtml: string } {
-    if (spanNumber < 5) {
+    if (spanNumber !== 6) {
         return { nextProgress: progress, resolvedEntryHtml: entryHtml };
     }
     const existing = progress.spans[spanNumber] ?? emptySpanProgress();
@@ -171,8 +165,8 @@ export function getSpanResetTarget(
     spanNumber: number,
     builtInStartHtml: string,
 ): string {
-    if (spanNumber >= 5) {
-        return progress.spans[spanNumber]?.entryHtml ?? builtInStartHtml;
+    if (spanNumber === 6) {
+        return progress.spans[6]?.entryHtml ?? builtInStartHtml;
     }
     return builtInStartHtml;
 }
@@ -188,8 +182,7 @@ export function applySpanReset(
         ...emptySpanProgress(),
         html: resetHtml,
         seed: existing.seed,
-        ...(spanNumber >= 5 && existing.entryHtml ? { entryHtml: existing.entryHtml } : {}),
-        ...(existing.span7Stripped ? { span7Stripped: true } : {}),
+        ...(spanNumber === 6 && existing.entryHtml ? { entryHtml: existing.entryHtml } : {}),
     };
     return {
         resetHtml,

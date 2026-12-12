@@ -21,8 +21,13 @@ import {
 function statusBadge(status: BridgeSpanStatus) {
     if (status === "Done") {
         return {
-            icon: <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />,
-            cls: "border-success/50 bg-success/10 text-success",
+            icon: (
+                <CheckCircle2
+                    className="h-4 w-4 text-emerald-700 dark:text-emerald-400"
+                    aria-hidden="true"
+                />
+            ),
+            cls: "border-emerald-700/40 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/40 dark:text-emerald-300",
         };
     }
     if (status === "In progress") {
@@ -140,63 +145,84 @@ export function BridgeOverview() {
                     </section>
                 </div>
 
-                {/* Eight step cards: single column on narrow/medium, 2-column grid beside intro on wide */}
-                <section aria-labelledby="bridge-steps-heading" className="space-y-6 xl:col-span-7">
-                    <h2
-                        id="bridge-steps-heading"
-                        className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-                    >
-                        Eight steps
-                    </h2>
-
-                    <ol className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                        {BRIDGE_SPANS.map((span) => {
-                            const status = getSpanStatus(
-                                progress,
-                                span.number,
-                                requiredBySpan[span.number],
-                            );
-                            const badge = statusBadge(status);
-                            return (
-                                <li key={span.number}>
-                                    <Link
-                                        href={`/bridge/${span.number}`}
-                                        className="group flex h-full flex-col justify-between gap-4 rounded-xl border border-border bg-card-background p-5 transition-colors hover:border-alea-600 coarse-touch-target"
+                {/* Eight step cards grouped under Part 1 (Understand) and Part 2 (Your workspace) */}
+                <div className="space-y-10 xl:col-span-7">
+                    {BRIDGE_OVERVIEW.parts.map((part, partIdx) => {
+                        const partSteps: readonly number[] = part.steps;
+                        const partSpans = BRIDGE_SPANS.filter((s) => partSteps.includes(s.number));
+                        const headingId = `bridge-part-${part.id}`;
+                        return (
+                            <section
+                                key={part.id}
+                                aria-labelledby={headingId}
+                                className="space-y-4"
+                            >
+                                <div className="space-y-1">
+                                    <p className="text-xs font-semibold uppercase tracking-wider text-alea-700 dark:text-alea-300">
+                                        Part {partIdx + 1}
+                                    </p>
+                                    <h2
+                                        id={headingId}
+                                        className="text-xl font-bold tracking-tight text-foreground"
                                     >
-                                        <div className="space-y-2">
-                                            <div className="flex items-center justify-between gap-2 text-xs">
-                                                <span className="font-mono font-semibold text-alea-700 dark:text-alea-300">
-                                                    Step {span.number}
-                                                </span>
-                                                <span className="text-muted-foreground">
-                                                    {span.time}
-                                                </span>
-                                            </div>
-                                            <h3 className="text-base font-semibold text-foreground group-hover:text-alea-700 dark:group-hover:text-alea-300">
-                                                {span.title}
-                                            </h3>
-                                            <p className="text-xs leading-relaxed text-muted-foreground">
-                                                {span.youllBeAbleTo}
-                                            </p>
-                                        </div>
+                                        {part.heading}
+                                    </h2>
+                                    <p className="text-sm leading-relaxed text-muted-foreground">
+                                        {part.line}
+                                    </p>
+                                </div>
 
-                                        <div className="flex items-center justify-between gap-2">
-                                            <span
-                                                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${badge.cls}`}
-                                            >
-                                                {badge.icon}
-                                                <span>{status}</span>
-                                            </span>
-                                            <ArrowRight
-                                                className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
-                                                aria-hidden="true"
-                                            />
-                                        </div>
-                                    </Link>
-                                </li>
-                            );
-                        })}
-                    </ol>
+                                <ol className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                                    {partSpans.map((span) => {
+                                        const status = getSpanStatus(
+                                            progress,
+                                            span.number,
+                                            requiredBySpan[span.number],
+                                        );
+                                        const badge = statusBadge(status);
+                                        return (
+                                            <li key={span.number}>
+                                                <Link
+                                                    href={`/bridge/${span.number}`}
+                                                    className="group flex h-full flex-col justify-between gap-4 rounded-xl border border-border bg-card-background p-5 transition-colors hover:border-alea-600 coarse-touch-target"
+                                                >
+                                                    <div className="space-y-2">
+                                                        <div className="flex items-center justify-between gap-2 text-xs">
+                                                            <span className="font-mono font-semibold text-alea-700 dark:text-alea-300">
+                                                                Step {span.number}
+                                                            </span>
+                                                            <span className="text-muted-foreground">
+                                                                {span.time}
+                                                            </span>
+                                                        </div>
+                                                        <h3 className="text-base font-semibold text-foreground group-hover:text-alea-700 dark:group-hover:text-alea-300">
+                                                            {span.title}
+                                                        </h3>
+                                                        <p className="text-xs leading-relaxed text-muted-foreground">
+                                                            {span.youllBeAbleTo}
+                                                        </p>
+                                                    </div>
+
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span
+                                                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${badge.cls}`}
+                                                        >
+                                                            {badge.icon}
+                                                            <span>{status}</span>
+                                                        </span>
+                                                        <ArrowRight
+                                                            className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+                                                            aria-hidden="true"
+                                                        />
+                                                    </div>
+                                                </Link>
+                                            </li>
+                                        );
+                                    })}
+                                </ol>
+                            </section>
+                        );
+                    })}
 
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border pt-6 text-sm text-muted-foreground">
                         <p>
@@ -212,16 +238,6 @@ export function BridgeOverview() {
                             {BRIDGE_OVERVIEW.discordSuffix}
                         </p>
                         <span aria-hidden="true">·</span>
-                        <p>
-                            {BRIDGE_OVERVIEW.offlineLead}{" "}
-                            <Link
-                                href="/bridge/local"
-                                className="font-medium text-foreground underline underline-offset-4 hover:text-alea-600 dark:hover:text-alea-300"
-                            >
-                                {BRIDGE_OVERVIEW.offlineLink}
-                            </Link>
-                        </p>
-                        <span aria-hidden="true">·</span>
                         <Link
                             href="/bridge/glossary"
                             className="font-medium text-foreground underline underline-offset-4 hover:text-alea-600 dark:hover:text-alea-300"
@@ -229,7 +245,7 @@ export function BridgeOverview() {
                             Glossary
                         </Link>
                     </div>
-                </section>
+                </div>
             </div>
         </div>
     );

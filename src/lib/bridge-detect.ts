@@ -10,10 +10,16 @@ export interface BridgeInteractionFlags {
     sizesMatchedEqual: boolean;
     goldChanceHitHigh: boolean;
     goldChanceChangedAfterHigh: boolean;
-    captureCheckPassed: boolean;
-    openedTezos: boolean;
-    skippedTezos: boolean;
-    openedStudio: boolean;
+    changedAfterShowMore: boolean;
+    openedCodeParts: string[];
+    sawDeterminismFail: boolean;
+    determinismPassingNow: boolean;
+    sawCaptureFail: boolean;
+    capturePassingNow: boolean;
+    workspaceDraftCreated: boolean;
+    tourCompleted: boolean;
+    downloadedStarterKit: boolean;
+    runningLocally: boolean;
 }
 
 export const EMPTY_INTERACTION_FLAGS: BridgeInteractionFlags = {
@@ -22,10 +28,16 @@ export const EMPTY_INTERACTION_FLAGS: BridgeInteractionFlags = {
     sizesMatchedEqual: false,
     goldChanceHitHigh: false,
     goldChanceChangedAfterHigh: false,
-    captureCheckPassed: false,
-    openedTezos: false,
-    skippedTezos: false,
-    openedStudio: false,
+    changedAfterShowMore: false,
+    openedCodeParts: [],
+    sawDeterminismFail: false,
+    determinismPassingNow: true,
+    sawCaptureFail: false,
+    capturePassingNow: true,
+    workspaceDraftCreated: false,
+    tourCompleted: false,
+    downloadedStarterKit: false,
+    runningLocally: false,
 };
 
 function editableBody(html: string): string {
@@ -180,26 +192,31 @@ export function evaluateSpanCompletion({
             const tunable = ["minCount", "maxCount", "minSize", "maxSize", "squareChance"];
             const changedCount = tunable.filter((k) => changed(cur, init, k)).length;
             return {
-                "s5-goal": changed(cur, init, "palettes") && changedCount >= 2,
+                "s5-palettes": changed(cur, init, "palettes"),
+                "s5-limits": changedCount >= 2,
+                "s5-curate": flags.showMoreCount >= 3 && flags.changedAfterShowMore,
             };
         }
 
         case 6: {
-            const anyChanged = Object.keys(init).some((k) => changed(cur, init, k));
+            const uniqueParts = new Set(flags.openedCodeParts);
             return {
-                "s6-goal": flags.showMoreCount >= 3 && anyChanged,
+                "s6-parts": uniqueParts.size >= 4,
+                "s6-break-det": flags.sawDeterminismFail && flags.determinismPassingNow,
+                "s6-break-cap": flags.sawCaptureFail && flags.capturePassingNow,
             };
         }
 
         case 7:
             return {
-                "s7-goal": flags.captureCheckPassed,
+                "s7-create": flags.workspaceDraftCreated,
+                "s7-tour": flags.tourCompleted,
             };
 
         case 8:
             return {
-                "s8-tezos": flags.openedTezos || flags.skippedTezos,
-                "s8-studio": flags.openedStudio,
+                "s8-download": flags.downloadedStarterKit,
+                "s8-running": flags.runningLocally,
             };
 
         default:

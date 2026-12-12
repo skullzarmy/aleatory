@@ -384,7 +384,7 @@ const FEATURES_SNIPPET = `const range = Math.max(1, maxCount - minCount);
 const density = count < minCount + range / 3 ? "Sparse" : count < minCount + (range * 2) / 3 ? "Balanced" : "Dense";
 alea.features({ Palette: paletteIndex + 1, Density: density });`;
 
-/** Adds Span 6's Palette and Density trait reporting to a Span 5 sketch when not already present. */
+/** Adds Palette and Density trait reporting to a scatter sketch when not already present. */
 export function injectSpan6Features(html: string): string {
     if (/alea\.features\s*\(/.test(html)) return html;
     if (/alea\.ready\s*\(\s*\)\s*;?/.test(html)) {
@@ -393,23 +393,8 @@ export function injectSpan6Features(html: string): string {
     return html.replace("</script>", `\n${FEATURES_SNIPPET}\n</script>`);
 }
 
-/** Removes alea.ready() for Span 7's broken-capture exercise. */
-export function stripAleaReady(html: string): string {
-    return html.replace(/\n?[ \t]*alea\.ready\s*\(\s*\)\s*;?[ \t]*(?=\n|$)/g, "");
-}
-
-/** Adds alea.ready() back at the end of the sketch script block. */
-export function addAleaReady(html: string): string {
-    if (/alea\.ready\s*\(\s*\)/.test(html)) return html;
-    return html.replace(/(\s*<\/script>)/, "\n\nalea.ready();\n</script>");
-}
-
-const SPAN_6_START = injectSpan6Features(SPAN_5_START);
-const SPAN_6_REF = injectSpan6Features(SPAN_5_REF);
-const SPAN_7_START = stripAleaReady(SPAN_6_START);
-const SPAN_7_REF = SPAN_6_REF;
-const SPAN_8_START = SPAN_6_START;
-const SPAN_8_REF = SPAN_6_REF;
+const SPAN_5_WITH_TRAITS_START = injectSpan6Features(SPAN_5_START);
+const SPAN_5_WITH_TRAITS_REF = injectSpan6Features(SPAN_5_REF);
 
 export const BRIDGE_SKETCHES: Record<number, BridgeSketchPair> = {
     1: {
@@ -439,27 +424,15 @@ export const BRIDGE_SKETCHES: Record<number, BridgeSketchPair> = {
     },
     5: {
         span: 5,
-        start: SPAN_5_START,
-        reference: SPAN_5_REF,
-        referenceSeed: "oobridge05coralblue0000000000000000000000000000005",
-    },
-    6: {
-        span: 6,
-        start: SPAN_6_START,
-        reference: SPAN_6_REF,
+        start: SPAN_5_WITH_TRAITS_START,
+        reference: SPAN_5_WITH_TRAITS_REF,
         referenceSeed: "oobridge06sixteen000000000000000000000000000000006",
         referenceGrid: true,
     },
-    7: {
-        span: 7,
-        start: SPAN_7_START,
-        reference: SPAN_7_REF,
-        referenceSeed: "oobridge05coralblue0000000000000000000000000000005",
-    },
-    8: {
-        span: 8,
-        start: SPAN_8_START,
-        reference: SPAN_8_REF,
+    6: {
+        span: 6,
+        start: SPAN_5_WITH_TRAITS_START,
+        reference: SPAN_5_WITH_TRAITS_REF,
         referenceSeed: "oobridge05coralblue0000000000000000000000000000005",
     },
 };

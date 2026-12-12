@@ -13,6 +13,7 @@ import {
     findTargetLineOffset,
     formatEditedNumber,
     type ActiveNumberTarget,
+    type EditorGutterBadge,
 } from "./editorExtensions";
 import { NumberStepper } from "./NumberStepper";
 
@@ -61,10 +62,10 @@ const darkContrastTheme = EditorView.theme(
             borderRight: "1px solid #2b2f3a",
         },
         ".cm-activeLine": {
-            backgroundColor: "#1f232d",
+            backgroundColor: "#191c23",
         },
         ".cm-activeLineGutter": {
-            backgroundColor: "#1f232d",
+            backgroundColor: "#191c23",
             color: "#f4f4f6",
         },
     },
@@ -82,8 +83,9 @@ export function CodePane({
     setupEndMarker,
     highlightedVars,
     newLinePatterns,
+    gutterBadges,
     codeFocusRequest,
-    ariaLabel,
+    ariaLabel = "Generator code editor. Press Escape, then Tab, to leave the editor.",
     tips,
 }: {
     value: string;
@@ -99,6 +101,7 @@ export function CodePane({
     setupEndMarker?: string;
     highlightedVars?: readonly string[];
     newLinePatterns?: readonly string[];
+    gutterBadges?: readonly EditorGutterBadge[];
     codeFocusRequest?: { patterns: readonly string[]; nonce: number } | null;
     ariaLabel?: string;
     tips?: readonly EditorTipBanner[];
@@ -226,6 +229,7 @@ export function CodePane({
                 setupEndMarker,
                 highlightedVars,
                 newLinePatterns,
+                gutterBadges,
                 focusedLinePatterns: codeFocusRequest?.patterns,
                 onOpenStepper: handleOpenStepper,
                 onLiveCommit: handleLiveCommit,
@@ -242,6 +246,7 @@ export function CodePane({
         setupEndMarker,
         highlightedVars,
         newLinePatterns,
+        gutterBadges,
         codeFocusRequest,
         handleOpenStepper,
         handleLiveCommit,

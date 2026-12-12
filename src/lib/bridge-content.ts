@@ -6,6 +6,47 @@ import { BRAND } from "./config";
 
 export const BRIDGE_TOTAL_SPANS = 8;
 
+export type BridgeTemplateId = "vanilla" | "p5" | "svg";
+
+export interface BridgeTemplateOption {
+    readonly id: BridgeTemplateId;
+    readonly kindId: number;
+    readonly name: string;
+    readonly description: string;
+    readonly zipHref: string;
+}
+
+export const BRIDGE_TEMPLATES: readonly BridgeTemplateOption[] = [
+    {
+        id: "vanilla",
+        kindId: 1,
+        name: "Vanilla canvas",
+        description:
+            "Draw to a canvas yourself, like everything you did in this course. Start here if you're not sure.",
+        zipHref: "/templates/vanilla.zip",
+    },
+    {
+        id: "p5",
+        kindId: 3,
+        name: "p5.js",
+        description:
+            "The popular creative coding library. Start here if you've used p5 or Processing.",
+        zipHref: "/templates/p5.zip",
+    },
+    {
+        id: "svg",
+        kindId: 2,
+        name: "SVG",
+        description:
+            "Vector shapes that stay sharp at any size. Start here if you work in Illustrator, Figma or Inkscape.",
+        zipHref: "/templates/svg.zip",
+    },
+] as const;
+
+export function getBridgeTemplate(id?: string): BridgeTemplateOption {
+    return BRIDGE_TEMPLATES.find((t) => t.id === id) ?? BRIDGE_TEMPLATES[0];
+}
+
 export interface BridgeQuizOption {
     readonly id: string;
     readonly label: string;
@@ -22,15 +63,17 @@ export interface BridgeStepItem {
     readonly id: string;
     readonly text: string;
     readonly highlightVars: readonly string[];
-    /** Step 3 of Span 8 is descriptive guidance in Studio and does not gate progression. */
     readonly informational?: boolean;
 }
 
 export interface BridgeCodeNote {
+    readonly id?: string;
     readonly code: string;
     readonly explanation: string;
-    /** Substring markers matched in the editable region for both jump-to-line and "New" gutter badges. */
+    /** Substring markers matched in the editor for both jump-to-line and gutter badges. */
     readonly matchLines: readonly string[];
+    /** Optional short label for Step 6's whole-file anatomy gutter badges. */
+    readonly gutterLabel?: string;
 }
 
 export interface BridgeSpanContent {
@@ -39,8 +82,8 @@ export interface BridgeSpanContent {
     readonly title: string;
     readonly time: string;
     readonly youllBeAbleTo: string;
-    readonly whereYoureHeadedAlt: string;
-    readonly referenceImage: string;
+    readonly whereYoureHeadedAlt?: string;
+    readonly referenceImage?: string;
     readonly intro: string;
     readonly insideTheCode?: {
         readonly lead: string;
@@ -56,7 +99,7 @@ export interface BridgeSpanContent {
     };
     readonly quiz: BridgeQuiz | null;
     readonly whatYouLearned: string;
-    /** Glossary term IDs that may be linked as inline popovers on first mention in this span. */
+    /** Glossary term IDs linked as inline popovers on first mention in this span. */
     readonly glossaryTerms: readonly GlossaryTermId[];
 }
 
@@ -64,13 +107,13 @@ export type GlossaryTermId =
     | "generator"
     | "seed"
     | "piece"
-    | "edition"
     | "hex-code"
     | "alea"
     | "trait"
-    | "tez"
-    | "wallet"
-    | "publish-cost";
+    | "param"
+    | "template"
+    | "starter-kit"
+    | "terminal";
 
 export interface GlossaryEntry {
     readonly id: GlossaryTermId;
@@ -93,19 +136,13 @@ export const BRIDGE_GLOSSARY: readonly GlossaryEntry[] = [
         term: "Seed",
         matchPatterns: ["seed", "seeds"],
         definition:
-            "A unique code given to each mint. The same seed always draws the same picture.",
+            "A unique code that steers every random choice. The same seed always draws the same picture.",
     },
     {
         id: "piece",
         term: "Piece",
         matchPatterns: ["piece", "pieces"],
-        definition: "One artwork your generator made from one seed. What a collector owns.",
-    },
-    {
-        id: "edition",
-        term: "Edition",
-        matchPatterns: ["editions", "edition"],
-        definition: "How many pieces can be minted from your generator.",
+        definition: "One artwork your generator made from one seed.",
     },
     {
         id: "hex-code",
@@ -118,32 +155,40 @@ export const BRIDGE_GLOSSARY: readonly GlossaryEntry[] = [
         id: "alea",
         term: "alea",
         matchPatterns: ["alea"],
-        definition: "The tools Aleatory gives your code, like alea.pick and alea.ready.",
+        definition:
+            "The object Aleatory gives your code, holding the seed and every chance tool, like alea.pick and alea.ready.",
     },
     {
         id: "trait",
         term: "Trait",
         matchPatterns: ["traits", "trait"],
-        definition: "A label on each piece, like its palette, shown to collectors.",
+        definition: "A label on each piece, like its palette, that people can see and sort by.",
     },
     {
-        id: "tez",
-        term: "Tez",
-        matchPatterns: ["tez"],
-        definition: "The currency of the Tezos blockchain.",
-    },
-    {
-        id: "wallet",
-        term: "Wallet",
-        matchPatterns: ["wallet", "wallets"],
+        id: "param",
+        term: "Param",
+        matchPatterns: ["params", "param"],
         definition:
-            "An app that holds your tez and signs for you. More like a key than an account.",
+            "A setting a collector chooses when they mint, which your code reads with alea.param.",
     },
     {
-        id: "publish-cost",
-        term: "Publish cost",
-        matchPatterns: ["publish cost", "cost"],
-        definition: "What the network charges once to store your code. Shown before you sign.",
+        id: "template",
+        term: "Template",
+        matchPatterns: ["templates", "template"],
+        definition: "A starting file for one way of working, like canvas, p5.js or SVG.",
+    },
+    {
+        id: "starter-kit",
+        term: "Starter kit",
+        matchPatterns: ["starter kits", "starter kit"],
+        definition: "A template packed for your computer, with a readme and a small local server.",
+    },
+    {
+        id: "terminal",
+        term: "Terminal",
+        matchPatterns: ["terminal"],
+        definition:
+            "A window where you type commands, like node serve.mjs. VS Code has one built in.",
     },
 ] as const;
 
@@ -188,23 +233,84 @@ export const BRIDGE_PLAIN_CHECKS = {
 
 export const BRIDGE_OVERVIEW = {
     title: "The Bridge",
-    lead: "From digital artist to generative artist. Eight short steps, about an hour in total, all in your browser, on any device.",
-    body: "You already know color, composition and layers. Generative art adds one idea: instead of making one image, you make a set of rules that makes many images, every one of them yours. Each step takes a few minutes and ends with something you made. By the end you'll have published your first piece on Aleatory.",
+    lead: "From digital artist to generative artist. Eight steps, about 75 minutes, in your browser on any device.",
+    body: "You already know color, composition and layers. Generative art adds one idea: instead of making one image, you make a set of rules that makes many images, every one of them yours. The first five steps teach you how those rules work. The last three set you up to make your own.",
+    parts: [
+        {
+            id: "understand",
+            heading: "Understand",
+            line: "How code draws, repeats, uses chance, and carries your style.",
+            steps: [1, 2, 3, 4, 5] as const,
+        },
+        {
+            id: "workspace",
+            heading: "Your workspace",
+            line: "Read a whole piece, start your own in Studio, and work on your own computer.",
+            steps: [6, 7, 8] as const,
+        },
+    ],
     whatYoullLearn: [
         "how code draws a picture",
         "how to repeat and vary shapes",
         "how chance and seeds work",
         "how to turn your style into rules",
-        "how to publish a piece that lasts",
-    ] as const,
+        "how a complete piece is put together",
+        "how to start and run your own pieces, in Studio or on your computer",
+    ],
     startButton: "Start step 1",
-    continueButton: (n: number) => `Continue step ${n}`,
+    continueButton: (step: number) => `Continue step ${step}`,
     discordLead: "Stuck?",
     discordLink: "Ask in our Discord",
     discordSuffix: ", real people answer.",
-    offlineLead: "Prefer working on your own computer?",
-    offlineLink: "Work offline.",
 } as const;
+
+export const BRIDGE_STEP6_RULES = [
+    {
+        title: "Same every time",
+        body: "every random choice comes from alea, never from the time or the screen size.",
+    },
+    {
+        title: "Works offline",
+        body: "everything the piece needs is inside the file.",
+    },
+    {
+        title: "Says when it's done",
+        body: "alea.ready() comes after the drawing.",
+    },
+] as const;
+
+export const BRIDGE_STUDIO_TOUR_STEPS = [
+    {
+        id: "code",
+        title: "Your code.",
+        body: "Everything you write goes here. Swatches and draggable numbers work here too.",
+        tool: "code" as const,
+    },
+    {
+        id: "preview",
+        title: "Preview and versions.",
+        body: "Your piece at one seed, and sixteen more. Choose any version to see it larger.",
+        tool: "seeds" as const,
+    },
+    {
+        id: "checks",
+        title: "Checks.",
+        body: "The three rules, tested properly: Studio draws your piece twice to make sure it comes out the same.",
+        tool: "checks" as const,
+    },
+    {
+        id: "params",
+        title: "Params.",
+        body: "Settings a collector can choose at mint. Leave this empty until you want them.",
+        tool: "params" as const,
+    },
+    {
+        id: "drafts",
+        title: "Your drafts.",
+        body: "Every piece you start lives here, saved in this browser. Export saves a file; Import opens one.",
+        tool: "preview" as const,
+    },
+] as const;
 
 export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
     {
@@ -526,14 +632,14 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
     },
     {
         number: 5,
-        slug: "05-your-palette-your-rules",
-        title: "Your palette, your rules",
-        time: "10 min",
-        youllBeAbleTo: "turn your own style into rules.",
+        slug: "05-your-rules",
+        title: "Your rules",
+        time: "12 min",
+        youllBeAbleTo: "turn your style into rules and curate the range they make.",
         whereYoureHeadedAlt:
-            "A scattered composition of about a hundred circles and squares in deep blue and coral.",
+            "Sixteen versions of a scattered composition side by side, each different and all clearly the same artist's work.",
         referenceImage: "/bridge/ref/span-5.png",
-        intro: "From here on, this is your piece. Start with what makes your work yours: your colors. Then set the limits: how sparse, how full, how big, how wild.",
+        intro: "Start with what makes your work yours: your colors. Then set the limits: how sparse, how full, how big. Then look at the result the way a curator would. Any of these versions could be the one someone sees. If one doesn't feel like yours, your rules allow too much.",
         insideTheCode: {
             lead: "Here's what's new in this step.",
             items: [
@@ -575,83 +681,38 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
                     explanation: "Picks one color from this piece's palette.",
                     matchLines: ["const c = alea.pick(palette);"],
                 },
-            ],
-        },
-        mode: "goal",
-        goal: {
-            id: "s5-goal",
-            text: "Make the preview feel like your work.",
-            highlightVars: [
-                "palettes",
-                "minCount",
-                "maxCount",
-                "minSize",
-                "maxSize",
-                "squareChance",
-            ],
-            hints: [
-                "Start with palettes, using colors from your own work.",
-                "minCount and maxCount set how busy it gets.",
-                "squareChance mixes in squares.",
-            ],
-        },
-        quiz: {
-            question: "Where does your style live in a generative piece?",
-            options: [
-                {
-                    id: "rules",
-                    label: "In the rules: the colors, ranges and limits",
-                    correct: true,
-                    feedback: "Exactly. You're designing the rules, not each picture.",
-                },
-                {
-                    id: "one-seed",
-                    label: "In one perfect seed",
-                    correct: false,
-                    feedback:
-                        "Each collector gets a different seed, so your style has to live in the rules.",
-                },
-            ],
-        },
-        whatYouLearned: "In generative art, style lives in the rules.",
-        glossaryTerms: ["generator", "piece", "seed"],
-    },
-    {
-        number: 6,
-        slug: "06-composing-with-chance",
-        title: "Composing with chance",
-        time: "10 min",
-        youllBeAbleTo: "curate a range so every result is one you'd sign.",
-        whereYoureHeadedAlt:
-            "Sixteen versions of the scattered composition side by side, each different and all clearly the same artist's work.",
-        referenceImage: "/bridge/ref/span-6.png",
-        intro: "Look at your piece the way a curator would. Any of these 16 could end up in a collector's hands. If one doesn't feel like yours, your rules allow too much. Tighten them until every version is one you'd sign.",
-        insideTheCode: {
-            lead: "Here's what's new in this step.",
-            items: [
                 {
                     code: "const density",
                     explanation:
-                        "Names how full this piece came out (Sparse, Balanced or Dense), based on where its count landed between your limits.",
+                        "Names how full this version came out (Sparse, Balanced or Dense), based on where its count landed between your limits.",
                     matchLines: ["const density ="],
                 },
                 {
                     code: "alea.features({ Palette: paletteIndex + 1, Density: density })",
-                    explanation: "Tells Aleatory the traits collectors see for this piece.",
+                    explanation:
+                        "Traits: labels that tell people which palette and density a version has.",
                     matchLines: ["alea.features({ Palette: paletteIndex + 1, Density: density });"],
                 },
             ],
         },
-        mode: "goal",
-        goal: {
-            id: "s6-goal",
-            text: "Every version you see is one you'd sign.",
-            highlightVars: ["minCount", "maxCount", "minSize", "maxSize", "squareChance"],
-            hints: [
-                "Find the weakest version and ask what caused it. Too empty? Raise minCount. Too busy? Lower maxCount.",
-                "Your piece now names two traits, Palette and Density, that collectors see. They update on their own.",
-            ],
-        },
+        mode: "steps",
+        steps: [
+            {
+                id: "s5-palettes",
+                text: "Make the palettes yours, with colors from your own work.",
+                highlightVars: ["palettes"],
+            },
+            {
+                id: "s5-limits",
+                text: "Set your limits: change at least two of minCount, maxCount, minSize, maxSize, squareChance.",
+                highlightVars: ["minCount", "maxCount", "minSize", "maxSize", "squareChance"],
+            },
+            {
+                id: "s5-curate",
+                text: 'Choose "Show more" at least three times and tighten anything that lets a weak version through.',
+                highlightVars: ["minCount", "maxCount", "minSize", "maxSize", "squareChance"],
+            },
+        ],
         quiz: {
             question: "One version in 16 looks wrong. What do you do?",
             options: [
@@ -665,135 +726,234 @@ export const BRIDGE_SPANS: readonly BridgeSpanContent[] = [
                     id: "ignore",
                     label: "Ignore it, it's rare",
                     correct: false,
-                    feedback: "A collector might get exactly that one. Tighten the rule.",
+                    feedback: "Someone might see exactly that one. Tighten the rule.",
                 },
             ],
         },
-        whatYouLearned: "You're not designing an image. You're designing a range.",
-        glossaryTerms: ["trait", "piece"],
+        whatYouLearned:
+            "In generative art, style lives in the rules, and your job is designing a range.",
+        glossaryTerms: ["generator", "trait", "piece", "seed"],
     },
     {
-        number: 7,
-        slug: "07-the-three-rules",
-        title: "The three rules",
-        time: "5 min",
-        youllBeAbleTo: "explain why on-chain pieces follow three rules, and fix one.",
+        number: 6,
+        slug: "06-anatomy-of-a-piece",
+        title: "Anatomy of a piece",
+        time: "10 min",
+        youllBeAbleTo: "read a complete Aleatory piece and explain what each part does.",
         whereYoureHeadedAlt:
-            "The scattered composition of circles and squares, finished and ready for the chain.",
-        referenceImage: "/bridge/ref/span-7.png",
-        intro: "Pieces on Aleatory live on the blockchain and have to keep working forever, without us. So every piece follows three rules: it looks the same every time it's opened, it works with no internet, and it says when it has finished drawing. The checks test all three. One needs your attention.",
+            "A complete Aleatory piece in the editor, with its four parts labelled: page, setup, your art, and ready.",
+        referenceImage: "/bridge/ref/span-6.png",
+        intro: "Until now, the setup at the top was folded away. Here's the whole file. Every Aleatory piece is one HTML file with everything it needs inside it. That's why it can live on the blockchain and keep working without us, or any website.",
         insideTheCode: {
-            lead: "Here's what's new in this step.",
+            lead: "The whole file, part by part.",
             items: [
                 {
-                    code: "alea.ready();",
+                    id: "page",
+                    code: "The page",
                     explanation:
-                        "Tells Aleatory the drawing is finished, so it can capture the image. It goes after all your drawing code.",
+                        "<!doctype html>, <style> and <canvas>. An ordinary web page, holding one canvas to draw on.",
+                    matchLines: ["<!doctype html>", "<canvas"],
+                    gutterLabel: "Page",
+                },
+                {
+                    id: "setup",
+                    code: "Setup",
+                    explanation:
+                        "The canvas sizing and the circle, square and fillBackground helpers. Plain drawing code, written once so the steps could start simple. You can change any of it, and now you can see it.",
+                    matchLines: [
+                        "const canvas = document.getElementById",
+                        "function fillBackground",
+                    ],
+                    gutterLabel: "Setup",
+                },
+                {
+                    id: "alea",
+                    code: "alea",
+                    explanation:
+                        "Aleatory gives every piece this one object. It holds the seed and every chance tool you've used: randBetween, randInt, pick, chance, features, ready. Every random choice comes from it, which is what makes each seed draw the same picture every time.",
+                    matchLines: ["const alea = window.$alea;"],
+                    gutterLabel: "alea",
+                },
+                {
+                    id: "art",
+                    code: "Your art",
+                    explanation:
+                        'Everything under "Your art starts here". This is the part that\'s yours.',
+                    matchLines: ["// --- Your art starts here ---", "const background ="],
+                    gutterLabel: "Your art",
+                },
+                {
+                    id: "ready",
+                    code: "alea.ready()",
+                    explanation:
+                        "The last line. It says the drawing is finished, so the image can be captured.",
                     matchLines: ["alea.ready();"],
+                    gutterLabel: "Ready",
                 },
             ],
         },
-        mode: "goal",
-        goal: {
-            id: "s7-goal",
-            text: "Get all three checks green.",
-            highlightVars: [],
-            hints: [
-                "The check says your piece never says it's done.",
-                'Put the cursor at the very end of your code, start a new line, and type alea.ready(); (or choose "Add it for me").',
-            ],
-        },
-        quiz: {
-            question: "Why can't a piece load anything from the internet?",
-            options: [
-                {
-                    id: "break",
-                    label: "The link could break, and the piece would stop working",
-                    correct: true,
-                    feedback: "Right. Everything it needs lives inside it, forever.",
-                },
-                {
-                    id: "slow",
-                    label: "It's slower",
-                    correct: false,
-                    feedback: "Speed isn't the issue. Links break; the chain doesn't.",
-                },
-            ],
-        },
-        whatYouLearned: "These rules are why on-chain art outlasts websites, including ours.",
-        glossaryTerms: ["alea", "piece"],
-    },
-    {
-        number: 8,
-        slug: "08-publish",
-        title: "Publish",
-        time: "10 min",
-        youllBeAbleTo: "publish your piece on Aleatory.",
-        whereYoureHeadedAlt: "Your scattered composition, ready to publish.",
-        referenceImage: "/bridge/ref/span-8.png",
-        intro: "Your piece is ready. Publishing stores its code on the Tezos blockchain, under your name. You'll need a wallet and a little tez to pay the network for storage. If that's new to you, our New to Tezos guide takes about ten minutes, and works on your phone too.",
         mode: "steps",
         steps: [
             {
-                id: "s8-tezos",
-                text: "Open New to Tezos if you don't have a wallet yet.",
+                id: "s6-parts",
+                text: "Open all four parts in Inside the code.",
                 highlightVars: [],
             },
             {
-                id: "s8-studio",
-                text: 'Choose "Open in Studio to publish".',
+                id: "s6-break-det",
+                text: "Break the first rule on purpose: type Math.random() anywhere in your art, and watch the check. Then delete it.",
                 highlightVars: [],
             },
             {
-                id: "s8-details",
-                text: "Name your piece, add a short description, set a price and editions. Studio shows the exact cost before you sign.",
+                id: "s6-break-cap",
+                text: "Break the last rule: delete alea.ready(); and watch the check. Then put it back.",
                 highlightVars: [],
-                informational: true,
             },
         ],
-        quiz: null,
-        whatYouLearned: "You're a generative artist now.",
-        glossaryTerms: ["wallet", "tez", "edition", "publish-cost"],
+        quiz: {
+            question: "Why does every random choice come from alea?",
+            options: [
+                {
+                    id: "same",
+                    label: "So the same seed always draws the same picture",
+                    correct: true,
+                    feedback:
+                        "Exactly. The seed steers alea, so the picture can be redrawn the same way, forever.",
+                },
+                {
+                    id: "faster",
+                    label: "Because it's faster",
+                    correct: false,
+                    feedback: "Speed isn't it. alea follows the seed, so every redraw matches.",
+                },
+            ],
+        },
+        whatYouLearned:
+            "A piece is one self-contained file: a page, some setup, alea, your art, and ready.",
+        glossaryTerms: ["param", "alea", "piece"],
+    },
+    {
+        number: 7,
+        slug: "07-your-studio",
+        title: "Your Studio",
+        time: "10 min",
+        youllBeAbleTo: "start a piece of your own in Studio and find your way around.",
+        whereYoureHeadedAlt:
+            "Aleatory Studio with a new piece open: the code on one side, the preview and sixteen versions on the other.",
+        referenceImage: "/bridge/ref/span-7.png",
+        intro: "Studio is a full workspace in your browser. Your pieces save in this browser as you work, and you can export them as files at any time. Start a piece of your own from a starter template. Pick the one closest to how you already work.",
+        mode: "steps",
+        steps: [
+            {
+                id: "s7-create",
+                text: "Pick a template and create your piece.",
+                highlightVars: [],
+            },
+            {
+                id: "s7-tour",
+                text: "Take the Studio tour.",
+                highlightVars: [],
+            },
+        ],
+        quiz: {
+            question: "Where are your Studio drafts saved?",
+            options: [
+                {
+                    id: "browser",
+                    label: "In this browser, and I can export them as files",
+                    correct: true,
+                    feedback: "Right. They're private to this browser until you export or publish.",
+                },
+                {
+                    id: "servers",
+                    label: "On Aleatory's servers",
+                    correct: false,
+                    feedback:
+                        "They stay in your browser. Export a file to keep a copy anywhere else.",
+                },
+            ],
+        },
+        whatYouLearned: "Studio is a complete workspace, and you have a piece of your own in it.",
+        glossaryTerms: ["template"],
+    },
+    {
+        number: 8,
+        slug: "08-your-own-computer",
+        title: "Your own computer",
+        time: "15 min",
+        youllBeAbleTo: "run and edit your piece on your own computer.",
+        intro: "Studio is all you need, and if you're happy in the browser, you can skip this step. Many artists like working on their own computer, with an editor they can set up their way. Here's how to set that up for Aleatory. It takes two free installs and one download.",
+        mode: "steps",
+        steps: [
+            {
+                id: "s8-download",
+                text: "Download your starter kit.",
+                highlightVars: [],
+            },
+            {
+                id: "s8-running",
+                text: "Get it running: your piece draws at localhost:4321.",
+                highlightVars: [],
+            },
+        ],
+        quiz: {
+            question:
+                "You change a color in VS Code and save. The browser still shows the old color. What now?",
+            options: [
+                {
+                    id: "refresh",
+                    label: "Refresh the browser",
+                    correct: true,
+                    feedback: "Right. Save, then refresh.",
+                },
+                {
+                    id: "restart",
+                    label: "Restart Node.js",
+                    correct: false,
+                    feedback: "The server keeps running. Save, then refresh the browser.",
+                },
+            ],
+        },
+        whatYouLearned: "You have a workspace of your own, in Studio, on your computer, or both.",
+        glossaryTerms: ["starter-kit", "terminal"],
     },
 ] as const;
 
 export const BRIDGE_DONE = {
-    title: "You crossed.",
-    body: "You've published a generative piece on Aleatory. It lives on the blockchain, it makes a new artwork for every collector, and every one of them is yours.",
-    buttons: {
-        view: "View your piece",
-        share: "Share it",
-        genuary: "Enter Genuary",
-        another: "Make another",
-    },
-    below: "Want to keep going? The full Studio and starter templates are open to you, and our Discord is where artists share what they're making.",
-    shareLine: "I just published my first generative piece on Aleatory",
-    notPublished: {
-        title: "Almost there.",
-        body: "Publish your piece from Studio and you'll land back here.",
-        button: "Open your piece in Studio",
-    },
-} as const;
-
-export const BRIDGE_LOCAL = {
-    title: "Work offline",
-    lead: "Prefer your own computer? Everything in the Bridge works there too.",
-    compactNotice:
-        "These steps are for a computer. Everything else in the Bridge works right here on your phone.",
-    zipHref: "/bridge/aleatory-bridge-sketches.zip",
-    steps: [
-        "Download the starter sketches: one zip, eight files.",
-        "Unzip and open any file in your browser. It draws right away. Add ?seed=hello to the end of the address to see a different seed.",
-        "To edit, open the file in a free code editor such as VS Code, save, and refresh the browser.",
-        "When it's ready, use Import in Studio and publish from there.",
+    title: "You're set up.",
+    body: "You know how a generative piece works, from a single circle to a complete file, and you have a workspace of your own with a piece started in it. Everything from here is your work.",
+    primaryWithDraft: "Open my piece",
+    primaryWithoutDraft: "Start a piece in Studio",
+    nextLinks: [
+        {
+            title: "How alea works",
+            href: "/docs/interface",
+            description: "Every tool your code can use, in detail.",
+        },
+        {
+            title: "Libraries",
+            href: "/docs/libraries",
+            description: "Use p5.js, three.js and more without breaking the rules.",
+        },
+        {
+            title: "Params",
+            href: "/docs/params",
+            description: "Let collectors choose settings at mint.",
+        },
+        {
+            title: "Starter kits",
+            href: "/templates",
+            description: "Every template, for every way of working.",
+        },
     ] as const,
-    closingPrefix: "Want to go further? The full toolkit is in our",
-    closingLink: "documentation",
+    shareLine: "From digital artist to generative artist, on Aleatory",
+    genuaryLine: "Genuary is on. Make something for today's prompt.",
 } as const;
 
 export const BRIDGE_CONTEXT = {
     label: "Copy Aleatory context",
     note: "Using an AI assistant? Paste this in first so it knows how Aleatory pieces work.",
+    step8Note: "Paste this in before your first question.",
     copied: "Copied.",
 } as const;
 

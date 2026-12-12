@@ -16,7 +16,7 @@ export interface BridgeCheckResult {
 }
 
 export const BRIDGE_QUICK_CHECKS_NOTE =
-    "These are quick checks of your code. Before you publish, Studio runs the full test, drawing your piece twice to make sure it comes out the same.";
+    "These checks read your code instantly. Studio's checks go further, drawing your piece twice to make sure it comes out the same.";
 
 function extractEditableRegion(html: string): string {
     const markerIdx = html.indexOf(BRIDGE_SETUP_MARKER);
