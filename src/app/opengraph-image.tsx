@@ -108,10 +108,10 @@ export default async function Image() {
                 <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
                     <div
                         style={{
-                            fontSize: 64,
+                            fontSize: 54,
                             fontWeight: 700,
-                            lineHeight: 1.04,
-                            letterSpacing: -2,
+                            lineHeight: 1.06,
+                            letterSpacing: -1.5,
                         }}
                     >
                         {HOME_COPY.hero.headline}

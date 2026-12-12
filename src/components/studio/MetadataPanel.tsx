@@ -5,6 +5,7 @@ import { checkDraftDetails, type Draft } from "@/lib/draft";
 import type { ParamSpec } from "@/lib/params";
 import { CoverPicker } from "./CoverPicker";
 import { TagInput } from "./TagInput";
+import { GenuaryEntryToggle } from "./GenuaryEntryToggle";
 import { declaredIn } from "@/lib/libraries";
 
 export function MetadataPanel({
@@ -82,6 +83,7 @@ export function MetadataPanel({
             >
                 <TagInput tags={draft.tags ?? []} onChange={(tags) => onUpdate({ tags })} />
             </Field>
+            <GenuaryEntryToggle tags={draft.tags ?? []} onChange={(tags) => onUpdate({ tags })} />
 
             <Field
                 label="Name a piece from a trait (optional)"

@@ -13,14 +13,14 @@ import type { GeneratorSummary } from "./generator";
 
 export const HOME_COPY = {
     meta: {
-        title: `${BRAND.name}: One artwork. Endless originals.`,
+        title: `${BRAND.name}: Art written in code. Drawn by chance.`,
         description:
-            "Fully on-chain generative art on Tezos. Collect a one-of-a-kind piece drawn just for you, or make generative art of your own.",
+            "Stored on Tezos, rendering forever. Collect a one-of-a-kind piece drawn just for you, or make generative art of your own.",
     },
     skipToDoors: "Skip to Collect and Make",
     hero: {
-        headline: "One artwork. Endless originals.",
-        subline: "Fully on-chain generative art on Tezos.",
+        headline: "Art written in code. Drawn by chance.",
+        subline: "Stored on Tezos, rendering forever.",
         newSeedLabel: "New seed",
         fallbackTitle: "The Bridge: Wobble Grid",
         fallbackArtist: BRAND.name,

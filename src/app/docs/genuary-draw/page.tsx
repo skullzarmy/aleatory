@@ -22,7 +22,7 @@ export default function GenuaryDrawDocPage() {
                 Genuary 2027
             </Link>
             <Link href="/docs/genuary-tags" className="underline hover:text-foreground">
-                Tag spec
+                Entry spec
             </Link>
         </DocPage>
     );

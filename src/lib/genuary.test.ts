@@ -10,10 +10,14 @@ import { BRAND } from "./config";
 import {
     GENUARY,
     GENUARY_TAG,
+    applyGenuaryPrefill,
     dayCutoffIso,
+    evaluateGenuaryEntry,
     formatDayTag,
     formatTotalPoolLine,
+    genuaryEntryDay,
     getGenuaryClockState,
+    hasGenuaryTag,
     parseGenuaryDay,
 } from "./genuary";
 import {
@@ -145,6 +149,101 @@ test("copy constraints: hero <= 20 words, no jargon above FAQ, no em dashes", ()
         "Genuary copy must not claim tags are permanent or cannot be added after publishing",
     );
     assert.ok(!/\bfinale\b/i.test(allGenuaryCopy), "Genuary copy must use grand prize");
+    assert.equal(GENUARY.howToEnter.steps[1].title, "Add the tag genuary27.");
+    assert.deepEqual([...GENUARY.howToEnter.exampleTags], [GENUARY_TAG]);
+    assert.equal(GENUARY.howToEnter.exampleLabel, "Click to copy");
+    const entryFaq = GENUARY.faq.items.find((i) => i.id === "entry");
+    assert.equal(entryFaq?.link?.label, "Read the entry spec");
+});
+
+test("genuaryEntryDay enforces UTC seal-day boundaries on Dec 31, Jan 1, Jan 31, and Feb 1", () => {
+    assert.equal(genuaryEntryDay("2026-12-31T23:59:59Z"), null);
+    assert.equal(genuaryEntryDay("2027-01-01T00:00:00Z"), 1);
+    assert.equal(genuaryEntryDay("2027-01-01T23:59:59Z"), 1);
+    assert.equal(genuaryEntryDay("2027-01-03T14:22:00Z"), 3);
+    assert.equal(genuaryEntryDay("2027-01-31T00:00:00Z"), 31);
+    assert.equal(genuaryEntryDay("2027-01-31T23:59:59Z"), 31);
+    assert.equal(genuaryEntryDay("2027-02-01T00:00:00Z"), null);
+    assert.equal(genuaryEntryDay(null), null);
+    assert.equal(genuaryEntryDay("not-a-date"), null);
+});
+
+test("hasGenuaryTag normalizes case, whitespace, and enforces the 10-tag ceiling", () => {
+    assert.equal(hasGenuaryTag(["genuary27"]), true);
+    assert.equal(hasGenuaryTag(["  GENUARY27  "]), true);
+    assert.equal(hasGenuaryTag(["art", "GeNuArY27", "tezos"]), true);
+    assert.equal(hasGenuaryTag(["day-01"]), false);
+    assert.equal(hasGenuaryTag(null), false);
+    const overflowing = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10", GENUARY_TAG];
+    assert.equal(hasGenuaryTag(overflowing), false);
+});
+
+test("evaluateGenuaryEntry uses seal day over disagreeing day tag, rejects post-cutoff tag, and excludes blocklisted generators", () => {
+    // Day tag says day-01, sealed on Jan 3 UTC -> counts for Day 3.
+    const disagree = evaluateGenuaryEntry({
+        address: "KT1EntryOne",
+        sealedAtIso: "2027-01-03T12:00:00Z",
+        tagsAtCutoff: ["genuary27", "day-01"],
+        blocked: new Set(),
+    });
+    assert.deepEqual(disagree, { eligible: true, day: 3, browseDay: 1 });
+
+    // Tag-only entry without day-NN still counts for its seal day.
+    const singleTag = evaluateGenuaryEntry({
+        address: "KT1EntryTwo",
+        sealedAtIso: "2027-01-07T00:00:00Z",
+        tagsAtCutoff: ["GENUARY27"],
+        blocked: new Set(),
+    });
+    assert.deepEqual(singleTag, { eligible: true, day: 7, browseDay: null });
+
+    // Tag added after cutoff means cutoff snapshot lacked genuary27 -> not an entry.
+    const afterCutoff = evaluateGenuaryEntry({
+        address: "KT1LateTag",
+        sealedAtIso: "2027-01-05T18:00:00Z",
+        tagsAtCutoff: ["generative"],
+        blocked: new Set(),
+    });
+    assert.deepEqual(afterCutoff, {
+        eligible: false,
+        reason: "Missing tag at cutoff",
+        day: 5,
+    });
+
+    // Blocklisted generator is excluded with reason "Blocklisted".
+    const blocked = evaluateGenuaryEntry({
+        address: "KT1BlockedGen",
+        sealedAtIso: "2027-01-05T18:00:00Z",
+        tagsAtCutoff: ["genuary27"],
+        blocked: new Set(["KT1BlockedGen"]),
+    });
+    assert.deepEqual(blocked, {
+        eligible: false,
+        reason: "Blocklisted",
+        day: 5,
+    });
+});
+
+test("applyGenuaryPrefill handles 2+ free slots, 1 free slot, 0 free slots, and unchecking", () => {
+    const jan7 = new Date("2027-01-07T15:30:00Z");
+
+    const twoFree = applyGenuaryPrefill(["generative"], true, jan7);
+    assert.equal(twoFree.error, null);
+    assert.deepEqual(twoFree.tags, ["generative", "genuary27", "day-07"]);
+
+    const nineTags = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"];
+    const oneFree = applyGenuaryPrefill(nineTags, true, jan7);
+    assert.equal(oneFree.error, null);
+    assert.deepEqual(oneFree.tags, [...nineTags, "genuary27"]);
+
+    const tenTags = [...nineTags, "t10"];
+    const zeroFree = applyGenuaryPrefill(tenTags, true, jan7);
+    assert.equal(zeroFree.error, "Genuary needs 1 tag slot. Remove a tag to add genuary27.");
+    assert.deepEqual(zeroFree.tags, tenTags);
+
+    const unchecked = applyGenuaryPrefill(["generative", "genuary27", "day-07"], false, jan7);
+    assert.equal(unchecked.error, null);
+    assert.deepEqual(unchecked.tags, ["generative", "day-07"]);
 });
 
 test("formatDayTag zero-pads days 1 through 31", () => {
