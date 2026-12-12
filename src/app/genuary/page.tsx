@@ -153,24 +153,18 @@ export default function GenuaryPage() {
                         </p>
                     </div>
                     <div className="flex shrink-0 flex-wrap gap-2.5">
-                        <a
+                        <Link
                             href={GENUARY.links.tagSpec}
-                            target="_blank"
-                            rel="noreferrer"
                             className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
                         >
                             {GENUARY.openByDesign.tagSpecLabel}
-                            <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                        </a>
-                        <a
+                        </Link>
+                        <Link
                             href={GENUARY.links.drawSpec}
-                            target="_blank"
-                            rel="noreferrer"
                             className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
                         >
                             {GENUARY.openByDesign.drawMethodLabel}
-                            <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                        </a>
+                        </Link>
                     </div>
                 </div>
             </section>

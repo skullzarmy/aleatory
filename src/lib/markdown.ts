@@ -75,7 +75,7 @@ export function renderMarkdown(source: string): RenderedDoc {
             while (i < lines.length && !/^```/.test(lines[i])) body.push(lines[i++]);
             i++;
             out.push(
-                `<pre class="my-4 overflow-x-auto rounded-lg border border-border bg-muted/50 p-4"><code class="font-mono text-xs leading-relaxed">${escape(
+                `<pre tabindex="0" class="my-4 overflow-x-auto rounded-lg border border-border bg-muted/50 p-4"><code class="font-mono text-xs leading-relaxed">${escape(
                     body.join("\n"),
                 )}</code></pre>`,
             );

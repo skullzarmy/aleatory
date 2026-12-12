@@ -37,12 +37,12 @@ export async function DocPage({
                         <p className="mb-2 text-[10px] uppercase tracking-wide text-muted-foreground">
                             Contents
                         </p>
-                        <ul className="space-y-1.5">
+                        <ul className="space-y-0.5">
                             {sections.map((h) => (
                                 <li key={h.id}>
                                     <a
                                         href={`#${h.id}`}
-                                        className="block text-xs leading-snug text-muted-foreground hover:text-foreground"
+                                        className="block min-h-[24px] py-1 text-xs leading-snug text-muted-foreground hover:text-foreground"
                                     >
                                         {h.text}
                                     </a>

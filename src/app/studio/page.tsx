@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DraftList } from "@/components/studio/DraftList";
+import { StudioTourLink } from "@/components/studio/StudioTourLink";
 
 export const metadata: Metadata = {
     alternates: { canonical: "/studio" },
@@ -18,7 +19,10 @@ export default function StudioPage() {
         <div className="mx-auto max-w-4xl px-4 py-8">
             <header className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                    <h1 className="text-xl font-semibold tracking-tight">Studio</h1>
+                    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                        <h1 className="text-xl font-semibold tracking-tight">Studio</h1>
+                        <StudioTourLink />
+                    </div>
                     <p className="mt-2 max-w-prose text-sm text-muted-foreground">
                         Write a generator, explore what it makes, and publish it to a contract you
                         own.

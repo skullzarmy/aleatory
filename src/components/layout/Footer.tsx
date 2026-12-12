@@ -13,6 +13,7 @@ const COLUMNS = [
         heading: "Learn",
         links: [
             { href: "/about", label: "About" },
+            { href: "/bridge", label: "The Bridge" },
             { href: "/tezos", label: "New to Tezos" },
             { href: "/contracts", label: "Contracts" },
         ],

@@ -60,16 +60,29 @@ export function HowToEnter() {
                             .
                         </p>
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                        No wallet yet?{" "}
-                        <Link
-                            href="/tezos"
-                            className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
-                        >
-                            Start here
-                        </Link>
-                        .
-                    </p>
+                    <div className="space-y-1 text-xs text-muted-foreground">
+                        <p>
+                            Never written code?{" "}
+                            <Link
+                                href="/bridge"
+                                aria-label="Start here with The Bridge"
+                                className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
+                            >
+                                Start here.
+                            </Link>
+                        </p>
+                        <p>
+                            No wallet yet?{" "}
+                            <Link
+                                href="/tezos"
+                                aria-label="Start here with New to Tezos"
+                                className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
+                            >
+                                Start here
+                            </Link>
+                            .
+                        </p>
+                    </div>
                 </li>
 
                 <li className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card-background p-6">

@@ -53,9 +53,9 @@ next-env.d.ts
 out/
 tsconfig.tsbuildinfo
 
-# Starter kits, assembled by scripts/build-templates.mts on prebuild.
-# The templates they contain are the source and are tracked.
+# Starter kits and Bridge offline sketches, assembled on prebuild.
 public/templates/*.zip
+public/bridge/*.zip
 
 # Local Netlify folder
 .netlify

@@ -53,6 +53,18 @@ const DOCS = [
         who: "For operators",
         blurb: "A provider draws the image for every piece minted from a generator that names it. Anyone can run one, listing is free, and this is what it takes.",
     },
+    {
+        href: "/docs/genuary-tags",
+        title: "Genuary 2027 tag spec",
+        who: "For Genuary entrants",
+        blurb: "The public tag format, cutoff-block rules, and collaboration crediting used to count Genuary 2027 entries directly from chain state.",
+    },
+    {
+        href: "/docs/genuary-draw",
+        title: "Genuary 2027 draw method",
+        who: "For anyone verifying draws",
+        blurb: "The deterministic daily random draw formula, Tezos block hash seeding, rollover rules, and reproducible audit output.",
+    },
 ];
 
 export default function DocsPage() {

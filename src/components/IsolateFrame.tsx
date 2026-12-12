@@ -22,6 +22,7 @@ export function IsolateFrame({
     maxDpr,
     className,
     title = "Piece",
+    decorative = false,
     onReady,
     onViolation,
     onError,
@@ -46,6 +47,8 @@ export function IsolateFrame({
     maxDpr?: number;
     className?: string;
     title?: string;
+    /** Hide from assistive technology and remove from tab order when wrapped in an accessible button. */
+    decorative?: boolean;
     onReady?: (detail: {
         digest: string;
         image: string | null;
@@ -144,7 +147,10 @@ export function IsolateFrame({
             key={nonce}
             ref={ref}
             src={ISOLATE_ORIGIN}
-            title={title}
+            title={decorative ? undefined : title}
+            aria-hidden={decorative ? true : undefined}
+            tabIndex={decorative ? -1 : undefined}
+            role={decorative ? "presentation" : undefined}
             sandbox={
                 liveClock
                     ? "allow-scripts allow-downloads allow-pointer-lock"

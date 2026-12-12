@@ -83,8 +83,8 @@ export const GENUARY = {
 
     /** Public specs, partner handles, and follow URLs. */
     links: {
-        tagSpec: `${BRAND.repo}/blob/main/docs/genuary/tags.md`,
-        drawSpec: `${BRAND.repo}/blob/main/docs/genuary/draw.md`,
+        tagSpec: "/docs/genuary-tags",
+        drawSpec: "/docs/genuary-draw",
         // Primary channel where daily prompts are posted; swap here if needed.
         dailyPromptsHref: BRAND.x,
         artOnTezos: {
@@ -251,8 +251,8 @@ export const GENUARY = {
                 answer: `One generator with both ${GENUARY_TAG} and a day tag (day-01 through day-31), sealed on or after Jan 1 00:00 UTC. We count entries from the blockchain at the end of each day (00:00 UTC), so a generator counts for the first day it qualifies, once. Matching is case-insensitive and trimmed, a generator with several day tags counts for its lowest day, and collaborations credit every confirmed creator.`,
                 link: {
                     label: "Read the tag spec",
-                    href: `${BRAND.repo}/blob/main/docs/genuary/tags.md`,
-                    external: true,
+                    href: "/docs/genuary-tags",
+                    external: false,
                 },
             },
             {

@@ -57,6 +57,15 @@ export function DraftList() {
                 >
                     New generator
                 </Link>
+                <p className="mt-4 text-xs text-muted-foreground">
+                    New to generative art?{" "}
+                    <Link
+                        href="/bridge"
+                        className="font-medium text-foreground underline underline-offset-4 hover:text-alea-600 dark:hover:text-alea-300"
+                    >
+                        Take the Bridge.
+                    </Link>
+                </p>
             </div>
         );
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { X, ArrowRight, RotateCw, AlertCircle, CheckCircle2 } from "lucide-react";
 import type { Draft } from "@/lib/draft";
 import type { ParamSpec } from "@/lib/params";
@@ -29,6 +29,18 @@ export function PreflightModal({
     const [running, setRunning] = useState(false);
     const [hasRun, setHasRun] = useState(false);
     const [coverConfirmed, setCoverConfirmed] = useState(false);
+    const closeBtnRef = useRef<HTMLButtonElement>(null);
+    const returnFocusRef = useRef<HTMLElement | null>(null);
+
+    useEffect(() => {
+        if (open) {
+            returnFocusRef.current = document.activeElement as HTMLElement | null;
+            window.setTimeout(() => closeBtnRef.current?.focus(), 0);
+        } else if (returnFocusRef.current) {
+            returnFocusRef.current.focus();
+            returnFocusRef.current = null;
+        }
+    }, [open]);
 
     const run = useCallback(async () => {
         setRunning(true);
@@ -96,7 +108,7 @@ export function PreflightModal({
                 className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col rounded-xl border border-border bg-card shadow-2xl"
                 onClick={(e) => e.stopPropagation()}
             >
-                <div className="flex shrink-0 items-start justify-between gap-4 p-6 pb-4">
+                <div className="flex shrink-0 items-start justify-between gap-4 p-4 pb-3 sm:p-6 sm:pb-4">
                     <div>
                         <h2 id="preflight-title" className="text-lg font-semibold tracking-tight">
                             Pre-flight checks
@@ -106,16 +118,17 @@ export function PreflightModal({
                         </p>
                     </div>
                     <button
+                        ref={closeBtnRef}
                         type="button"
                         onClick={onClose}
-                        className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        className="inline-flex items-center justify-center rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-foreground coarse-touch-target"
                         aria-label="Close"
                     >
                         <X size={18} aria-hidden />
                     </button>
                 </div>
 
-                <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-4">
+                <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 sm:px-6">
                     <ul className="divide-y divide-border rounded-lg border border-border">
                         {checks.map((c) => (
                             <li key={c.id} className="flex gap-3 px-4 py-2.5">
@@ -162,7 +175,10 @@ export function PreflightModal({
                     )}
 
                     {hasFailed && !running && (
-                        <div className="flex items-start gap-2.5 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+                        <div
+                            role="alert"
+                            className="flex items-start gap-2.5 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
+                        >
                             <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden />
                             <div>
                                 <p className="font-semibold">Pre-flight checks failed</p>
@@ -234,22 +250,22 @@ export function PreflightModal({
                     </label>
                 </div>
 
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border p-6 pt-4">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border p-4 pt-3 sm:p-6 sm:pt-4">
                     <button
                         type="button"
                         onClick={() => void run()}
                         disabled={running}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-accent disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-accent disabled:opacity-50 coarse-touch-target"
                     >
                         <RotateCw size={13} className={running ? "animate-spin" : ""} aria-hidden />
                         {running ? "Checking…" : "Run again"}
                     </button>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                         <button
                             type="button"
                             onClick={onClose}
-                            className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent"
+                            className="rounded-md border border-border px-3 py-2 text-xs hover:bg-accent coarse-touch-target"
                         >
                             Back to editor
                         </button>
@@ -257,7 +273,7 @@ export function PreflightModal({
                             type="button"
                             onClick={onProceed}
                             disabled={!hasPassed || running || !coverConfirmed}
-                            className="inline-flex items-center gap-1.5 rounded-md bg-alea-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-alea-700 disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 rounded-md bg-alea-600 px-4 py-2 text-xs font-medium text-white hover:bg-alea-700 disabled:opacity-50 coarse-touch-target"
                         >
                             Continue to publish
                             <ArrowRight size={13} aria-hidden />
