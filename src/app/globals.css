@@ -493,6 +493,71 @@ body {
             scroll-behavior: smooth;
         }
     }
+
+    /* Infinite gallery mosaic rows on the Collect door preview.
+       Static by default; continuous drift opts in only without reduced motion. */
+    .collect-grid-mask {
+        -webkit-mask-image: linear-gradient(
+            to right,
+            transparent 0%,
+            black 7%,
+            black 93%,
+            transparent 100%
+        );
+        mask-image: linear-gradient(
+            to right,
+            transparent 0%,
+            black 7%,
+            black 93%,
+            transparent 100%
+        );
+    }
+
+    .collect-grid-track-left,
+    .collect-grid-track-right {
+        display: flex;
+        width: max-content;
+        will-change: transform;
+    }
+
+    .collect-grid-track-right {
+        transform: translate3d(-28px, 0, 0);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .collect-grid-track-left {
+            animation: collect-marquee-left 42s linear infinite;
+        }
+
+        .collect-grid-track-right {
+            animation: collect-marquee-right 50s linear infinite;
+        }
+
+        .collect-grid-paused .collect-grid-track-left,
+        .collect-grid-paused .collect-grid-track-right,
+        .collect-grid-stage:hover .collect-grid-track-left,
+        .collect-grid-stage:hover .collect-grid-track-right {
+            animation-play-state: paused;
+        }
+    }
+
+    @keyframes collect-marquee-left {
+        from {
+            transform: translate3d(0, 0, 0);
+        }
+        to {
+            transform: translate3d(-50%, 0, 0);
+        }
+    }
+
+    @keyframes collect-marquee-right {
+        from {
+            transform: translate3d(-50%, 0, 0);
+        }
+        to {
+            transform: translate3d(0, 0, 0);
+        }
+    }
 }
 
 /* CodeMirror's oneDark theme injects unlayered rules whose gutter (#7d8799 on #282c34, 3.86:1)

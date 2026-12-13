@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Pause, Play } from "lucide-react";
 import { useWallet } from "@/context/WalletContext";
 import {
     DEFAULT_DOOR_BRANCHES,
@@ -12,6 +13,19 @@ import {
 } from "@/lib/home-copy";
 
 const WOBBLE_STEPS = [0, 12, 25] as const;
+const MOSAIC_TILES_PER_ROW = 10;
+const FALLBACK_SWATCHES = [
+    "#fef3c7",
+    "#fde68a",
+    "#f59e0b",
+    "#b45309",
+    "#d97706",
+    "#78350f",
+    "#fbbf24",
+    "#fcd34d",
+    "#92400e",
+    "#fffbeb",
+] as const;
 
 /** Deterministic PRNG (mulberry32) so the Make preview redraws the same grid as wobble steps. */
 function mulberry32(seed: number) {
@@ -64,6 +78,55 @@ function drawWobbleGrid(canvas: HTMLCanvasElement, wobble: number) {
     ctx.restore();
 }
 
+function buildMosaicRow(covers: readonly string[], offset: number): (string | null)[] {
+    if (covers.length === 0) {
+        return Array.from({ length: MOSAIC_TILES_PER_ROW }, () => null);
+    }
+    return Array.from(
+        { length: MOSAIC_TILES_PER_ROW },
+        (_, i) => covers[(offset + i) % covers.length] ?? null,
+    );
+}
+
+function MosaicTile({ src, fallbackIdx }: { src: string | null; fallbackIdx: number }) {
+    return (
+        <div className="relative h-[52px] w-[52px] shrink-0 overflow-hidden rounded-[5px] bg-muted ring-1 ring-inset ring-black/10 sm:h-[56px] sm:w-[56px] dark:ring-white/10">
+            {src ? (
+                src.startsWith("/") ? (
+                    <Image
+                        src={src}
+                        alt=""
+                        width={64}
+                        height={64}
+                        sizes="64px"
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover"
+                    />
+                ) : (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                        src={src}
+                        alt=""
+                        width={64}
+                        height={64}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover"
+                    />
+                )
+            ) : (
+                <div
+                    className="h-full w-full"
+                    style={{
+                        backgroundColor: FALLBACK_SWATCHES[fallbackIdx % FALLBACK_SWATCHES.length],
+                    }}
+                />
+            )}
+        </div>
+    );
+}
+
 function CollectPreview({
     covers,
     active,
@@ -73,60 +136,66 @@ function CollectPreview({
     active: boolean;
     reducedMotion: boolean;
 }) {
-    const [slots, setSlots] = useState<string[]>(() => covers.slice(0, 4));
-    const nextCoverIdx = useRef(4);
-    const nextTileIdx = useRef(0);
+    const [paused, setPaused] = useState(false);
 
-    useEffect(() => {
-        if (!active || reducedMotion || covers.length <= 4) return;
-        const id = window.setInterval(() => {
-            const tile = nextTileIdx.current % 4;
-            nextTileIdx.current++;
-            const replacement = covers[nextCoverIdx.current % covers.length];
-            nextCoverIdx.current++;
-            setSlots((prev) => prev.map((src, i) => (i === tile ? replacement : src)));
-        }, 4_000);
-        return () => window.clearInterval(id);
-    }, [active, reducedMotion, covers]);
+    const { topRow, bottomRow } = useMemo(() => {
+        const secondOffset =
+            covers.length >= MOSAIC_TILES_PER_ROW * 2
+                ? MOSAIC_TILES_PER_ROW
+                : Math.max(1, Math.floor(covers.length / 2));
+        return {
+            topRow: buildMosaicRow(covers, 0),
+            bottomRow: buildMosaicRow(covers, secondOffset),
+        };
+    }, [covers]);
+
+    const isPaused = !active || reducedMotion || paused;
 
     return (
         <div
-            aria-hidden="true"
-            className="flex h-[124px] w-full items-center justify-center rounded-lg border border-border/70 bg-card-background/85 p-2 sm:h-[132px]"
+            className={`collect-grid-stage relative h-[124px] w-full overflow-hidden rounded-lg border border-border/70 bg-card-background/85 sm:h-[132px] ${
+                isPaused ? "collect-grid-paused" : ""
+            }`}
         >
-            <div className="grid h-[108px] w-[108px] grid-cols-2 grid-rows-2 gap-1.5 sm:h-[116px] sm:w-[116px]">
-                {[0, 1, 2, 3].map((i) => {
-                    const src = slots[i];
-                    return (
-                        <div key={i} className="relative overflow-hidden rounded bg-muted">
-                            {src ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                    key={src}
-                                    src={src}
-                                    alt=""
-                                    width={120}
-                                    height={120}
-                                    loading="lazy"
-                                    className="h-full w-full object-cover animate-in fade-in-0 duration-500"
-                                />
-                            ) : (
-                                <div
-                                    className="h-full w-full"
-                                    style={{
-                                        backgroundColor: [
-                                            "#fef3c7",
-                                            "#fde68a",
-                                            "#f59e0b",
-                                            "#b45309",
-                                        ][i],
-                                    }}
-                                />
-                            )}
+            <div
+                aria-hidden="true"
+                className="collect-grid-mask flex h-full w-full flex-col justify-center gap-1.5 py-1.5"
+            >
+                <div className="collect-grid-track-left">
+                    {[0, 1].map((copy) => (
+                        <div key={copy} className="flex shrink-0 gap-1.5 pr-1.5">
+                            {topRow.map((src, i) => (
+                                <MosaicTile key={`t-${copy}-${i}`} src={src} fallbackIdx={i} />
+                            ))}
                         </div>
-                    );
-                })}
+                    ))}
+                </div>
+
+                <div className="collect-grid-track-right">
+                    {[0, 1].map((copy) => (
+                        <div key={copy} className="flex shrink-0 gap-1.5 pr-1.5">
+                            {bottomRow.map((src, i) => (
+                                <MosaicTile key={`b-${copy}-${i}`} src={src} fallbackIdx={i + 5} />
+                            ))}
+                        </div>
+                    ))}
+                </div>
             </div>
+
+            {!reducedMotion && (
+                <button
+                    type="button"
+                    onClick={() => setPaused((p) => !p)}
+                    aria-label={paused ? "Play artwork grid" : "Pause artwork grid"}
+                    className="coarse-touch-target absolute bottom-1.5 right-1.5 inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-card-background/95 text-foreground shadow-sm transition-opacity hover:bg-card-background"
+                >
+                    {paused ? (
+                        <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                        <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                </button>
+            )}
         </div>
     );
 }

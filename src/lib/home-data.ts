@@ -83,17 +83,34 @@ async function fetchHomeDataLive(): Promise<HomePageData> {
     const plazaGenerators = pickPlazaGenerators(generators, 8);
     const mintsToday = countMintsLast24h(recentPieces, nowMs);
 
+    // Gather up to 20 visually diverse covers for the Collect infinite grid:
+    // at most 2 recent pieces per generator first so one mint burst doesn't dominate.
     const coverSet = new Set<string>();
+    const perGenerator = new Map<string, number>();
     for (const p of recentPieces) {
-        if (!p.pending && p.imageUrl) {
-            coverSet.add(p.imageUrl);
-            if (coverSet.size >= 16) break;
+        if (p.pending || !p.imageUrl) continue;
+        const count = perGenerator.get(p.contract) ?? 0;
+        if (count >= 2) continue;
+        perGenerator.set(p.contract, count + 1);
+        coverSet.add(p.imageUrl);
+        if (coverSet.size >= 20) break;
+    }
+    if (coverSet.size < 20) {
+        for (const g of plazaGenerators) {
+            if (g.coverOk && g.coverUrl) coverSet.add(g.coverUrl);
+            if (coverSet.size >= 20) break;
         }
     }
-    if (coverSet.size < 4) {
-        for (const g of plazaGenerators) {
-            if (g.coverUrl) coverSet.add(g.coverUrl);
-            if (coverSet.size >= 8) break;
+    if (coverSet.size < 20) {
+        for (const g of generators) {
+            if (!g.paused && g.sealed && g.coverOk && g.coverUrl) coverSet.add(g.coverUrl);
+            if (coverSet.size >= 20) break;
+        }
+    }
+    if (coverSet.size < 20) {
+        for (const p of recentPieces) {
+            if (!p.pending && p.imageUrl) coverSet.add(p.imageUrl);
+            if (coverSet.size >= 20) break;
         }
     }
     const recentCovers = [...coverSet];
