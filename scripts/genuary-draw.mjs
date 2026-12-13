@@ -76,11 +76,17 @@ async function fetchJson(url) {
     return res.json();
 }
 
+const BLOCKLIST_PATTERNS = {
+    mainnet: /mainnet:\s*\[([\s\S]*?)\]/m,
+    shadownet: /shadownet:\s*\[([\s\S]*?)\]/m,
+};
+
 function loadStaticBlocklist(network) {
     try {
+        const blockRe = BLOCKLIST_PATTERNS[network];
+        if (!blockRe) return new Set();
         const here = dirname(fileURLToPath(import.meta.url));
         const src = readFileSync(join(here, "..", "src", "lib", "blocklist.ts"), "utf8");
-        const blockRe = new RegExp(`${network}:\\s*\\[([\\s\\S]*?)\\]`, "m");
         const match = blockRe.exec(src);
         if (!match) return new Set();
         const addrs = [...match[1].matchAll(/"(KT1[1-9A-HJ-NP-Za-km-z]{33})"/g)].map((m) => m[1]);
