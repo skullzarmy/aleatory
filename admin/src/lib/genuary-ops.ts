@@ -429,7 +429,19 @@ export async function prepareAwardPayout(
                     }
                     const foundPrior = await checkHistoryOnChain(history);
                     if (foundPrior) {
-                        return { next: foundPrior, result: { foundOnChain: true } };
+                        const updatedHistory = [
+                            ...history,
+                            toCancelledSnapshot(
+                                current,
+                                preparedAt,
+                                actor,
+                                "Superseded by earlier exported batch confirmed on chain",
+                            ),
+                        ];
+                        return {
+                            next: { ...foundPrior, history: updatedHistory },
+                            result: { foundOnChain: true },
+                        };
                     }
                     history = [
                         ...history,
@@ -450,7 +462,19 @@ export async function prepareAwardPayout(
                     }
                     const foundPrior = await checkHistoryOnChain(history);
                     if (foundPrior) {
-                        return { next: foundPrior, result: { foundOnChain: true } };
+                        const updatedHistory = [
+                            ...history,
+                            toCancelledSnapshot(
+                                current,
+                                preparedAt,
+                                actor,
+                                "Superseded by earlier exported batch confirmed on chain",
+                            ),
+                        ];
+                        return {
+                            next: { ...foundPrior, history: updatedHistory },
+                            result: { foundOnChain: true },
+                        };
                     }
                 }
             } else if (current.status === "needs-review") {
