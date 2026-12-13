@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { HOME_COPY } from "@/lib/home";
@@ -80,15 +81,26 @@ export function HomeHowItWorks({ sample }: { sample: HowItWorksSample }) {
                         className="group block h-[220px] min-w-0 overflow-hidden rounded-xl border border-border bg-card-background transition-colors hover:border-foreground/40"
                     >
                         {sample.pieceCoverUrl ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                                src={sample.pieceCoverUrl}
-                                alt={sample.pieceName}
-                                width={440}
-                                height={440}
-                                loading="lazy"
-                                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-                            />
+                            sample.pieceCoverUrl.startsWith("/") ? (
+                                <Image
+                                    src={sample.pieceCoverUrl}
+                                    alt={sample.pieceName}
+                                    width={440}
+                                    height={440}
+                                    sizes="(max-width: 1023px) 100vw, 33vw"
+                                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                                />
+                            ) : (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                    src={sample.pieceCoverUrl}
+                                    alt={sample.pieceName}
+                                    width={440}
+                                    height={440}
+                                    loading="lazy"
+                                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                                />
+                            )
                         ) : (
                             <span className="flex h-full items-center justify-center px-4 text-center text-sm font-medium text-muted-foreground">
                                 {sample.pieceName}

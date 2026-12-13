@@ -99,7 +99,8 @@ function MosaicTile({ src, fallbackIdx }: { src: string | null; fallbackIdx: num
                         width={64}
                         height={64}
                         sizes="64px"
-                        loading="lazy"
+                        loading="eager"
+                        fetchPriority="low"
                         decoding="async"
                         className="h-full w-full object-cover"
                     />
