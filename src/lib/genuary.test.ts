@@ -154,17 +154,28 @@ test("copy constraints: hero <= 20 words, no jargon above FAQ, no em dashes", ()
     assert.ok(!/\bfinale\b/i.test(allGenuaryCopy), "Genuary copy must use grand prize");
     assert.equal(
         GENUARY.howToEnter.steps[1].title,
-        "Add two tags: genuary27 and the day, like day-01.",
+        "Add the tag genuary27. A day tag like day-01 is optional, for browsing.",
     );
     assert.deepEqual([...GENUARY.howToEnter.exampleTags], [GENUARY_TAG, "day-01"]);
-    assert.equal(GENUARY.howToEnter.exampleLabel, "Your two tags");
+    assert.equal(GENUARY.howToEnter.exampleLabel, "Your tags");
     assert.equal(
         GENUARY.howToEnter.tip,
         "use the day you publish, in UTC. If the day tag doesn't match, your piece still counts for the day it was published.",
     );
+    const bridgeItem = GENUARY.whoItsFor.items.find((i) => i.text === "New to code?");
+    assert.deepEqual(bridgeItem && "link" in bridgeItem ? bridgeItem.link : null, {
+        label: "Start with The Bridge.",
+        href: "/bridge",
+    });
     const entryFaq = GENUARY.faq.items.find((i) => i.id === "entry");
     assert.equal(entryFaq?.link?.label, "Read the entry spec");
-    assert.ok(entryFaq?.answer.includes("Add the day tag too, like day-07"));
+    assert.ok(entryFaq?.answer.includes("You can also add a day tag, like day-07"));
+    const lateFaq = GENUARY.faq.items.find((i) => i.id === "late");
+    assert.ok(!lateFaq?.answer.includes("Dec 28"));
+    const payoutsFaq = GENUARY.faq.items.find((i) => i.id === "payouts");
+    assert.ok(payoutsFaq?.answer.includes("January 11, 18 and 25, and February 4"));
+    assert.ok(payoutsFaq?.answer.includes("February 8"));
+    assert.ok(!payoutsFaq?.answer.includes("within 7 days"));
 });
 
 test("currentGenuaryDayTag returns day-01 before Jan, day-NN in Jan, and day-31 after Jan", () => {
@@ -348,6 +359,7 @@ test("showRules flag defaults to false and free-entry copy matches official word
     assert.equal(GENUARY.rules.href, "/genuary/rules");
     assert.equal(GENUARY.rules.prefix, "No purchase necessary.");
     assert.equal(GENUARY.rules.linkLabel, "See the official rules.");
+    assert.ok(GENUARY_FREE_ENTRY_COPY.includes('with the subject "Genuary Day N",'));
     assert.ok(GENUARY_FREE_ENTRY_COPY.includes("One free entry per person per event day."));
     assert.ok(!GENUARY_FREE_ENTRY_COPY.includes("One free entry per address per day."));
 });

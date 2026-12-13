@@ -1657,6 +1657,25 @@ async function run() {
         }
     });
 
+    await test("scripts/genuary-draw.mjs reads canonical router addresses from contract/deployments/*.json", async () => {
+        const mod = (await import("../../scripts/genuary-draw.mjs")) as {
+            readDefaultRouter: (network: string) => string;
+        };
+        const mainnetDep = JSON.parse(
+            readFileSync("contract/deployments/mainnet.json", "utf8"),
+        ) as {
+            router: string;
+        };
+        const shadownetDep = JSON.parse(
+            readFileSync("contract/deployments/shadownet.json", "utf8"),
+        ) as { router: string };
+        assert.equal(mod.readDefaultRouter("mainnet"), mainnetDep.router);
+        assert.equal(mod.readDefaultRouter("shadownet"), shadownetDep.router);
+        assert.equal(mod.readDefaultRouter("mainnet"), "KT1HTY5RFTUai5K2Bh2LVySQvSid9Mx2dP4J");
+        assert.equal(mod.readDefaultRouter("shadownet"), "KT1LWD8kiuyVzkSUAHKVovw6ymsjHcKykADc");
+        assert.equal(mod.readDefaultRouter("unknown"), "");
+    });
+
     console.log(
         failures === 0 ? "\nAll Genuary Phase 3 checks passed.\n" : `\n${failures} failure(s).\n`,
     );

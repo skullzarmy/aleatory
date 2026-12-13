@@ -117,8 +117,9 @@ export function HowToEnter({ dayTag = "day-01" }: { dayTag?: string }) {
 
                 <div className="mt-3 flex flex-col items-start gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
                     <div className="flex flex-wrap items-center gap-2">
-                        {tags.map((tag) => {
+                        {tags.map((tag, index) => {
                             const isCopied = copiedKey === tag;
+                            const isOptional = index === 1;
                             return (
                                 <button
                                     key={tag}
@@ -129,6 +130,11 @@ export function HowToEnter({ dayTag = "day-01" }: { dayTag?: string }) {
                                     <code className="font-mono text-base font-semibold tracking-tight text-foreground">
                                         {tag}
                                     </code>
+                                    {isOptional && (
+                                        <span className="text-xs font-normal text-muted-foreground">
+                                            (optional)
+                                        </span>
+                                    )}
                                     <span className="inline-flex shrink-0 items-center gap-1 font-mono text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">
                                         {isCopied ? (
                                             <>

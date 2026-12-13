@@ -13,8 +13,9 @@
  *     [--blocklist <path-or-url>] [--ineligible <path-or-url>]
  *     [--offline <dir>] [--json]
  */
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
     compareDrawResults,
     computeDayDraw,
@@ -35,10 +36,18 @@ const TZKT = {
     shadownet: "https://api.shadownet.tzkt.io",
 };
 
-const DEFAULT_ROUTER = {
-    mainnet: "KT1L73fM3M6824m2Y5i8N5zX1z2L4K6v9E4S",
-    shadownet: "KT1M5J1p3T8v4B6g2L9c8K1s3M2w5Y4x7Q9R",
-};
+/** Reads the canonical router address for a network from `contract/deployments/<network>.json`. */
+export function readDefaultRouter(network) {
+    if (network !== "mainnet" && network !== "shadownet") return "";
+    const fileUrl = new URL(`../contract/deployments/${network}.json`, import.meta.url);
+    if (!existsSync(fileUrl)) return "";
+    try {
+        const parsed = JSON.parse(readFileSync(fileUrl, "utf8"));
+        return typeof parsed?.router === "string" ? parsed.router : "";
+    } catch {
+        return "";
+    }
+}
 
 const DEFAULT_SITE = {
     mainnet: "https://aleatory.art",
@@ -75,7 +84,7 @@ function parseArgs(argv) {
         else if (a === "--json") out.json = true;
     }
     if (!out.router) {
-        out.router = process.env.NEXT_PUBLIC_ROUTER_ADDRESS || DEFAULT_ROUTER[out.network] || "";
+        out.router = process.env.NEXT_PUBLIC_ROUTER_ADDRESS || readDefaultRouter(out.network) || "";
     }
     return out;
 }
@@ -527,7 +536,18 @@ async function main() {
     if (anyDiff) process.exit(1);
 }
 
-main().catch((err) => {
-    console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
-});
+function isDirectExecution() {
+    if (!process.argv[1]) return false;
+    try {
+        return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
+    } catch {
+        return fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+    }
+}
+
+if (isDirectExecution()) {
+    main().catch((err) => {
+        console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+        process.exit(1);
+    });
+}

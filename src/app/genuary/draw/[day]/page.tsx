@@ -353,6 +353,18 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                 <h2 id="draw-verify-heading" className="text-sm font-semibold text-foreground">
                     Check it yourself
                 </h2>
+                <p className="mt-2 text-xs text-muted-foreground">
+                    Run from a clone of{" "}
+                    <a
+                        href="https://github.com/skullzarmy/aleatory"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-medium text-foreground underline underline-offset-4 hover:text-genuary"
+                    >
+                        github.com/skullzarmy/aleatory
+                    </a>{" "}
+                    with Node 20 or later.
+                </p>
                 <div className="mt-3">
                     <CopyCommandButton command={command} />
                 </div>

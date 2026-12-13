@@ -1,14 +1,16 @@
 # Genuary 2027 Entry Specification
 
-How entries are counted for **Genuary 2027 on Aleatory** (Jan 1 to 31, 2027, UTC). Anyone can enter without asking, and anyone can recount entries from Tezos chain data using these rules. For the daily draw, see [draw.md](draw.md).
+How entries are counted for **Genuary 2027 on Aleatory** (Jan 1 to 31, 2027, UTC). Anyone can enter without asking, and anyone can recount entries from Tezos chain data using these rules. For the daily draw, see [draw spec](https://aleatory.art/docs/genuary-draw).
 
-## The tags
+## The tag
 
-Add two tags to your generator's metadata: `genuary27` and the day, such as `day-07`. The day tag organizes entries for browsing. Which day a piece counts for is set by when it's published (see below), even if its day tag says otherwise.
+An entry is a generator published on Aleatory with the tag `genuary27` in its TZIP-21 metadata.
 
 ```json
-["genuary27", "day-01"]
+["genuary27"]
 ```
+
+A day tag such as `day-07` is optional. It helps people browse entries and doesn't change which day a piece counts for.
 
 ## Which day a piece counts for
 
@@ -18,7 +20,7 @@ A piece counts for the **UTC date of the block that sealed its code**. For most 
 - The window opens at 2027-01-01 00:00:00 UTC and closes at 2027-02-01 00:00:00 UTC. Pieces sealed outside it aren't entries.
 - `genuary27` must be on the piece at its day's cutoff block. Adding it later doesn't enter it.
 - Each piece counts once, for its day. Changing tags later doesn't move it or enter it again.
-- Generators on Aleatory's blocklist (src/lib/blocklist.ts) aren't entries.
+- Generators on Aleatory's published blocklist ([/genuary/blocklist.json](https://aleatory.art/genuary/blocklist.json)) aren't entries.
 
 ## Matching
 

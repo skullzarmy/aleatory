@@ -100,7 +100,7 @@ export const GENUARY_AWARDS: readonly GenuaryAwardSchedule[] = [
 ] as const;
 
 export const GENUARY_FREE_ENTRY_COPY =
-    "Free entry to the daily draw: email genuary27@aleatory.art with your Tezos address and a link to a work you made for that day's prompt, before that day's cutoff (00:00 UTC the next day). One free entry per person per event day. Free entries are drawn exactly like published entries. Weekly picks and the grand prize are judged on published work.";
+    "Free entry to the daily draw: email genuary27@aleatory.art with the subject \"Genuary Day N\", your Tezos address and a link to a work you made for that day's prompt, before that day's cutoff (00:00 UTC the next day). One free entry per person per event day. Free entries are drawn exactly like published entries. Weekly picks and the grand prize are judged on published work.";
 
 export interface GenuaryPrizeTier {
     readonly id: "daily" | "weekly" | "grand";
@@ -223,7 +223,7 @@ export const GENUARY = {
             },
             {
                 text: "New to code?",
-                link: { label: "Start from a template.", href: "/templates" },
+                link: { label: "Start with The Bridge.", href: "/bridge" },
             },
         ] as const,
     },
@@ -276,7 +276,7 @@ export const GENUARY = {
             },
             {
                 number: "2",
-                title: `Add two tags: ${GENUARY_TAG} and the day, like day-01.`,
+                title: `Add the tag ${GENUARY_TAG}. A day tag like day-01 is optional, for browsing.`,
                 body: "",
             },
             {
@@ -285,7 +285,7 @@ export const GENUARY = {
                 body: "",
             },
         ] as readonly GenuaryStep[],
-        exampleLabel: "Your two tags",
+        exampleLabel: "Your tags",
         exampleTags: [GENUARY_TAG, "day-01"] as const,
         tipLabel: "Tip",
         tip: "use the day you publish, in UTC. If the day tag doesn't match, your piece still counts for the day it was published.",
@@ -322,7 +322,7 @@ export const GENUARY = {
             {
                 id: "late",
                 question: "Can I enter a day late?",
-                answer: "Each piece counts for the UTC day it's published. Something published on January 3 (UTC) counts for Day 3, whatever its day tag says. Days run 00:00 to 23:59 UTC. Full rules for weekly picks and the grand prize will be posted with the announcement on Dec 28.",
+                answer: "Each piece counts for the UTC day it's published. Something published on January 3 (UTC) counts for Day 3, whatever its day tag says. Days run 00:00 to 23:59 UTC.",
             },
             {
                 id: "collect",
@@ -332,7 +332,7 @@ export const GENUARY = {
             {
                 id: "entry",
                 question: "What counts as an entry?",
-                answer: `Any generator published on ${BRAND.name} in January (UTC) with the ${GENUARY_TAG} tag. Add the day tag too, like day-07, so entries are easy to browse. Which day a piece counts for is set by when it's published, as recorded on chain. Collaborations credit every confirmed creator. Generators on our blocklist don't count.`,
+                answer: `Any generator published on ${BRAND.name} in January (UTC) with the ${GENUARY_TAG} tag. You can also add a day tag, like day-07, so entries are easy to browse. Which day a piece counts for is set by when it's published, as recorded on chain. Collaborations credit every confirmed creator. Generators on our blocklist don't count.`,
                 link: {
                     label: "Read the entry spec",
                     href: "/docs/genuary-tags",
@@ -342,7 +342,7 @@ export const GENUARY = {
             {
                 id: "payouts",
                 question: "How are winners paid?",
-                answer: "Prizes are sent directly to the creator wallet that published the winning generator, from one published payout wallet, within 7 days. You will never have to log in, claim a prize, connect a wallet, or share a recovery phrase to get paid. Anyone asking you to claim a prize is trying to scam you.",
+                answer: "Prizes are sent to the winning wallet from one published payout wallet. Each week's daily draw prizes are paid with that week's jury pick, on the day the pick is announced (January 11, 18 and 25, and February 4). The grand prize is paid on February 8. You will never have to log in, claim a prize, connect a wallet, or share a recovery phrase to get paid. Anyone asking you to claim a prize is trying to scam you.",
             },
         ] as readonly GenuaryFaqItem[],
     },
