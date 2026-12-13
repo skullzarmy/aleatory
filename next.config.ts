@@ -153,7 +153,11 @@ const config: NextConfig = {
     trailingSlash: false,
     images: {
         formats: ["image/avif", "image/webp"],
-        localPatterns: [{ pathname: "/api/img/**" }, { pathname: "/bridge/**" }],
+        localPatterns: [
+            { pathname: "/api/img/**" },
+            { pathname: "/bridge/**" },
+            { pathname: "/home/**" },
+        ],
     },
     /**
      * What collections were called before they were called generators.

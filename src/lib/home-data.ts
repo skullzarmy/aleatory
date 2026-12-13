@@ -14,10 +14,9 @@ import {
 import { fetchLiveMints } from "./feed";
 import { fetchMintOperation } from "./tzkt";
 import { resolveName } from "./identity";
-import { getBridgeSketch } from "./bridge-sketches";
+import { HERO_SHOWCASE, HERO_SHOWCASE_HTML } from "./home-hero-art";
 import { shortAddress } from "./utils";
 import {
-    HOME_COPY,
     countMintsLast24h,
     extractHeroArtLines,
     pickHeroGenerator,
@@ -43,28 +42,27 @@ export interface HomePageData {
     readonly howItWorksSample: HowItWorksSample;
 }
 
-function buildFallbackData(): HomePageData {
-    const fallbackSketch = getBridgeSketch(3);
+function buildShowcaseData(): HomePageData {
     return {
         heroArtwork: {
             address: "",
-            title: HOME_COPY.hero.fallbackTitle,
-            artist: HOME_COPY.hero.fallbackArtist,
-            href: "/bridge/3",
-            coverUrl: "/bridge/ref/span-3.png",
-            code: fallbackSketch.reference,
-            initialSeed: fallbackSketch.referenceSeed,
+            title: HERO_SHOWCASE.title,
+            artist: HERO_SHOWCASE.artist,
+            href: HERO_SHOWCASE.href,
+            coverUrl: HERO_SHOWCASE.coverPath,
+            code: HERO_SHOWCASE_HTML,
+            initialSeed: HERO_SHOWCASE.initialSeed,
         },
         plazaGenerators: [],
         plazaLdItems: [],
         recentCovers: [],
         mintsToday: 0,
         howItWorksSample: {
-            codeLines: extractHeroArtLines(fallbackSketch.reference, 10),
-            seed: fallbackSketch.referenceSeed,
-            pieceName: HOME_COPY.hero.fallbackTitle,
-            pieceHref: "/bridge/3",
-            pieceCoverUrl: "/bridge/ref/span-3.png",
+            codeLines: extractHeroArtLines(HERO_SHOWCASE_HTML, 10),
+            seed: HERO_SHOWCASE.initialSeed,
+            pieceName: `${HERO_SHOWCASE.title} by ${HERO_SHOWCASE.artist}`,
+            pieceHref: HERO_SHOWCASE.href,
+            pieceCoverUrl: HERO_SHOWCASE.coverPath,
         },
     };
 }
@@ -79,7 +77,7 @@ async function fetchHomeDataLive(): Promise<HomePageData> {
     const generators = catalog.generators;
     const recentPieces = mintsCatalog.pieces;
 
-    const heroSummary = pickHeroGenerator(generators, recentPieces, HOME.heroGenerator, nowMs);
+    const heroSummary = pickHeroGenerator(generators, HOME.heroGenerator);
     const plazaGenerators = pickPlazaGenerators(generators, 8);
     const mintsToday = countMintsLast24h(recentPieces, nowMs);
 
@@ -115,9 +113,9 @@ async function fetchHomeDataLive(): Promise<HomePageData> {
     }
     const recentCovers = [...coverSet];
 
-    const fallback = buildFallbackData();
-    let heroArtwork: HeroArtwork = fallback.heroArtwork;
-    let howItWorksSample: HowItWorksSample = fallback.howItWorksSample;
+    const showcase = buildShowcaseData();
+    let heroArtwork: HeroArtwork = showcase.heroArtwork;
+    let howItWorksSample: HowItWorksSample = showcase.howItWorksSample;
 
     if (heroSummary) {
         const primaryArtistAddress = heroSummary.artists?.[0] ?? "";
@@ -141,7 +139,7 @@ async function fetchHomeDataLive(): Promise<HomePageData> {
             heroSummary.artistResolvedName ||
             (primaryArtistAddress ? shortAddress(primaryArtistAddress) : BRAND.name);
         const heroCode = fullHero?.code || "";
-        const seed = mintOp?.hash || fallback.heroArtwork.initialSeed;
+        const seed = mintOp?.hash || showcase.heroArtwork.initialSeed;
 
         heroArtwork = {
             address: heroSummary.address,
@@ -154,7 +152,7 @@ async function fetchHomeDataLive(): Promise<HomePageData> {
         };
 
         howItWorksSample = {
-            codeLines: extractHeroArtLines(heroCode || fallback.heroArtwork.code, 10),
+            codeLines: extractHeroArtLines(heroCode || showcase.heroArtwork.code, 10),
             seed,
             pieceName: renderedPiece?.name || title,
             pieceHref: renderedPiece
@@ -216,6 +214,6 @@ export async function fetchHomeData(): Promise<HomePageData> {
             staleOk: (d) => d.plazaGenerators.length > 0,
         });
     } catch {
-        return buildFallbackData();
+        return buildShowcaseData();
     }
 }

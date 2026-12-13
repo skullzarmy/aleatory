@@ -1,46 +1,45 @@
 import { ImageResponse } from "next/og";
 import { BRAND } from "@/lib/config";
-import { fetchRecentFeed } from "@/lib/feed";
-import { hashSeed, renderGenerativeSvg, ART_PALETTE_ALEA_CSS } from "@/lib/genuary-art";
+import { hashSeed, renderGenerativeSvg, type ArtPalette } from "@/lib/genuary-art";
 import { HOME_COPY } from "@/lib/home";
 import { renderLogo } from "@/lib/logo";
-import { convertIpfsToGatewayUrl } from "@/utils/ipfs";
 
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 export const alt = HOME_COPY.meta.ogAlt;
 export const revalidate = 3600;
 
-function resolveServerImageUrl(url: string): string | null {
-    if (url.startsWith("/api/img/")) {
-        const cid = url.slice("/api/img/".length).split(/[/?#]/)[0];
-        const gateway = convertIpfsToGatewayUrl(`ipfs://${cid}`);
-        return gateway || null;
-    }
-    if (url.startsWith("https://")) return url;
-    return null;
-}
+/**
+ * Curated Aleatory-owned palettes for the 9 generative tiles on the home OG card.
+ * Keeps third-party artist works out of promotional link previews and renders
+ * deterministically with zero external network fetches.
+ */
+const OG_TILE_PALETTES: readonly ArtPalette[] = [
+    { bg: "#1c2028", ink: "#f2efe8", muted: "#5c6476", accent: "#fbbf24", brand: "#6084e9" },
+    { bg: "#f4efe6", ink: "#191c22", muted: "#8c867a", accent: "#3c67dd", brand: "#b45309" },
+    { bg: "#141d22", ink: "#e8f1f0", muted: "#526870", accent: "#2dd4bf", brand: "#6084e9" },
+    { bg: "#ece7dc", ink: "#1b2845", muted: "#7e8694", accent: "#0f766e", brand: "#3c67dd" },
+    { bg: "#171c2e", ink: "#f1ebe0", muted: "#5f6a84", accent: "#6084e9", brand: "#fbbf24" },
+];
 
-async function fetchDataUri(url: string): Promise<string | null> {
-    const target = resolveServerImageUrl(url);
-    if (!target) return null;
-    try {
-        const res = await fetch(target, { signal: AbortSignal.timeout(3500) });
-        if (!res.ok) return null;
-        const type = res.headers.get("content-type") || "image/png";
-        if (!type.startsWith("image/")) return null;
-        const buf = Buffer.from(await res.arrayBuffer());
-        return `data:${type};base64,${buf.toString("base64")}`;
-    } catch {
-        return null;
-    }
-}
+const OG_TILE_SEEDS: readonly { seed: string; family: number; palette: number }[] = [
+    { seed: "aleatory-og-study-01", family: 1, palette: 0 },
+    { seed: "aleatory-og-study-02", family: 5, palette: 1 },
+    { seed: "aleatory-og-study-03", family: 0, palette: 2 },
+    { seed: "aleatory-og-study-04", family: 2, palette: 3 },
+    { seed: "aleatory-og-study-05", family: 4, palette: 4 },
+    { seed: "aleatory-og-study-06", family: 3, palette: 0 },
+    { seed: "aleatory-og-study-07", family: 0, palette: 1 },
+    { seed: "aleatory-og-study-08", family: 1, palette: 2 },
+    { seed: "aleatory-og-study-09", family: 5, palette: 4 },
+];
 
-function fallbackTileUri(index: number): string {
-    const svg = renderGenerativeSvg(hashSeed(`aleatory-og-tile-${index}`), {
-        size: 180,
-        family: (index % 4) as 0 | 1 | 2 | 3,
-        palette: ART_PALETTE_ALEA_CSS,
+function renderTileUri(entry: (typeof OG_TILE_SEEDS)[number]): string {
+    const svg = renderGenerativeSvg(hashSeed(entry.seed), {
+        size: 160,
+        family: entry.family,
+        palette: OG_TILE_PALETTES[entry.palette],
+        strokeScale: 1.35,
     });
     return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
 }
@@ -50,27 +49,7 @@ export default async function Image() {
         renderLogo({ size: 84, stroke: "#fafafa", label: "" }),
     ).toString("base64")}`;
 
-    let tileUris: string[] = [];
-    try {
-        const feed = await fetchRecentFeed(24);
-        const candidates: string[] = [];
-        const seen = new Set<string>();
-        for (const p of feed.pieces) {
-            if (!p.pending && p.imageUrl && !seen.has(p.imageUrl)) {
-                seen.add(p.imageUrl);
-                candidates.push(p.imageUrl);
-                if (candidates.length >= 12) break;
-            }
-        }
-        const fetched = await Promise.all(candidates.map((u) => fetchDataUri(u)));
-        tileUris = fetched.filter((u): u is string => Boolean(u)).slice(0, 9);
-    } catch {
-        tileUris = [];
-    }
-
-    while (tileUris.length < 9) {
-        tileUris.push(fallbackTileUri(tileUris.length));
-    }
+    const tileUris = OG_TILE_SEEDS.map(renderTileUri);
 
     return new ImageResponse(
         <div
@@ -87,7 +66,7 @@ export default async function Image() {
                 justifyContent: "space-between",
             }}
         >
-            {/* Left column: brand mark, headline, tagline */}
+            {/* Left column: brand mark, headline, subline */}
             <div
                 style={{
                     display: "flex",
@@ -144,7 +123,7 @@ export default async function Image() {
                 </div>
             </div>
 
-            {/* Right column: 3x3 grid of 9 recent piece covers */}
+            {/* Right column: 3x3 grid of 9 Aleatory generative studies */}
             <div
                 style={{
                     display: "flex",
@@ -164,6 +143,7 @@ export default async function Image() {
                             borderRadius: 10,
                             overflow: "hidden",
                             background: "#27272a",
+                            border: "1px solid rgba(255,255,255,0.08)",
                         }}
                     >
                         {/* eslint-disable-next-line @next/next/no-img-element */}

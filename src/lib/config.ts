@@ -17,7 +17,7 @@ export const BRAND = {
     tezcityHandle: "@aleatory.art",
 } as const;
 
-/** Home page configuration. Leave `heroGenerator` empty to feature the top live generator of the last 30 days. */
+/** Home page configuration. Leave `heroGenerator` empty to run Aleatory's own showcase generator. */
 export const HOME = {
     heroGenerator: "",
 } as const;

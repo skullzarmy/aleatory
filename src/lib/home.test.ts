@@ -19,6 +19,7 @@ import {
     pickPlazaGenerators,
     resolveReturningBranches,
 } from "./home";
+import { HERO_SHOWCASE, HERO_SHOWCASE_HTML } from "./home-hero-art";
 import { emptyProgress, emptySpanProgress } from "./bridge-progress";
 import { getBridgeSketch } from "./bridge-sketches";
 import type { FeedPiece } from "./feed";
@@ -224,8 +225,7 @@ test("exploreRedirectUrl redirects legacy catalog queries to /explore", () => {
     );
 });
 
-test("pickHeroGenerator favors configured address, else top 30-day live generator with cover", () => {
-    const now = Date.parse("2026-12-12T12:00:00Z");
+test("pickHeroGenerator only returns an explicitly configured live generator", () => {
     const gens: GeneratorSummary[] = [
         {
             address: "KT1a",
@@ -235,17 +235,6 @@ test("pickHeroGenerator favors configured address, else top 30-day live generato
             minted: 50,
             editionSize: 100,
             firstActivity: "2026-10-01T00:00:00Z",
-            paused: false,
-            sealed: true,
-        },
-        {
-            address: "KT1b",
-            name: "Beta",
-            coverUrl: "https://example.com/b.png",
-            coverOk: true,
-            minted: 10,
-            editionSize: 100,
-            firstActivity: "2026-12-01T00:00:00Z",
             paused: false,
             sealed: true,
         },
@@ -262,39 +251,28 @@ test("pickHeroGenerator favors configured address, else top 30-day live generato
         },
     ];
 
-    const pieces: FeedPiece[] = [
-        {
-            key: "KT1b:0",
-            contract: "KT1b",
-            tokenId: "0",
-            name: "Beta #1",
-            generatorName: "Beta",
-            mintedAt: "2026-12-10T12:00:00Z",
-            pending: false,
-        },
-        {
-            key: "KT1b:1",
-            contract: "KT1b",
-            tokenId: "1",
-            name: "Beta #2",
-            generatorName: "Beta",
-            mintedAt: "2026-12-11T12:00:00Z",
-            pending: false,
-        },
-        {
-            key: "KT1a:0",
-            contract: "KT1a",
-            tokenId: "0",
-            name: "Alpha #1",
-            generatorName: "Alpha",
-            mintedAt: "2026-10-15T12:00:00Z", // Older than 30 days
-            pending: false,
-        },
-    ];
+    // Empty config returns null so the home hero runs Aleatory's own showcase piece.
+    assert.equal(pickHeroGenerator(gens, ""), null);
+    assert.equal(pickHeroGenerator(gens, "KT1a")?.address, "KT1a");
+    assert.equal(pickHeroGenerator(gens, "KT1paused"), null);
+    assert.equal(pickHeroGenerator(gens, "KT1missing"), null);
+});
 
-    assert.equal(pickHeroGenerator(gens, pieces, "", now)?.address, "KT1b");
-    assert.equal(pickHeroGenerator(gens, pieces, "KT1a", now)?.address, "KT1a");
-    assert.equal(pickHeroGenerator(gens, pieces, "KT1paused", now)?.address, "KT1b");
+test("Aleatory showcase hero and home OG image use only Aleatory-owned generative art", () => {
+    assert.ok(HERO_SHOWCASE_HTML.includes("window.$alea"), "hero showcase uses window.$alea");
+    assert.ok(HERO_SHOWCASE_HTML.includes("alea.ready()"), "hero showcase calls alea.ready()");
+    assert.ok(!/https?:\/\//i.test(HERO_SHOWCASE_HTML), "hero showcase has no external URLs");
+    assert.equal(HERO_SHOWCASE.coverPath, "/home/meridian-cover.png");
+
+    const ogSrc = readFileSync("src/app/opengraph-image.tsx", "utf8");
+    assert.ok(
+        !ogSrc.includes("fetchRecentFeed"),
+        "home OG image does not fetch third-party pieces",
+    );
+    assert.ok(
+        !ogSrc.includes("convertIpfsToGatewayUrl"),
+        "home OG image does not fetch IPFS piece covers",
+    );
 });
 
 test("pickPlazaGenerators keeps up to 8 newest live generators with usable covers", () => {

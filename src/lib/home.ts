@@ -73,53 +73,23 @@ export function exploreRedirectUrl(
 }
 
 const MS_PER_DAY = 86_400_000;
-const THIRTY_DAYS_MS = 30 * MS_PER_DAY;
 
 function hasUsableCover(g: GeneratorSummary): boolean {
     return Boolean(g.coverUrl) && g.coverOk !== false;
 }
 
 /**
- * Selects the hero generator: uses `configuredAddress` when live, otherwise picks
- * the live generator with a cover that had the most mints in the last 30 days.
+ * Resolves an explicitly configured hero generator when live and sealed.
+ * Returns null when `configuredAddress` is empty so the home hero renders
+ * Aleatory's own showcase generator without appropriating third-party work.
  */
 export function pickHeroGenerator(
     generators: readonly GeneratorSummary[],
-    recentPieces: readonly FeedPiece[],
     configuredAddress: string,
-    nowMs: number = Date.now(),
 ): GeneratorSummary | null {
-    const live = generators.filter((g) => !g.paused && g.sealed);
-    if (live.length === 0) return null;
-
     const configured = configuredAddress.trim();
-    if (configured) {
-        const exact = live.find((g) => g.address === configured);
-        if (exact) return exact;
-    }
-
-    const withCovers = live.filter(hasUsableCover);
-    const verifiedCovers = withCovers.filter((g) => g.coverOk === true);
-    const pool =
-        verifiedCovers.length > 0 ? verifiedCovers : withCovers.length > 0 ? withCovers : live;
-
-    const mints30d = new Map<string, number>();
-    for (const p of recentPieces) {
-        if (!p.mintedAt) continue;
-        const ts = Date.parse(p.mintedAt);
-        if (!Number.isFinite(ts) || nowMs - ts > THIRTY_DAYS_MS || ts > nowMs + MS_PER_DAY) {
-            continue;
-        }
-        mints30d.set(p.contract, (mints30d.get(p.contract) ?? 0) + 1);
-    }
-
-    return [...pool].sort((a, b) => {
-        const recentDiff = (mints30d.get(b.address) ?? 0) - (mints30d.get(a.address) ?? 0);
-        if (recentDiff !== 0) return recentDiff;
-        const totalDiff = b.minted - a.minted;
-        if (totalDiff !== 0) return totalDiff;
-        return (b.firstActivity ?? "").localeCompare(a.firstActivity ?? "");
-    })[0];
+    if (!configured) return null;
+    return generators.find((g) => !g.paused && g.sealed && g.address === configured) ?? null;
 }
 
 /** Picks the N most recently published live generators that have working covers. */

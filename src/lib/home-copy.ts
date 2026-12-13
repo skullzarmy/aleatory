@@ -20,7 +20,7 @@ export const HOME_COPY = {
         headline: HOME_HEADLINE,
         subline: HOME_SUBLINE,
         newSeedLabel: "New seed",
-        fallbackTitle: "The Bridge: Wobble Grid",
+        fallbackTitle: "Meridian",
         fallbackArtist: BRAND.name,
     },
     doors: {
