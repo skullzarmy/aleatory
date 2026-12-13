@@ -144,7 +144,9 @@ export function FreeEntriesScreen({
     const isClosed = Boolean(activeDayData.closedAt || resultsByDay[day]);
     const dayAwardId = awardForDay(day);
     const awardPaid =
-        Boolean(payoutsByAward[dayAwardId]) || (day === 31 && Boolean(payoutsByAward.grand));
+        Boolean(payoutsByAward[dayAwardId] && payoutsByAward[dayAwardId]?.status !== "cancelled") ||
+        (day === 31 &&
+            Boolean(payoutsByAward.grand && payoutsByAward.grand.status !== "cancelled"));
     const nextDayClosed = day < 31 && Boolean(resultsByDay[day + 1]);
     const canReopen = isClosed && !awardPaid && !nextDayClosed;
 

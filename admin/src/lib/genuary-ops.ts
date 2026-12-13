@@ -352,9 +352,53 @@ export async function prepareAwardPayout(
         result: opResult,
     } = await mutatePayout<{ foundOnChain: boolean }>(schedule.id, async (current) => {
         let history = current?.history ? [...current.history] : [];
+        const findOnChain = deps.findOnChain ?? findMatchingPayoutOperationOnChain;
+
+        const checkHistoryOnChain = async (
+            snapshots: readonly StoredCancelledPayout[],
+        ): Promise<StoredPayout | null> => {
+            for (const snap of snapshots) {
+                const snapSender = snap.payoutWallet || payoutWallet;
+                const matched = await findOnChain({
+                    sender: snapSender,
+                    sinceIso: snap.preparedAt || preparedAt,
+                    expectedTransfers: snap.transfers,
+                });
+                if (matched) {
+                    return {
+                        status: "confirming",
+                        transfers: snap.transfers,
+                        payoutWallet: snapSender,
+                        externalSigning: snapSender !== (snap.preparedBy || actor),
+                        sender: snapSender,
+                        preparedBy: snap.preparedBy || actor,
+                        preparedAt: snap.preparedAt || preparedAt,
+                        opHash: matched.opHash,
+                        paidAt: matched.timestamp ?? preparedAt,
+                        ...(history.length > 0 ? { history } : {}),
+                    };
+                }
+            }
+            return null;
+        };
+
         if (current) {
             if (current.status === "cancelled") {
-                // Cancelled record stays in history; fresh batch replaces active state.
+                const snapshotsToCheck: readonly StoredCancelledPayout[] =
+                    history.length > 0
+                        ? history
+                        : [
+                              toCancelledSnapshot(
+                                  current,
+                                  current.cancelledAt || preparedAt,
+                                  current.cancelledBy || actor,
+                                  current.cancelledReason || "Cancelled",
+                              ),
+                          ];
+                const foundPrior = await checkHistoryOnChain(snapshotsToCheck);
+                if (foundPrior) {
+                    return { next: foundPrior, result: { foundOnChain: true } };
+                }
             } else if (current.status === "awaiting-signature") {
                 const isExternal = Boolean(current.externalSigning || !current.expiresAt);
                 if (isExternal) {
@@ -365,7 +409,7 @@ export async function prepareAwardPayout(
                         );
                     }
                     const senderToCheck = current.payoutWallet || current.sender || payoutWallet;
-                    const found = await (deps.findOnChain ?? findMatchingPayoutOperationOnChain)({
+                    const found = await findOnChain({
                         sender: senderToCheck,
                         sinceIso: current.preparedAt || preparedAt,
                         expectedTransfers: current.transfers,
@@ -380,8 +424,12 @@ export async function prepareAwardPayout(
                         };
                         return {
                             next: confirming,
-                            result: { foundOnChain: true as const },
+                            result: { foundOnChain: true },
                         };
+                    }
+                    const foundPrior = await checkHistoryOnChain(history);
+                    if (foundPrior) {
+                        return { next: foundPrior, result: { foundOnChain: true } };
                     }
                     history = [
                         ...history,
@@ -399,6 +447,10 @@ export async function prepareAwardPayout(
                             `A payout batch is already awaiting signature for ${schedule.label}.`,
                             409,
                         );
+                    }
+                    const foundPrior = await checkHistoryOnChain(history);
+                    if (foundPrior) {
+                        return { next: foundPrior, result: { foundOnChain: true } };
                     }
                 }
             } else if (current.status === "needs-review") {
@@ -425,7 +477,7 @@ export async function prepareAwardPayout(
             ...(expiresAt ? { expiresAt } : {}),
             ...(history.length > 0 ? { history } : {}),
         };
-        return { next, result: { foundOnChain: false as const } };
+        return { next, result: { foundOnChain: false } };
     });
 
     if (opResult.foundOnChain) {

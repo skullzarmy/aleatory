@@ -766,6 +766,7 @@ async function run() {
                 scanChain: emptyChain,
                 revalidate: noopReval,
                 nowMs: () => 1_800_000_020_000,
+                findOnChain: async () => null,
             });
             assert.equal(reopened.externalSigning, true);
             assert.equal(reopened.history?.length, 2);
@@ -901,6 +902,61 @@ async function run() {
             assert.equal(replaceResult.status, "paid");
             assert.equal(replaceResult.opHash, "ooAlreadySentOnChainWeek2");
             assert.equal(replaceResult.transfers.length, w2Prepared.transfers.length);
+
+            // Cancel -> old exported batch later lands on chain -> next prepare detects it and records its op hash.
+            for (let d = 15; d <= 21; d++) {
+                await saveDrawResult(
+                    d,
+                    computeDayDraw({
+                        day: d,
+                        seedBlock: {
+                            level: d * 100,
+                            hash: `BLMatchOnCh${String(d).padStart(2, "0")}1111111111111111111111111111111111111`,
+                            timestamp: `2027-01-${String(d + 1).padStart(2, "0")}T00:00:05Z`,
+                        },
+                        freeEntries: d === 15 ? [W2] : [],
+                    }),
+                );
+            }
+            await savePick("week-3", {
+                generator: G1,
+                wallet: W2,
+                creators: [W2],
+                announcement: "Week 3 pick",
+                publishedAt: "2027-01-25T12:00:00Z",
+            });
+            const w3Prepared = await prepareAwardPayout("week-3", adminWallet, {
+                scanChain: emptyChain,
+                revalidate: noopReval,
+                nowMs: () => 1_800_000_400_000,
+            });
+            const w3Cancelled = await cancelPreparedPayout(
+                "week-3",
+                "Cancelled before external wallet signed",
+                adminWallet,
+                {
+                    nowMs: () => 1_800_000_450_000,
+                    findOnChain: async () => null,
+                },
+            );
+            assert.equal(w3Cancelled.payout.status, "cancelled");
+
+            // External wallet signs the cancelled export afterwards; next prepare catches it on chain.
+            const w3AfterLateSign = await prepareAwardPayout("week-3", adminWallet, {
+                scanChain: emptyChain,
+                revalidate: noopReval,
+                nowMs: () => 1_800_000_500_000,
+                findOnChain: async (args) => {
+                    assert.equal(args.sinceIso, w3Prepared.preparedAt);
+                    return {
+                        opHash: "ooLateSignedAfterCancelWeek3",
+                        timestamp: "2027-01-25T15:00:00Z",
+                    };
+                },
+                verifyOnChain: async () => ({ status: "pending" }),
+            });
+            assert.equal(w3AfterLateSign.status, "confirming");
+            assert.equal(w3AfterLateSign.opHash, "ooLateSignedAfterCancelWeek3");
         } finally {
             if (prevPayout === undefined) delete process.env.GENUARY_PAYOUT_WALLET;
             else process.env.GENUARY_PAYOUT_WALLET = prevPayout;

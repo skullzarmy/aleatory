@@ -53,13 +53,13 @@ export async function POST(request: Request) {
         }
 
         const awardId = awardForDay(day);
-        if (payouts[awardId]) {
+        if (payouts[awardId] && payouts[awardId]?.status !== "cancelled") {
             return NextResponse.json(
                 { error: `Cannot reopen Day ${day}: its prize payout has already been recorded.` },
                 { status: 409 },
             );
         }
-        if (day === 31 && payouts.grand) {
+        if (day === 31 && payouts.grand && payouts.grand.status !== "cancelled") {
             return NextResponse.json(
                 {
                     error: "Cannot reopen Day 31: the grand prize payout has already been recorded.",
