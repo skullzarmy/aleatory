@@ -26,6 +26,7 @@ export async function POST(request: Request) {
             award?: unknown;
             generator?: unknown;
             announcement?: unknown;
+            declined?: unknown;
             splitGenerators?: unknown;
             splitWinners?: unknown;
         };
@@ -53,11 +54,41 @@ export async function POST(request: Request) {
 
         const generator = typeof body.generator === "string" ? body.generator.trim() : "";
         const announcement = typeof body.announcement === "string" ? body.announcement.trim() : "";
-        if (!generator) {
-            return NextResponse.json({ error: "Generator address is required." }, { status: 400 });
-        }
+        const declined = body.declined === true;
         if (!announcement) {
             return NextResponse.json({ error: "Aleatory's note is required." }, { status: 400 });
+        }
+
+        if (declined) {
+            if (schedule.id !== "grand") {
+                return NextResponse.json(
+                    { error: "Only the grand prize can be declined by the jury." },
+                    { status: 400 },
+                );
+            }
+            const beforeAll = await getAllPicks();
+            const before = beforeAll.grand ?? null;
+            const pick = {
+                generator: "",
+                wallet: "",
+                announcement,
+                publishedAt: now.toISOString(),
+                declined: true,
+            };
+            await savePick("grand", pick);
+            await appendAuditLog({
+                actor: session.address,
+                action: "pick.decline",
+                target: schedule.label,
+                before,
+                after: pick,
+            });
+            await revalidatePublicGenuary();
+            return NextResponse.json({ ok: true, pick });
+        }
+
+        if (!generator) {
+            return NextResponse.json({ error: "Generator address is required." }, { status: 400 });
         }
 
         // Validate generator(s) against award's eligible entries and derive wallet/creators from chain.

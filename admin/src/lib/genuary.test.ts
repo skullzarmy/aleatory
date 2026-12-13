@@ -26,18 +26,34 @@ import { computeDayDraw } from "./genuary-draw-core.mjs";
 import {
     OperationError,
     PAYOUT_PREPARE_TTL_MS,
+    buildPayoutExportBatch,
     executeAtomicCloseDay,
+    forfeitDayPrize,
     prepareAwardPayout,
     recordPreparedPayout,
     resolveNeedsReviewPayout,
     validateFreeEntryReceivedAt,
 } from "./genuary-ops";
-import { checkAwardPayoutReadiness, findAwardSchedule } from "./genuary-rules";
 import {
+    checkAwardPayoutReadiness,
+    computeServerAwardTransfers,
+    findAwardSchedule,
+    getPendingGrandCarryoverTez,
+} from "./genuary-rules";
+import {
+    GENUARY_STORE_KEYS,
     addJuror,
     getAllDrawResults,
+    getAllForfeits,
     getAllFreeEntries,
     getAllPayouts,
+    getEffectiveIneligibleSet,
+    getGenuaryNow,
+    getGenuaryRehearsalInfo,
+    getGenuaryStorePrefix,
+    getGenuaryWindowStartIso,
+    getJurorEntries,
+    getJurors,
     mutateDayFreeEntries,
     removeJuror,
     resetAdminStoreForTesting,
@@ -47,6 +63,7 @@ import {
 
 const W1 = "tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb";
 const W2 = "tz1aSkwEot3L2kmUvcoxzjMomb9mvBNuzFK6";
+const W3 = "tz1b7tUupMgCNw2cCLpKTkSD1NZzB5TkP2sv";
 const G1 = "KT1PWx2mnDueood7fEmfbBDKx1D9BAnnXitn";
 
 let failures = 0;
@@ -481,9 +498,8 @@ async function run() {
 
     await test("atomic Close day: entry added during close rejected, two simultaneous closes yield one winner, failed computation unlocks day", async () => {
         resetAdminStoreForTesting();
-        const prevDate = process.env.GENUARY_REHEARSAL_DATE;
+        const fixedNow = () => new Date("2027-01-02T01:00:00Z");
         try {
-            process.env.GENUARY_REHEARSAL_DATE = "2027-01-02T01:00:00Z";
             const seedBlock = {
                 level: 5000,
                 hash: "BLAtomicClose11111111111111111111111111111111111111",
@@ -505,6 +521,7 @@ async function run() {
                             throw new Error("Simulated TzKT outage");
                         },
                         revalidate: noopReval,
+                        now: fixedNow,
                     }),
                 /Simulated TzKT outage/,
             );
@@ -525,6 +542,7 @@ async function run() {
                 },
                 scanChain: emptyChain,
                 revalidate: noopReval,
+                now: fixedNow,
             });
 
             await new Promise((r) => setTimeout(r, 15));
@@ -542,6 +560,7 @@ async function run() {
                 checkFinality: async () => ({ settled: true, seedBlock, headLevel: 5005 }),
                 scanChain: emptyChain,
                 revalidate: noopReval,
+                now: fixedNow,
             });
 
             releaseFinality();
@@ -559,8 +578,6 @@ async function run() {
                     storedRes.freeEntriesHash.length === 64,
             );
         } finally {
-            if (prevDate === undefined) delete process.env.GENUARY_REHEARSAL_DATE;
-            else process.env.GENUARY_REHEARSAL_DATE = prevDate;
             resetAdminStoreForTesting();
         }
     });
@@ -580,6 +597,305 @@ async function run() {
 
         const valid = validateFreeEntryReceivedAt(1, "2027-01-01T23:59:59Z");
         assert.equal(valid.ok, true);
+    });
+
+    await test("admin store keys include network and context and production ignores rehearsal settings", () => {
+        const prevNet = process.env.NEXT_PUBLIC_TEZOS_NETWORK;
+        const prevCtx = process.env.CONTEXT;
+        const prevRev = process.env.REVIEW_ID;
+        const prevStart = process.env.GENUARY_REHEARSAL_START;
+        const prevDate = process.env.GENUARY_REHEARSAL_DATE;
+        try {
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "mainnet";
+            process.env.CONTEXT = "production";
+            delete process.env.REVIEW_ID;
+            process.env.GENUARY_REHEARSAL_START = "2026-12-01";
+            process.env.GENUARY_REHEARSAL_DATE = "2026-12-10T12:00:00Z";
+
+            assert.equal(getGenuaryStorePrefix(), "genuary27:mainnet:production:");
+            assert.equal(GENUARY_STORE_KEYS.results, "genuary27:mainnet:production:results");
+            assert.equal(getGenuaryWindowStartIso(), "2027-01-01T00:00:00.000Z");
+            assert.equal(getGenuaryRehearsalInfo().active, false);
+            assert.ok(Math.abs(getGenuaryNow().getTime() - Date.now()) < 5_000);
+
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
+            process.env.CONTEXT = "deploy-preview";
+            process.env.REVIEW_ID = "256";
+            assert.equal(getGenuaryStorePrefix(), "genuary27:shadownet:deploy-preview-256:");
+            assert.equal(getGenuaryWindowStartIso(), "2026-12-01T00:00:00.000Z");
+            assert.equal(getGenuaryRehearsalInfo().active, true);
+            assert.equal(getGenuaryNow().toISOString(), "2026-12-10T12:00:00.000Z");
+        } finally {
+            if (prevNet === undefined) delete process.env.NEXT_PUBLIC_TEZOS_NETWORK;
+            else process.env.NEXT_PUBLIC_TEZOS_NETWORK = prevNet;
+            if (prevCtx === undefined) delete process.env.CONTEXT;
+            else process.env.CONTEXT = prevCtx;
+            if (prevRev === undefined) delete process.env.REVIEW_ID;
+            else process.env.REVIEW_ID = prevRev;
+            if (prevStart === undefined) delete process.env.GENUARY_REHEARSAL_START;
+            else process.env.GENUARY_REHEARSAL_START = prevStart;
+            if (prevDate === undefined) delete process.env.GENUARY_REHEARSAL_DATE;
+            else process.env.GENUARY_REHEARSAL_DATE = prevDate;
+        }
+    });
+
+    await test("configurable GENUARY_PAYOUT_WALLET builds export batch and verifies sender against payout wallet", async () => {
+        resetAdminStoreForTesting();
+        const prevPayout = process.env.GENUARY_PAYOUT_WALLET;
+        const payoutWallet = W3;
+        const adminWallet = W1;
+        const emptyChain = async () => ({
+            factories: [],
+            publishedEntries: [],
+            eligibleEntries: [],
+        });
+        const noopReval = async () => {};
+        try {
+            process.env.GENUARY_PAYOUT_WALLET = payoutWallet;
+            for (let d = 1; d <= 7; d++) {
+                await saveDrawResult(
+                    d,
+                    computeDayDraw({
+                        day: d,
+                        seedBlock: {
+                            level: d * 100,
+                            hash: `BLPayW0${d}111111111111111111111111111111111111111111`,
+                            timestamp: `2027-01-0${d + 1}T00:00:05Z`,
+                        },
+                        freeEntries: d === 1 ? [W2] : [],
+                    }),
+                );
+            }
+            await savePick("week-1", {
+                generator: G1,
+                wallet: W2,
+                creators: [W2],
+                announcement: "Week 1 pick",
+                publishedAt: "2027-01-11T12:00:00Z",
+            });
+
+            const prepared = await prepareAwardPayout("week-1", adminWallet, {
+                scanChain: emptyChain,
+                revalidate: noopReval,
+                nowMs: () => 1_800_000_000_000,
+            });
+            assert.equal(prepared.payoutWallet, payoutWallet);
+            const batch = buildPayoutExportBatch("week-1", prepared);
+            assert.equal(batch.payoutWallet, payoutWallet);
+            assert.equal(batch.transfers.length, prepared.transfers.length);
+
+            let observedExpectedSender = "";
+            const paid = await recordPreparedPayout("week-1", "ooExternalWalletOp", adminWallet, {
+                scanChain: emptyChain,
+                revalidate: noopReval,
+                nowMs: () => 1_800_000_001_000,
+                verifyOnChain: async (args) => {
+                    observedExpectedSender = args.expectedSender;
+                    return { status: "confirmed" };
+                },
+            });
+            assert.equal(observedExpectedSender, payoutWallet);
+            assert.equal(paid.status, "paid");
+        } finally {
+            if (prevPayout === undefined) delete process.env.GENUARY_PAYOUT_WALLET;
+            else process.env.GENUARY_PAYOUT_WALLET = prevPayout;
+            resetAdminStoreForTesting();
+        }
+    });
+
+    await test("forfeit moves prize to next unclosed day or grand prize, and declined grand prize carries Day 31 rollover to next payout", async () => {
+        resetAdminStoreForTesting();
+        const noopReval = async () => {};
+        const emptyChain = async () => ({
+            factories: [],
+            publishedEntries: [],
+            eligibleEntries: [],
+        });
+        try {
+            const sb1 = {
+                level: 1001,
+                hash: "BLForf01111111111111111111111111111111111111111111",
+                timestamp: "2027-01-02T00:00:05Z",
+            };
+            const d1 = computeDayDraw({ day: 1, seedBlock: sb1, freeEntries: [W2] });
+            await saveDrawResult(1, d1);
+
+            const { forfeit: f1 } = await forfeitDayPrize({
+                day: 1,
+                category: "unclaimed",
+                reason: "Unclaimed after 14 days",
+                actor: W1,
+                deps: {
+                    revalidate: noopReval,
+                    now: () => new Date("2027-01-16T12:00:00Z"),
+                },
+            });
+            assert.deepEqual(f1.destination, { kind: "day", day: 2 });
+            assert.equal(
+                (await getAllDrawResults())[1]?.forfeit?.reason,
+                "Unclaimed after 14 days",
+            );
+
+            const sb2 = {
+                level: 2001,
+                hash: "BLForf02111111111111111111111111111111111111111111",
+                timestamp: "2027-01-03T00:00:05Z",
+            };
+            const allForfeits = Object.values(await getAllForfeits());
+            const d2 = computeDayDraw({
+                day: 2,
+                seedBlock: sb2,
+                freeEntries: [W3],
+                priorResults: [(await getAllDrawResults())[1]],
+                forfeits: allForfeits,
+            });
+            assert.equal(d2.winner, W3);
+            assert.equal(d2.prizeTez, 62);
+            await saveDrawResult(2, d2);
+
+            for (let d = 3; d <= 31; d++) {
+                await saveDrawResult(
+                    d,
+                    computeDayDraw({
+                        day: d,
+                        seedBlock: {
+                            level: d * 1000,
+                            hash: `BLForf${String(d).padStart(2, "0")}111111111111111111111111111111111111111111`,
+                            timestamp: `2027-01-${String(Math.min(31, d)).padStart(2, "0")}T23:59:59Z`,
+                        },
+                        freeEntries: d === 31 ? [] : [W2],
+                    }),
+                );
+            }
+            const day31 = (await getAllDrawResults())[31];
+            assert.deepEqual(day31.rolledTo, { kind: "grand", amountTez: 31 });
+
+            const { forfeit: f30 } = await forfeitDayPrize({
+                day: 30,
+                category: "ineligible",
+                reason: "Confirmed ineligible wallet",
+                actor: W1,
+                deps: {
+                    revalidate: noopReval,
+                    now: () => new Date("2027-02-02T12:00:00Z"),
+                },
+            });
+            assert.deepEqual(f30.destination, { kind: "grand" });
+
+            await savePick("grand", {
+                generator: "",
+                wallet: "",
+                announcement: "Jury declined to award a grand prize this year.",
+                publishedAt: "2027-02-08T12:00:00Z",
+                declined: true,
+            });
+            await savePick("week-4", {
+                generator: G1,
+                wallet: W3,
+                creators: [W3],
+                announcement: "Week 4 pick",
+                publishedAt: "2027-02-04T12:00:00Z",
+            });
+
+            const grandSchedule = findAwardSchedule("grand")!;
+            assert.equal(
+                checkAwardPayoutReadiness(grandSchedule, await getAllDrawResults(), {
+                    grand: {
+                        generator: "",
+                        wallet: "",
+                        announcement: "Declined",
+                        publishedAt: "2027-02-08T12:00:00Z",
+                        declined: true,
+                    },
+                }).ready,
+                false,
+            );
+
+            const carryover = getPendingGrandCarryoverTez(
+                await getAllDrawResults(),
+                {
+                    grand: {
+                        generator: "",
+                        wallet: "",
+                        announcement: "Declined",
+                        publishedAt: "2027-02-08T12:00:00Z",
+                        declined: true,
+                    },
+                },
+                await getAllPayouts(),
+                Object.values(await getAllForfeits()),
+            );
+            assert.equal(carryover, 62);
+
+            const week4Prepared = await prepareAwardPayout("week-4", W1, {
+                scanChain: emptyChain,
+                revalidate: noopReval,
+                nowMs: () => 1_800_000_000_000,
+            });
+            assert.equal(week4Prepared.includesGrandCarryoverTez, 62);
+            const week4PickTransfer = week4Prepared.transfers.find((t) => t.kind === "weekly");
+            assert.equal(week4PickTransfer?.amountTez, 250 + 62);
+            assert.equal(
+                week4Prepared.transfers.some((t) => t.kind === "daily" && t.day === 30),
+                false,
+            );
+            assert.equal(
+                getPendingGrandCarryoverTez(
+                    await getAllDrawResults(),
+                    {
+                        grand: {
+                            generator: "",
+                            wallet: "",
+                            announcement: "Declined",
+                            publishedAt: "2027-02-08T12:00:00Z",
+                            declined: true,
+                        },
+                    },
+                    await getAllPayouts(),
+                    Object.values(await getAllForfeits()),
+                ),
+                0,
+            );
+
+            const grandAwarded = computeServerAwardTransfers(
+                grandSchedule,
+                await getAllDrawResults(),
+                {
+                    grand: {
+                        generator: G1,
+                        wallet: W3,
+                        creators: [W3],
+                        announcement: "Grand winner",
+                        publishedAt: "2027-02-08T12:00:00Z",
+                    },
+                },
+                [],
+                Object.values(await getAllForfeits()),
+            );
+            assert.equal(grandAwarded[0]?.amountTez, 1000 + 62);
+        } finally {
+            resetAdminStoreForTesting();
+        }
+    });
+
+    await test("dated juror exclusions record start and end timestamps and exclude only active window", async () => {
+        resetAdminStoreForTesting();
+        try {
+            await addJuror(W2, "2027-01-03T12:00:00Z");
+            assert.deepEqual(await getJurors(), [W2]);
+            assert.equal((await getJurorEntries())[W2]?.addedAt, "2027-01-03T12:00:00Z");
+
+            assert.equal((await getEffectiveIneligibleSet("2027-01-02T01:00:00Z")).has(W2), false);
+            assert.equal((await getEffectiveIneligibleSet("2027-01-04T01:00:00Z")).has(W2), true);
+
+            await removeJuror(W2, "Finished term", "2027-01-10T00:00:00Z");
+            assert.deepEqual(await getJurors(), []);
+            assert.equal((await getJurorEntries())[W2]?.removedReason, "Finished term");
+            assert.equal((await getEffectiveIneligibleSet("2027-01-04T01:00:00Z")).has(W2), true);
+            assert.equal((await getEffectiveIneligibleSet("2027-01-11T01:00:00Z")).has(W2), false);
+        } finally {
+            resetAdminStoreForTesting();
+        }
     });
 
     console.log(

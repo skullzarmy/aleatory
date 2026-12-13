@@ -20,14 +20,20 @@ const ACTION_LABEL: Record<string, string> = {
     "ineligible.remove": "Ineligible wallet removed",
     "day.close": "Day closed",
     "day.reopen": "Day reopened",
+    "prize.forfeit": "Prize forfeited",
     "pick.publish": "Pick published",
+    "pick.decline": "Grand prize declined",
     "payout.record": "Payout confirmed",
     "payout.resolve": "Payout resolved",
     "prompts.publish": "Prompts published",
 };
 
 export default async function GenuaryChangesPage() {
-    const { data: changes } = await safePublicRead("changes:log", () => getPublicChangesLog(), []);
+    const { data: changes, degraded } = await safePublicRead(
+        "changes:log",
+        () => getPublicChangesLog(),
+        [],
+    );
 
     return (
         <div className="mx-auto max-w-4xl px-4 py-10 sm:py-12">
@@ -48,6 +54,15 @@ export default async function GenuaryChangesPage() {
                     happens.
                 </p>
             </header>
+
+            {degraded && (
+                <p
+                    role="status"
+                    className="mt-6 rounded-xl border border-border bg-card-background px-4 py-3 text-sm text-muted-foreground"
+                >
+                    Live Genuary event data is temporarily unavailable. Check back shortly.
+                </p>
+            )}
 
             {changes.length === 0 ? (
                 <p className="mt-8 rounded-xl border border-border bg-card-background p-6 text-sm text-muted-foreground">

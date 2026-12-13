@@ -4,10 +4,13 @@ import type {
     EffectiveIneligibleEntry,
     GenuaryAwardId,
     GenuaryAwardSchedule,
+    GenuaryRehearsalInfo,
     StoredBallot,
     StoredBlocklistEntry,
     StoredDayFreeEntries,
+    StoredForfeit,
     StoredIneligibleEntry,
+    StoredJurorEntry,
     StoredPayout,
     StoredPick,
     StoredPrompt,
@@ -39,6 +42,10 @@ export interface GenuaryConsoleState {
         readonly exp: number;
     };
     readonly nowIso: string;
+    readonly windowStartIso: string;
+    readonly rehearsal?: GenuaryRehearsalInfo;
+    readonly payoutWallet?: string;
+    readonly pendingGrandCarryoverTez?: number;
     readonly todayDay: number | null;
     readonly nextAction?: string;
     readonly awards: AwardWithStatus[];
@@ -48,6 +55,7 @@ export interface GenuaryConsoleState {
     readonly promptsPublishedAt?: string | null;
     readonly freeEntries?: Record<number, StoredDayFreeEntries>;
     readonly results?: Record<number, FrozenDrawResult>;
+    readonly forfeits?: Record<number, StoredForfeit>;
     readonly drawComparisons?: Record<number, DrawComparison>;
     readonly ballots?: Partial<Record<GenuaryAwardId, Record<string, StoredBallot>>>;
     readonly ballotVerifications?: Partial<Record<GenuaryAwardId, Record<string, boolean>>>;
@@ -61,5 +69,6 @@ export interface GenuaryConsoleState {
     readonly ineligible?: Record<string, StoredIneligibleEntry>;
     readonly effectiveIneligible?: EffectiveIneligibleEntry[];
     readonly jurors?: string[];
+    readonly jurorEntries?: Record<string, StoredJurorEntry>;
     readonly audit?: AuditLogEntry[];
 }

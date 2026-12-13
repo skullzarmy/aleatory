@@ -19,8 +19,30 @@ export const MUTEZ_PER_TEZ = 1_000_000;
 
 export const GENUARY_START_ISO = "2027-01-01T00:00:00.000Z";
 export const GENUARY_END_ISO = "2027-02-01T00:00:00.000Z";
-const START_MS = Date.parse(GENUARY_START_ISO);
-const END_MS = Date.parse(GENUARY_END_ISO);
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * Normalizes a window start date (YYYY-MM-DD or ISO UTC string) to UTC midnight ISO.
+ * Falls back to `GENUARY_START_ISO` when unset or invalid.
+ */
+export function normalizeWindowStartIso(windowStartIso = GENUARY_START_ISO) {
+    if (typeof windowStartIso !== "string" || !windowStartIso.trim()) return GENUARY_START_ISO;
+    const raw = windowStartIso.trim();
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+    if (m) {
+        const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0);
+        return Number.isFinite(ms) ? new Date(ms).toISOString() : GENUARY_START_ISO;
+    }
+    const ms = Date.parse(raw);
+    if (!Number.isFinite(ms)) return GENUARY_START_ISO;
+    const d = new Date(ms);
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 0, 0, 0)).toISOString();
+}
+
+export function eventWindowEndIso(windowStartIso = GENUARY_START_ISO) {
+    const startMs = Date.parse(normalizeWindowStartIso(windowStartIso));
+    return new Date(startMs + GENUARY_DAYS * MS_PER_DAY).toISOString();
+}
 
 const TEZOS_WALLET_RE = /^(tz1|tz2|tz3|tz4)[1-9A-HJ-NP-Za-km-z]{33}$/;
 const MAX_TAGS = 10;
@@ -171,24 +193,27 @@ export function compareDrawResults(computed, published) {
     return { matches: diffs.length === 0, diffs };
 }
 
-/** UTC draw cutoff for day N: Jan (N + 1) 00:00:00.000Z (Feb 1 for day 31). */
-export function dayCutoffIso(day) {
+/** UTC draw cutoff for day N: `windowStart + N days` at 00:00:00.000Z. */
+export function dayCutoffIso(day, windowStartIso = GENUARY_START_ISO) {
     if (!Number.isInteger(day) || day < 1 || day > GENUARY_DAYS) {
         throw new RangeError(`Genuary day must be an integer between 1 and ${GENUARY_DAYS}`);
     }
-    return new Date(Date.UTC(GENUARY_YEAR, 0, day + 1, 0, 0, 0)).toISOString();
+    const startMs = Date.parse(normalizeWindowStartIso(windowStartIso));
+    return new Date(startMs + day * MS_PER_DAY).toISOString();
 }
 
 /**
- * Returns the UTC day (1..31) for a generator's sealing timestamp inside
- * [2027-01-01T00:00:00Z, 2027-02-01T00:00:00Z), or null outside that window.
+ * Returns the event day (1..31) for a generator's sealing timestamp inside
+ * `[windowStart, windowStart + 31 days)`, or null outside that window.
  */
-export function genuaryEntryDayCore(sealedAtIso) {
+export function genuaryEntryDayCore(sealedAtIso, windowStartIso = GENUARY_START_ISO) {
     if (typeof sealedAtIso !== "string" || !sealedAtIso) return null;
     const ms = Date.parse(sealedAtIso);
     if (!Number.isFinite(ms)) return null;
-    if (ms < START_MS || ms >= END_MS) return null;
-    return new Date(ms).getUTCDate();
+    const startMs = Date.parse(normalizeWindowStartIso(windowStartIso));
+    const endMs = startMs + GENUARY_DAYS * MS_PER_DAY;
+    if (ms < startMs || ms >= endMs) return null;
+    return Math.floor((ms - startMs) / MS_PER_DAY) + 1;
 }
 
 /**
@@ -242,6 +267,7 @@ export function buildDayEntrants({
     publishedEntries = [],
     freeEntries = [],
     blockedAddresses = new Set(),
+    windowStartIso = GENUARY_START_ISO,
 }) {
     const blocked = blockedAddresses instanceof Set ? blockedAddresses : new Set(blockedAddresses);
     const entrantMap = new Map();
@@ -250,7 +276,7 @@ export function buildDayEntrants({
 
     for (const entry of publishedEntries) {
         if (!entry || typeof entry.address !== "string") continue;
-        const entryDay = genuaryEntryDayCore(entry.sealedAt);
+        const entryDay = genuaryEntryDayCore(entry.sealedAt, windowStartIso);
         if (entryDay !== day) continue;
 
         if (blocked.has(entry.address)) {
@@ -315,28 +341,47 @@ export function buildDayEntrants({
 }
 
 /**
- * Counts prior daily draw wins per wallet and computes consecutive rolled-in
- * tez from empty preceding days.
+ * Counts prior daily draw wins per wallet and computes rolled-in tez from
+ * empty preceding days and any forfeited prizes routed to `upToDay`.
  */
-export function summarizePriorResults(priorResults = [], upToDay) {
+export function summarizePriorResults(priorResults = [], upToDay, forfeits = []) {
     const winsByWallet = new Map();
     const byDay = new Map();
+    const forfeitByDay = new Map();
+
+    for (const f of forfeits ?? []) {
+        if (f && typeof f.day === "number") forfeitByDay.set(f.day, f);
+    }
+
     for (const r of priorResults) {
         if (!r || typeof r.day !== "number" || r.day >= upToDay) continue;
         byDay.set(r.day, r);
-        if (typeof r.winner === "string" && r.winner) {
+        if (r.forfeit && !forfeitByDay.has(r.day)) {
+            forfeitByDay.set(r.day, { day: r.day, ...r.forfeit });
+        }
+        const forfeited = Boolean(r.forfeit || forfeitByDay.has(r.day));
+        if (typeof r.winner === "string" && r.winner && !forfeited) {
             winsByWallet.set(r.winner, (winsByWallet.get(r.winner) ?? 0) + 1);
         }
     }
 
     let rolloverInTez = 0;
-    for (let d = upToDay - 1; d >= 1; d--) {
-        const prev = byDay.get(d);
-        if (!prev) break;
-        if (prev.rolledTo && prev.rolledTo.kind === "day" && prev.rolledTo.day === d + 1) {
-            rolloverInTez += GENUARY_DAILY_PRIZE_TEZ;
-        } else {
-            break;
+    const prev = byDay.get(upToDay - 1);
+    if (prev?.rolledTo && prev.rolledTo.kind === "day" && prev.rolledTo.day === upToDay) {
+        rolloverInTez +=
+            typeof prev.rolledTo.amountTez === "number"
+                ? prev.rolledTo.amountTez
+                : GENUARY_DAILY_PRIZE_TEZ;
+    }
+
+    for (const f of forfeitByDay.values()) {
+        if (
+            f.destination?.kind === "day" &&
+            f.destination.day === upToDay &&
+            typeof f.amountTez === "number" &&
+            f.amountTez > 0
+        ) {
+            rolloverInTez += f.amountTez;
         }
     }
 
@@ -355,7 +400,9 @@ export function computeDayDraw({
     blockedAddresses = new Set(),
     ineligibleAddresses = new Set(),
     priorResults = [],
+    forfeits = [],
     closedAt = null,
+    windowStartIso = GENUARY_START_ISO,
 }) {
     if (!Number.isInteger(day) || day < 1 || day > GENUARY_DAYS) {
         throw new RangeError(`day must be an integer between 1 and ${GENUARY_DAYS}`);
@@ -370,14 +417,15 @@ export function computeDayDraw({
     const appliedBlocklist = [...blocked].sort(compareAddresses);
     const appliedIneligible = [...ineligible].sort(compareAddresses);
     const freeEntriesHash = computeFreeEntriesHash(freeEntries);
-    const cutoff = dayCutoffIso(day);
+    const cutoff = dayCutoffIso(day, windowStartIso);
     const { entrants, exclusions, matchingEntries } = buildDayEntrants({
         day,
         publishedEntries,
         freeEntries,
         blockedAddresses: blocked,
+        windowStartIso,
     });
-    const { winsByWallet, rolloverInTez } = summarizePriorResults(priorResults, day);
+    const { winsByWallet, rolloverInTez } = summarizePriorResults(priorResults, day, forfeits);
 
     const eligible = [];
     const allExclusions = [...exclusions];
@@ -590,8 +638,39 @@ export function splitMutezEqually(totalMutez, recipients) {
 }
 
 /**
+ * Computes total tez rolled into the grand prize from Day 31's empty-day
+ * rollover plus any forfeited prizes routed to the grand prize.
+ */
+export function computeGrandRolloverTez(resultsByDay = {}, forfeits = []) {
+    let extra = 0;
+    const day31 = resultsByDay[31] ?? resultsByDay["31"];
+    if (day31?.rolledTo?.kind === "grand" && typeof day31.rolledTo.amountTez === "number") {
+        extra += day31.rolledTo.amountTez;
+    }
+    const seen = new Set();
+    for (const f of forfeits ?? []) {
+        if (!f || typeof f.day !== "number" || seen.has(f.day)) continue;
+        seen.add(f.day);
+        if (f.destination?.kind === "grand" && typeof f.amountTez === "number") {
+            extra += f.amountTez;
+        }
+    }
+    for (const [k, r] of Object.entries(resultsByDay ?? {})) {
+        const day = Number(k);
+        if (!r?.forfeit || seen.has(day)) continue;
+        seen.add(day);
+        if (r.forfeit.destination?.kind === "grand" && typeof r.forfeit.amountTez === "number") {
+            extra += r.forfeit.amountTez;
+        }
+    }
+    return extra;
+}
+
+/**
  * Builds the batch payout transfer table for a weekly award (daily draw winners
- * in that week plus the weekly pick) or the grand prize (plus any Day 31 rollover).
+ * in that week plus the weekly pick) or the grand prize (plus any Day 31 rollover
+ * and grand-destined forfeits). When the jury declines to award a grand prize,
+ * any kept rollover carries into `carryoverInTez` on the next payout batch.
  */
 export function computeAwardPayoutTransfers({
     award,
@@ -601,13 +680,20 @@ export function computeAwardPayoutTransfers({
     resultsByDay = {},
     pick = null,
     creatorsByGenerator = {},
+    forfeits = [],
+    carryoverInTez = 0,
 }) {
     const transfers = [];
+    const forfeitedDays = new Set();
+    for (const f of forfeits ?? []) {
+        if (f && typeof f.day === "number") forfeitedDays.add(f.day);
+    }
 
     if (award !== "grand") {
         for (let day = startDay; day <= endDay; day++) {
             const res = resultsByDay[day] ?? resultsByDay[String(day)];
             if (!res || !res.winner || !res.prizeTez) continue;
+            if (res.forfeit || forfeitedDays.has(day)) continue;
             const amountMutez = Math.round(res.prizeTez * MUTEZ_PER_TEZ);
             transfers.push({
                 recipient: res.winner,
@@ -620,16 +706,20 @@ export function computeAwardPayoutTransfers({
         }
     }
 
-    if (pick) {
+    if (pick && !pick.declined) {
         let totalAwardTez = prizeTez;
         if (award === "grand") {
-            const day31 = resultsByDay[31] ?? resultsByDay["31"];
-            if (day31?.rolledTo?.kind === "grand" && typeof day31.rolledTo.amountTez === "number") {
-                totalAwardTez += day31.rolledTo.amountTez;
-            }
+            totalAwardTez += computeGrandRolloverTez(resultsByDay, forfeits);
+        } else if (typeof carryoverInTez === "number" && carryoverInTez > 0) {
+            totalAwardTez += carryoverInTez;
         }
         const totalMutez = Math.round(totalAwardTez * MUTEZ_PER_TEZ);
-        const label = award === "grand" ? "Grand prize" : `Week ${award.replace("week-", "")} pick`;
+        const baseLabel =
+            award === "grand" ? "Grand prize" : `Week ${award.replace("week-", "")} pick`;
+        const label =
+            award !== "grand" && carryoverInTez > 0
+                ? `${baseLabel} (includes ${carryoverInTez} tez Day 31 rollover)`
+                : baseLabel;
 
         if (Array.isArray(pick.splitWinners) && pick.splitWinners.length > 1) {
             const perWinner = splitMutezEqually(

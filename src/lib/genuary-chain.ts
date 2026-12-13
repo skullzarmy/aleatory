@@ -10,6 +10,7 @@ import { fetchLiveCatalog, type GeneratorSummary } from "./generator";
 import { dayCutoffIso, evaluateGenuaryEntry, GENUARY_DAYS } from "./genuary";
 import {
     computeDayDraw,
+    eventWindowEndIso,
     genuaryEntryDayCore,
     stateLevelForCutoff,
     type DrawSeedBlock,
@@ -18,9 +19,11 @@ import {
 } from "./genuary-draw-core.mjs";
 import {
     getAllDrawResults,
+    getAllForfeits,
     getAllFreeEntries,
     getEffectiveBlocklist,
     getEffectiveIneligibleSet,
+    getGenuaryWindowStartIso,
     safePublicRead,
     type StoredFreeEntry,
 } from "./genuary-store";
@@ -53,8 +56,6 @@ export interface GenuaryCatalogSnapshot {
 }
 
 const CONCURRENCY = 6;
-const GENUARY_START_MS = Date.parse("2027-01-01T00:00:00Z");
-const GENUARY_END_MS = Date.parse("2027-02-01T00:00:00Z");
 
 async function runPool<T, R>(items: readonly T[], worker: (item: T) => Promise<R>): Promise<R[]> {
     const results = new Array<R>(items.length);
@@ -85,9 +86,10 @@ async function tzktJson<T>(path: string): Promise<T | null> {
  * Returns null when the cutoff block does not exist on chain yet.
  */
 export async function fetchCutoffBlock(day: number): Promise<DrawSeedBlock | null> {
-    const cutoff = dayCutoffIso(day);
+    const windowStartIso = getGenuaryWindowStartIso();
+    const cutoff = dayCutoffIso(day, windowStartIso);
     return cacheWrap<DrawSeedBlock | null>(
-        `genuary:cutoff:${day}`,
+        `genuary:cutoff:${windowStartIso}:${day}`,
         async () => {
             const qs = new URLSearchParams({
                 "timestamp.ge": cutoff,
@@ -238,12 +240,15 @@ interface RawGenuaryCandidates {
     }>;
 }
 
-const GENUARY_ENTRIES_CACHE_KEY = "genuary:entries:all";
+function entriesCacheKey(windowStartIso: string): string {
+    return `genuary:entries:all:${windowStartIso}`;
+}
 
 function buildSnapshotFromCandidates(
     raw: RawGenuaryCandidates,
     blocked: ReadonlySet<string>,
     summaryByAddr: Map<string, GeneratorSummary>,
+    windowStartIso: string,
 ): GenuaryCatalogSnapshot {
     const entries: GenuaryChainEntry[] = [];
     const excluded: GenuaryExcludedEntry[] = [];
@@ -254,6 +259,7 @@ function buildSnapshotFromCandidates(
             sealedAtIso: c.sealedAt,
             tagsAtCutoff: c.tagsAtCutoff,
             blocked,
+            windowStartIso,
         });
         if (!res.eligible) {
             if (res.reason === "Blocklisted" && res.day !== null) {
@@ -287,7 +293,8 @@ function buildSnapshotFromCandidates(
  * background so generator pages never block on a chain scan.
  */
 export async function getCachedGenuaryEntriesNonBlocking(): Promise<GenuaryCatalogSnapshot | null> {
-    const hit = await peekCache<RawGenuaryCandidates>(GENUARY_ENTRIES_CACHE_KEY, {
+    const windowStartIso = getGenuaryWindowStartIso();
+    const hit = await peekCache<RawGenuaryCandidates>(entriesCacheKey(windowStartIso), {
         freshMs: 60_000,
         l1Ms: 30_000,
     });
@@ -303,19 +310,23 @@ export async function getCachedGenuaryEntriesNonBlocking(): Promise<GenuaryCatal
         () => getEffectiveBlocklist(),
         BLOCKED_GENERATORS,
     );
-    return buildSnapshotFromCandidates(hit.data, blocked, new Map());
+    return buildSnapshotFromCandidates(hit.data, blocked, new Map(), windowStartIso);
 }
 
 /**
  * Scans all deduplicated router factories (offset-paginated, without storage)
- * and evaluates every generator sealed during January 2027 UTC against its
+ * and evaluates every generator sealed during the 31-day event window against its
  * day's cutoff block (`cutoffLevel - 1`) and the effective blocklist.
  */
 export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
+    const windowStartIso = getGenuaryWindowStartIso();
+    const windowStartMs = Date.parse(windowStartIso);
+    const windowEndMs = Date.parse(eventWindowEndIso(windowStartIso));
+
     const [{ data: blocked }, raw] = await Promise.all([
         safePublicRead("chain:blocklist", () => getEffectiveBlocklist(), BLOCKED_GENERATORS),
         cacheWrap<RawGenuaryCandidates>(
-            GENUARY_ENTRIES_CACHE_KEY,
+            entriesCacheKey(windowStartIso),
             async () => {
                 const factories = [...new Set(await allFactories())];
                 if (factories.length === 0) return { factories: [], candidates: [] };
@@ -326,11 +337,10 @@ export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
                 const byAddress = new Map<string, TzktContract>();
                 for (const c of pages.flat()) {
                     if (!c.address || byAddress.has(c.address)) continue;
-                    // Contracts active only before Jan 1 or originated from Feb 1 cannot be sealed in Jan 2027.
                     const firstMs = c.firstActivityTime ? Date.parse(c.firstActivityTime) : 0;
                     const lastMs = c.lastActivityTime ? Date.parse(c.lastActivityTime) : 0;
-                    if (firstMs >= GENUARY_END_MS) continue;
-                    if (lastMs > 0 && lastMs < GENUARY_START_MS) continue;
+                    if (firstMs >= windowEndMs) continue;
+                    if (lastMs > 0 && lastMs < windowStartMs) continue;
                     byAddress.set(c.address, c);
                 }
 
@@ -344,7 +354,7 @@ export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
                     .map((item) => ({
                         contract: item.contract,
                         sealedAt: item.sealedAt,
-                        day: genuaryEntryDayCore(item.sealedAt),
+                        day: genuaryEntryDayCore(item.sealedAt, windowStartIso),
                     }))
                     .filter(
                         (item): item is { contract: TzktContract; sealedAt: string; day: number } =>
@@ -396,12 +406,12 @@ export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
     }));
     const summaryByAddr = new Map(liveCatalog.generators.map((g) => [g.address, g]));
 
-    return buildSnapshotFromCandidates(raw, blocked, summaryByAddr);
+    return buildSnapshotFromCandidates(raw, blocked, summaryByAddr, windowStartIso);
 }
 
 /**
  * Recomputes a single day's draw live from chain state, stored free entries,
- * effective blocklist, ineligible wallets, and prior frozen results.
+ * effective blocklist, ineligible wallets, forfeits, and prior frozen results.
  */
 export async function recomputeDayDraw(
     day: number,
@@ -410,19 +420,25 @@ export async function recomputeDayDraw(
     if (!Number.isInteger(day) || day < 1 || day > GENUARY_DAYS) {
         return { result: null, reason: "Invalid day" };
     }
+    const windowStartIso = getGenuaryWindowStartIso();
     const seedBlock = await fetchCutoffBlock(day);
     if (!seedBlock) {
         return { result: null, reason: `Cutoff block for Day ${day} does not exist yet.` };
     }
 
-    const [snapshot, blocked, ineligible, allFree, allResults] = await Promise.all([
+    const [snapshot, allFree, allResults, allForfeits] = await Promise.all([
         fetchGenuaryEntries(),
-        getEffectiveBlocklist(),
-        getEffectiveIneligibleSet(),
         getAllFreeEntries(),
         getAllDrawResults(),
+        getAllForfeits(),
+    ]);
+    const effectiveClosedAt = options.closedAt ?? allFree[day]?.closedAt ?? null;
+    const [blocked, ineligible] = await Promise.all([
+        getEffectiveBlocklist(effectiveClosedAt),
+        getEffectiveIneligibleSet(effectiveClosedAt),
     ]);
 
+    const startMs = Date.parse(windowStartIso);
     const publishedEntries: PublishedEntryInput[] = [
         ...snapshot.entries.map((e) => ({
             address: e.address,
@@ -433,7 +449,7 @@ export async function recomputeDayDraw(
         })),
         ...snapshot.excluded.map((ex) => ({
             address: ex.address,
-            sealedAt: new Date(Date.UTC(2027, 0, ex.day, 12, 0, 0)).toISOString(),
+            sealedAt: new Date(startMs + (ex.day - 1) * 86_400_000 + 43_200_000).toISOString(),
             tagsAtCutoff: ["genuary27"],
             creators: [],
         })),
@@ -451,7 +467,9 @@ export async function recomputeDayDraw(
         blockedAddresses: blocked,
         ineligibleAddresses: ineligible,
         priorResults,
-        closedAt: options.closedAt ?? allFree[day]?.closedAt ?? null,
+        forfeits: Object.values(allForfeits),
+        closedAt: effectiveClosedAt,
+        windowStartIso,
     });
 
     return { result };

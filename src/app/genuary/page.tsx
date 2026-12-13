@@ -14,12 +14,12 @@ import { ParticipationTracker } from "@/components/genuary/ParticipationTracker"
 import { BRAND, tzktLink } from "@/lib/config";
 import {
     GENUARY,
-    GENUARY_AWARDS,
     GENUARY_DAYS,
     GENUARY_FREE_ENTRY_COPY,
     currentGenuaryDayTag,
     dayCutoffIso,
     formatTotalPoolLine,
+    getGenuaryAwardsForWindow,
     getGenuaryClockState,
     type GenuaryAwardId,
 } from "@/lib/genuary";
@@ -29,6 +29,7 @@ import {
     getAllPayouts,
     getAllPicks,
     getGenuaryNow,
+    getGenuaryWindowStartIso,
     getPromptsPublishedAt,
     getRevealedPrompts,
     revealedThroughDay,
@@ -66,8 +67,9 @@ const WEEKDAYS = [
     "Saturday",
 ] as const;
 
-function utcWeekdayForJanDay(day: number): string {
-    return WEEKDAYS[new Date(Date.UTC(GENUARY.year, 0, day)).getUTCDay()];
+function utcWeekdayForEventDay(day: number, windowStartIso: string): string {
+    const ms = Date.parse(windowStartIso) + (day - 1) * 86_400_000;
+    return WEEKDAYS[new Date(ms).getUTCDay()];
 }
 
 function awardForDay(day: number): GenuaryAwardId {
@@ -90,28 +92,33 @@ export default async function GenuaryPage({
     searchParams: Promise<{ day?: string }>;
 }) {
     const now = getGenuaryNow();
-    const clock = getGenuaryClockState(now.getTime());
+    const windowStartIso = getGenuaryWindowStartIso();
+    const awards = getGenuaryAwardsForWindow(windowStartIso);
+    const clock = getGenuaryClockState(now.getTime(), windowStartIso);
     const totalPoolLine = formatTotalPoolLine();
-    const dayTag = currentGenuaryDayTag(now.getTime());
+    const dayTag = currentGenuaryDayTag(now.getTime(), windowStartIso);
+    const showRules = GENUARY.showRules;
 
-    // Before January 1, 2027 UTC: show the pre-event signage page with early prompts section.
+    // Before Day 1 UTC: show the pre-event signage page with early prompts section.
     if (clock.phase === "before") {
-        const [{ data: revealedPrompts }, { data: promptsPublishedAt }] = await Promise.all([
+        const [promptsRead, publishedRead] = await Promise.all([
             safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
             safePublicRead("hub:prompts-published-at", () => getPromptsPublishedAt(), null),
         ]);
+        const storeUnavailable = promptsRead.degraded || publishedRead.degraded;
         return (
             <div className="pb-16 sm:pb-20">
+                {storeUnavailable && <EventStoreUnavailableNotice />}
                 <GenuaryHero />
                 <WhoItsForSection />
-                <PrizesSection totalPoolLine={totalPoolLine} />
+                <PrizesSection totalPoolLine={totalPoolLine} showRules={showRules} />
                 <HowToEnter dayTag={dayTag} />
                 <PreEventPromptsSection
-                    prompts={revealedPrompts}
-                    published={Boolean(promptsPublishedAt)}
+                    prompts={promptsRead.data}
+                    published={Boolean(publishedRead.data)}
                 />
                 <DayGrid revealedThroughDay={0} activeDay={null} />
-                <GenuaryFaq />
+                <GenuaryFaq showRules={showRules} />
                 <OpenByDesignSection showChangesLink={false} />
                 <CreditsSection />
             </div>
@@ -120,12 +127,12 @@ export default async function GenuaryPage({
 
     const [
         { day: rawDay },
-        { data: revealedPrompts },
-        { data: promptsPublishedAt },
+        promptsRead,
+        publishedRead,
         snapshot,
-        { data: results },
-        { data: picks },
-        { data: payouts },
+        resultsRead,
+        picksRead,
+        payoutsRead,
     ] = await Promise.all([
         searchParams,
         safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
@@ -135,9 +142,19 @@ export default async function GenuaryPage({
         safePublicRead("hub:picks", () => getAllPicks(), {}),
         safePublicRead("hub:payouts", () => getAllPayouts(), {}),
     ]);
-    const promptsPublished = Boolean(promptsPublishedAt);
+    const storeUnavailable =
+        promptsRead.degraded ||
+        publishedRead.degraded ||
+        resultsRead.degraded ||
+        picksRead.degraded ||
+        payoutsRead.degraded;
+    const revealedPrompts = promptsRead.data;
+    const promptsPublished = Boolean(publishedRead.data);
+    const results = resultsRead.data;
+    const picks = picksRead.data;
+    const payouts = payoutsRead.data;
 
-    const maxRevealed = revealedThroughDay(now);
+    const maxRevealed = revealedThroughDay(now, windowStartIso);
     const todayDay = clock.phase === "live" ? clock.day : null;
     const defaultDay = todayDay ?? GENUARY_DAYS;
     const selectedDay = parseRequestedDay(rawDay, defaultDay, maxRevealed);
@@ -156,9 +173,9 @@ export default async function GenuaryPage({
     // Map published picks to the day their winning generator was sealed so badges appear on the calendar.
     const weekPickByDay = new Map<number, number>();
     let grandPrizeDay: number | null = null;
-    for (const award of GENUARY_AWARDS) {
+    for (const award of awards) {
         const pick = picks[award.id];
-        if (!pick) continue;
+        if (!pick || pick.declined) continue;
         const entry = entryByAddress.get(pick.generator);
         if (!entry) continue;
         if (award.id === "grand") {
@@ -192,7 +209,7 @@ export default async function GenuaryPage({
     const selectedEntries = entriesByDay.get(selectedDay) ?? [];
     const selectedPrompt = revealedPrompts[selectedDay];
     const selectedResult = results[selectedDay] ?? null;
-    const selectedCutoffMs = Date.parse(dayCutoffIso(selectedDay));
+    const selectedCutoffMs = Date.parse(dayCutoffIso(selectedDay, windowStartIso));
     const cutoffPassed = now.getTime() >= selectedCutoffMs;
     const selectedAwardId = awardForDay(selectedDay);
     const selectedDailyPayout = payouts[selectedAwardId] ?? null;
@@ -200,13 +217,14 @@ export default async function GenuaryPage({
 
     return (
         <div className="pb-16 sm:pb-20">
+            {storeUnavailable && <EventStoreUnavailableNotice />}
             {clock.phase === "live" ? (
                 <GenuaryTodayCard
                     day={clock.day}
-                    weekday={utcWeekdayForJanDay(clock.day)}
+                    weekday={utcWeekdayForEventDay(clock.day, windowStartIso)}
                     promptTitle={revealedPrompts[clock.day]?.title ?? null}
                     promptCredit={revealedPrompts[clock.day]?.credit}
-                    nextPromptIso={dayCutoffIso(clock.day)}
+                    nextPromptIso={dayCutoffIso(clock.day, windowStartIso)}
                     initialNowIso={now.toISOString()}
                     entryCount={(entriesByDay.get(clock.day) ?? []).length}
                 />
@@ -253,7 +271,28 @@ export default async function GenuaryPage({
                 {/* Daily draw status banner */}
                 {selectedResult ? (
                     <div className="mt-5 rounded-xl border border-genuary/40 bg-card-background p-5">
-                        {selectedResult.winner ? (
+                        {selectedResult.forfeit ? (
+                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="space-y-1">
+                                    <span className="text-xs font-semibold uppercase tracking-wider text-genuary">
+                                        Daily draw prize forfeited
+                                    </span>
+                                    <p className="text-sm text-foreground">
+                                        Moved to{" "}
+                                        {selectedResult.forfeit.destination.kind === "day"
+                                            ? `Day ${selectedResult.forfeit.destination.day}`
+                                            : "the grand prize"}
+                                        . {selectedResult.forfeit.reason}
+                                    </p>
+                                </div>
+                                <Link
+                                    href={`/genuary/draw/${selectedDay}`}
+                                    className="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                                >
+                                    How this was drawn
+                                </Link>
+                            </div>
+                        ) : selectedResult.winner ? (
                             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                                 <div className="space-y-1">
                                     <div className="flex flex-wrap items-center gap-2">
@@ -383,10 +422,11 @@ export default async function GenuaryPage({
                 </h2>
 
                 <ul className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    {GENUARY_AWARDS.map((award) => {
+                    {awards.map((award) => {
                         const pick = picks[award.id];
                         const payout = payouts[award.id];
-                        const entry = pick ? entryByAddress.get(pick.generator) : undefined;
+                        const entry =
+                            pick && !pick.declined ? entryByAddress.get(pick.generator) : undefined;
                         return (
                             <li
                                 key={award.id}
@@ -416,7 +456,16 @@ export default async function GenuaryPage({
                                         </p>
                                     )}
 
-                                    {pick ? (
+                                    {pick?.declined ? (
+                                        <div className="mt-4 rounded-lg border border-border/70 bg-muted/30 p-3">
+                                            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                                From Aleatory
+                                            </p>
+                                            <p className="mt-1 text-sm leading-relaxed text-foreground">
+                                                {pick.announcement}
+                                            </p>
+                                        </div>
+                                    ) : pick ? (
                                         <div className="mt-4 space-y-3">
                                             {entry?.generatorSummary ? (
                                                 <GeneratorCard generator={entry.generatorSummary} />
@@ -456,10 +505,20 @@ export default async function GenuaryPage({
 
             <ParticipationTracker />
             <HowToEnter dayTag={dayTag} />
-            <PrizesSection totalPoolLine={totalPoolLine} />
-            <GenuaryFaq />
+            <PrizesSection totalPoolLine={totalPoolLine} showRules={showRules} />
+            <GenuaryFaq showRules={showRules} />
             <OpenByDesignSection showChangesLink />
             <CreditsSection />
+        </div>
+    );
+}
+
+function EventStoreUnavailableNotice() {
+    return (
+        <div role="status" className="mx-auto max-w-7xl px-4 pt-6">
+            <p className="rounded-xl border border-border bg-card-background px-4 py-3 text-sm text-muted-foreground">
+                Live Genuary event data is temporarily unavailable. Check back shortly.
+            </p>
         </div>
     );
 }
@@ -569,7 +628,13 @@ function WhoItsForSection() {
     );
 }
 
-function PrizesSection({ totalPoolLine }: { totalPoolLine: string | null }) {
+function PrizesSection({
+    totalPoolLine,
+    showRules = GENUARY.showRules,
+}: {
+    totalPoolLine: string | null;
+    showRules?: boolean;
+}) {
     return (
         <section
             aria-labelledby="genuary-prizes-heading"
@@ -627,6 +692,17 @@ function PrizesSection({ totalPoolLine }: { totalPoolLine: string | null }) {
             <p className="mt-5 text-sm font-medium text-foreground sm:text-base">
                 {GENUARY.prizes.closer}
             </p>
+            {showRules && (
+                <p className="mt-3 text-sm text-muted-foreground">
+                    {GENUARY.rules.prefix}{" "}
+                    <Link
+                        href={GENUARY.rules.href}
+                        className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
+                    >
+                        {GENUARY.rules.linkLabel}
+                    </Link>
+                </p>
+            )}
         </section>
     );
 }

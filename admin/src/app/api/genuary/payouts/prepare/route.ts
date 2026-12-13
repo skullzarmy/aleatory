@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withStoreGuard } from "@/lib/api-errors";
 import { getSessionFromCookies } from "@/lib/auth";
-import { OperationError, prepareAwardPayout } from "@/lib/genuary-ops";
+import { buildPayoutExportBatch, OperationError, prepareAwardPayout } from "@/lib/genuary-ops";
 import type { GenuaryAwardId } from "@/lib/genuary-store";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +27,14 @@ export async function POST(request: Request) {
 
         try {
             const payout = await prepareAwardPayout(awardId, session.address);
-            return NextResponse.json({ ok: true, payout, transfers: payout.transfers });
+            const exportBatch = buildPayoutExportBatch(awardId, payout);
+            return NextResponse.json({
+                ok: true,
+                payout,
+                transfers: payout.transfers,
+                payoutWallet: exportBatch.payoutWallet,
+                exportBatch,
+            });
         } catch (err) {
             if (err instanceof OperationError) {
                 return NextResponse.json(

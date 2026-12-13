@@ -17,6 +17,7 @@ export function TallyScreen({
     const [splitTie, setSplitTie] = useState(false);
     const [note, setNote] = useState("");
     const [confirmOpen, setConfirmOpen] = useState(false);
+    const [confirmDecline, setConfirmDecline] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
@@ -68,6 +69,38 @@ export function TallyScreen({
         } finally {
             setBusy(false);
             setConfirmOpen(false);
+        }
+    }
+
+    async function handleDeclineGrand() {
+        setError(null);
+        setNotice(null);
+        if (!note.trim()) {
+            setError("Aleatory's note is required.");
+            setConfirmDecline(false);
+            return;
+        }
+        setBusy(true);
+        try {
+            const res = await fetch("/api/genuary/picks", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    award: "grand",
+                    declined: true,
+                    announcement: note.trim(),
+                }),
+            });
+            const body = (await res.json()) as { error?: string };
+            if (!res.ok) {
+                setError(body.error ?? "Could not record declined grand prize.");
+                return;
+            }
+            setNotice("Recorded jury decision not to award a grand prize.");
+            await onRefresh();
+        } finally {
+            setBusy(false);
+            setConfirmDecline(false);
         }
     }
 
@@ -265,9 +298,28 @@ export function TallyScreen({
                         >
                             Publish pick
                         </button>
+                        {award.id === "grand" && (
+                            <button
+                                type="button"
+                                disabled={busy || !award.votingClosed}
+                                onClick={() => {
+                                    if (!note.trim()) {
+                                        setError("Aleatory's note is required.");
+                                        return;
+                                    }
+                                    setError(null);
+                                    setConfirmDecline(true);
+                                }}
+                                className="btn"
+                            >
+                                Decline grand prize
+                            </button>
+                        )}
                         {published && (
                             <span className="text-xs text-ok">
-                                Published {published.publishedAt} ({published.generator})
+                                {published.declined
+                                    ? `Declined ${published.publishedAt}`
+                                    : `Published ${published.publishedAt} (${published.generator})`}
                             </span>
                         )}
                     </div>
@@ -297,6 +349,16 @@ export function TallyScreen({
                 busy={busy}
                 onCancel={() => setConfirmOpen(false)}
                 onConfirm={() => handlePublish()}
+            />
+
+            <ConfirmDialog
+                open={confirmDecline}
+                title="Decline the grand prize?"
+                message="Record that the jury declined to award a grand prize. Any Day 31 rollover will carry to the next payout the console records."
+                confirmLabel="Decline grand prize"
+                busy={busy}
+                onCancel={() => setConfirmDecline(false)}
+                onConfirm={() => handleDeclineGrand()}
             />
         </div>
     );

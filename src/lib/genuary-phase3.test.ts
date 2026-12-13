@@ -55,6 +55,10 @@ import {
     getEffectiveIneligibleEntries,
     getEffectiveIneligibleSet,
     getGenuaryNow,
+    getGenuaryRehearsalInfo,
+    getGenuaryStorePrefix,
+    getGenuaryWindowStartIso,
+    getJurorEntries,
     getJurors,
     getPublicChangesLog,
     getRevealedPrompts,
@@ -63,12 +67,14 @@ import {
     publishAllPrompts,
     removeBlockedGenerator,
     removeIneligibleWallet,
+    removeJuror,
     resetGenuaryStoreForTesting,
     safePublicRead,
     seedLegacyMemoryKeyForTesting,
     setBallot,
     setPrompt,
     setSimulatedStoreFailureForTesting,
+    warnIfRedisUnconfigured,
 } from "./genuary-store";
 import { computeParticipation, isTezosDomainName } from "./genuary-streaks";
 
@@ -470,22 +476,24 @@ async function run() {
     await test("event store hides prompts until published, then reveals all 31 at any date, and logs public changes", async () => {
         resetGenuaryStoreForTesting();
         const prevDate = process.env.GENUARY_REHEARSAL_DATE;
+        const prevCtx = process.env.CONTEXT;
         try {
             await setPrompt(1, { title: "Vertical lines", credit: "Vera" });
             await setPrompt(2, { title: "Secret day two" });
 
-            // Before publishing, getRevealedPrompts returns nothing at any date.
+            // Rehearsal date works in deploy-preview context.
+            process.env.CONTEXT = "deploy-preview";
             process.env.GENUARY_REHEARSAL_DATE = "2026-12-31T23:59:59Z";
             assert.equal(getGenuaryNow().toISOString(), "2026-12-31T23:59:59.000Z");
-            assert.deepEqual(await getRevealedPrompts(), {});
+            delete process.env.CONTEXT;
 
-            process.env.GENUARY_REHEARSAL_DATE = "2027-01-01T00:00:30Z";
-            assert.deepEqual(await getRevealedPrompts(), {});
+            // Before publishing, getRevealedPrompts returns nothing at any date.
+            assert.deepEqual(await getRevealedPrompts(new Date("2026-12-31T23:59:59Z")), {});
+            assert.deepEqual(await getRevealedPrompts(new Date("2027-01-01T00:00:30Z")), {});
 
             // Once published, all prompts are returned at any date (including before Jan 1).
             await publishAllPrompts("2026-12-28T12:00:00Z");
-            process.env.GENUARY_REHEARSAL_DATE = "2026-12-28T12:05:00Z";
-            const revealed = await getRevealedPrompts();
+            const revealed = await getRevealedPrompts(new Date("2026-12-28T12:05:00Z"));
             assert.deepEqual(revealed[1], { title: "Vertical lines", credit: "Vera" });
             assert.deepEqual(revealed[2], { title: "Secret day two" });
 
@@ -507,6 +515,8 @@ async function run() {
         } finally {
             if (prevDate === undefined) delete process.env.GENUARY_REHEARSAL_DATE;
             else process.env.GENUARY_REHEARSAL_DATE = prevDate;
+            if (prevCtx === undefined) delete process.env.CONTEXT;
+            else process.env.CONTEXT = prevCtx;
             resetGenuaryStoreForTesting();
         }
     });
@@ -1282,6 +1292,217 @@ async function run() {
         const elapsed = Date.now() - t0;
         assert.equal(snap, null);
         assert.ok(elapsed < 250, `expected immediate return on cold cache, took ${elapsed}ms`);
+    });
+
+    await test("store keys include network and context so two contexts share one database without touching each other", async () => {
+        const prevNet = process.env.NEXT_PUBLIC_TEZOS_NETWORK;
+        const prevCtx = process.env.CONTEXT;
+        const prevRev = process.env.REVIEW_ID;
+        resetGenuaryStoreForTesting();
+        try {
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "mainnet";
+            process.env.CONTEXT = "production";
+            delete process.env.REVIEW_ID;
+            assert.equal(getGenuaryStorePrefix(), "genuary27:mainnet:production:");
+            assert.equal(GENUARY_STORE_KEYS.prompts, "genuary27:mainnet:production:prompts");
+
+            const hashes = new Map<string, Map<string, string>>();
+            const server = createServer((req, res) => {
+                const chunks: Buffer[] = [];
+                req.on("data", (c: Buffer) => chunks.push(c));
+                req.on("end", () => {
+                    const raw = Buffer.concat(chunks).toString("utf8");
+                    const parsed = raw ? JSON.parse(raw) : [];
+                    const exec = (cmd: string[]): unknown => {
+                        const op = String(cmd[0]).toUpperCase();
+                        const k = String(cmd[1]);
+                        if (op === "TYPE") return hashes.has(k) ? "hash" : "none";
+                        if (op === "HSET") {
+                            const map = hashes.get(k) ?? new Map<string, string>();
+                            for (let i = 2; i + 1 < cmd.length; i += 2) {
+                                map.set(String(cmd[i]), String(cmd[i + 1]));
+                            }
+                            hashes.set(k, map);
+                            return 1;
+                        }
+                        if (op === "HGETALL") {
+                            const map = hashes.get(k);
+                            if (!map) return [];
+                            const flat: string[] = [];
+                            for (const [f, v] of map.entries()) flat.push(f, v);
+                            return flat;
+                        }
+                        return null;
+                    };
+                    res.setHeader("Content-Type", "application/json");
+                    if (req.url === "/pipeline" && Array.isArray(parsed)) {
+                        res.end(JSON.stringify(parsed.map((c: string[]) => ({ result: exec(c) }))));
+                    } else {
+                        res.end(JSON.stringify({ result: exec(parsed as string[]) }));
+                    }
+                });
+            });
+            await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+            const addr = server.address() as { port: number };
+            const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
+            const prevTok = process.env.UPSTASH_REDIS_REST_TOKEN;
+            try {
+                process.env.UPSTASH_REDIS_REST_URL = `http://127.0.0.1:${addr.port}`;
+                process.env.UPSTASH_REDIS_REST_TOKEN = "scope-test-token";
+                resetRedisClientForTesting();
+
+                process.env.NEXT_PUBLIC_TEZOS_NETWORK = "mainnet";
+                process.env.CONTEXT = "production";
+                delete process.env.REVIEW_ID;
+                await setPrompt(1, { title: "Mainnet Prod Day 1" });
+
+                process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
+                process.env.CONTEXT = "deploy-preview";
+                process.env.REVIEW_ID = "256";
+                assert.equal(getGenuaryStorePrefix(), "genuary27:shadownet:deploy-preview-256:");
+                assert.deepEqual(await getAllPrompts(), {});
+                await setPrompt(1, { title: "Preview 256 Day 1" });
+
+                process.env.NEXT_PUBLIC_TEZOS_NETWORK = "mainnet";
+                process.env.CONTEXT = "production";
+                delete process.env.REVIEW_ID;
+                assert.equal((await getAllPrompts())[1]?.title, "Mainnet Prod Day 1");
+                assert.ok(hashes.has("genuary27:mainnet:production:prompts"));
+                assert.ok(hashes.has("genuary27:shadownet:deploy-preview-256:prompts"));
+            } finally {
+                server.close();
+                if (prevUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+                else process.env.UPSTASH_REDIS_REST_URL = prevUrl;
+                if (prevTok === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+                else process.env.UPSTASH_REDIS_REST_TOKEN = prevTok;
+                resetRedisClientForTesting();
+            }
+        } finally {
+            if (prevNet === undefined) delete process.env.NEXT_PUBLIC_TEZOS_NETWORK;
+            else process.env.NEXT_PUBLIC_TEZOS_NETWORK = prevNet;
+            if (prevCtx === undefined) delete process.env.CONTEXT;
+            else process.env.CONTEXT = prevCtx;
+            if (prevRev === undefined) delete process.env.REVIEW_ID;
+            else process.env.REVIEW_ID = prevRev;
+            resetGenuaryStoreForTesting();
+        }
+    });
+
+    await test("CONTEXT=production ignores GENUARY_REHEARSAL_START and GENUARY_REHEARSAL_DATE; preview activates them", () => {
+        const prevCtx = process.env.CONTEXT;
+        const prevStart = process.env.GENUARY_REHEARSAL_START;
+        const prevDate = process.env.GENUARY_REHEARSAL_DATE;
+        try {
+            process.env.GENUARY_REHEARSAL_START = "2026-12-01";
+            process.env.GENUARY_REHEARSAL_DATE = "2026-12-10T12:00:00Z";
+
+            process.env.CONTEXT = "production";
+            assert.equal(getGenuaryWindowStartIso(), "2027-01-01T00:00:00.000Z");
+            assert.equal(getGenuaryRehearsalInfo().active, false);
+            assert.ok(Math.abs(getGenuaryNow().getTime() - Date.now()) < 5_000);
+
+            process.env.CONTEXT = "deploy-preview";
+            assert.equal(getGenuaryWindowStartIso(), "2026-12-01T00:00:00.000Z");
+            assert.equal(getGenuaryRehearsalInfo().active, true);
+            assert.equal(getGenuaryNow().toISOString(), "2026-12-10T12:00:00.000Z");
+
+            process.env.CONTEXT = "branch-deploy";
+            assert.equal(getGenuaryWindowStartIso(), "2026-12-01T00:00:00.000Z");
+            assert.equal(getGenuaryRehearsalInfo().active, true);
+        } finally {
+            if (prevCtx === undefined) delete process.env.CONTEXT;
+            else process.env.CONTEXT = prevCtx;
+            if (prevStart === undefined) delete process.env.GENUARY_REHEARSAL_START;
+            else process.env.GENUARY_REHEARSAL_START = prevStart;
+            if (prevDate === undefined) delete process.env.GENUARY_REHEARSAL_DATE;
+            else process.env.GENUARY_REHEARSAL_DATE = prevDate;
+        }
+    });
+
+    await test("missing Upstash in production logs a warning without throwing and degrades Genuary reads cleanly", async () => {
+        const prevCtx = process.env.CONTEXT;
+        const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
+        const prevTok = process.env.UPSTASH_REDIS_REST_TOKEN;
+        resetGenuaryStoreForTesting();
+        try {
+            process.env.CONTEXT = "production";
+            delete process.env.UPSTASH_REDIS_REST_URL;
+            delete process.env.UPSTASH_REDIS_REST_TOKEN;
+            assert.equal(warnIfRedisUnconfigured(), true);
+            const degradedRead = await safePublicRead(
+                "degraded:prompts",
+                () => getAllPrompts(),
+                {},
+            );
+            assert.equal(degradedRead.degraded, true);
+            assert.deepEqual(degradedRead.data, {});
+        } finally {
+            if (prevCtx === undefined) delete process.env.CONTEXT;
+            else process.env.CONTEXT = prevCtx;
+            if (prevUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+            else process.env.UPSTASH_REDIS_REST_URL = prevUrl;
+            if (prevTok === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+            else process.env.UPSTASH_REDIS_REST_TOKEN = prevTok;
+            resetGenuaryStoreForTesting();
+        }
+    });
+
+    await test("dated juror exclusions: adding a juror after Day 1 closes leaves scripts/genuary-draw.mjs Day 1 unchanged", async () => {
+        resetGenuaryStoreForTesting();
+        const dir = mkdtempSync(join(tmpdir(), "genuary-dated-juror-"));
+        try {
+            mkdirSync(join(dir, "free-entries"), { recursive: true });
+            mkdirSync(join(dir, "results"), { recursive: true });
+
+            const sb1: DrawSeedBlock = {
+                level: 1001,
+                hash: "BLDatedJuror01111111111111111111111111111111111111",
+                timestamp: "2027-01-02T00:00:05Z",
+            };
+            const d1 = computeDayDraw({
+                day: 1,
+                seedBlock: sb1,
+                freeEntries: [W3],
+                closedAt: "2027-01-02T01:00:00Z",
+            });
+            assert.equal(d1.winner, W3);
+
+            await addJuror(W3, "2027-01-02T05:00:00Z");
+            const entriesBeforeRemove = await getJurorEntries();
+            assert.equal(entriesBeforeRemove[W3]?.addedAt, "2027-01-02T05:00:00Z");
+            const activeAtDay1 = await getEffectiveIneligibleSet("2027-01-02T01:00:00Z");
+            assert.equal(activeAtDay1.has(W3), false);
+            const activeAtDay2 = await getEffectiveIneligibleSet("2027-01-03T01:00:00Z");
+            assert.equal(activeAtDay2.has(W3), true);
+
+            await removeJuror(W3, "Stepped down", "2027-01-05T00:00:00Z");
+            assert.equal((await getJurors()).includes(W3), false);
+            const activeAtDay6 = await getEffectiveIneligibleSet("2027-01-07T01:00:00Z");
+            assert.equal(activeAtDay6.has(W3), false);
+
+            const ineligibleJson = await getEffectiveIneligibleEntries();
+            writeFileSync(
+                join(dir, "chain.json"),
+                JSON.stringify({ factories: [], seedBlocks: { 1: sb1 }, publishedEntries: [] }),
+            );
+            writeFileSync(join(dir, "blocklist.json"), JSON.stringify([]));
+            writeFileSync(join(dir, "ineligible.json"), JSON.stringify(ineligibleJson));
+            writeFileSync(
+                join(dir, "free-entries", "day-1.json"),
+                JSON.stringify({ day: 1, addresses: [W3] }),
+            );
+            writeFileSync(join(dir, "results", "day-1.json"), JSON.stringify(d1));
+
+            const out = execFileSync(
+                "node",
+                ["scripts/genuary-draw.mjs", "--day", "1", "--offline", dir],
+                { encoding: "utf8" },
+            );
+            assert.ok(out.includes("Day 1: matches"), out);
+        } finally {
+            resetGenuaryStoreForTesting();
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 
     console.log(

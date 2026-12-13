@@ -100,7 +100,7 @@ export const GENUARY_AWARDS: readonly GenuaryAwardSchedule[] = [
 ] as const;
 
 export const GENUARY_FREE_ENTRY_COPY =
-    "Free entry to the daily draw: email genuary27@aleatory.art with your Tezos address and a link to a work you made for that day's prompt, before that day's cutoff (00:00 UTC the next day). One free entry per address per day. Free entries are drawn exactly like published entries. Weekly picks and the grand prize are judged on published work.";
+    "Free entry to the daily draw: email genuary27@aleatory.art with your Tezos address and a link to a work you made for that day's prompt, before that day's cutoff (00:00 UTC the next day). One free entry per person per event day. Free entries are drawn exactly like published entries. Weekly picks and the grand prize are judged on published work.";
 
 export interface GenuaryPrizeTier {
     readonly id: "daily" | "weekly" | "grand";
@@ -154,6 +154,13 @@ export const GENUARY = {
     dateRange: "Jan 1–31",
     startLabel: "Jan 1, 2027 · 00:00 UTC",
     bannerDismissKey: GENUARY_BANNER_DISMISS_KEY,
+    /** Switch on once `/genuary/rules` is published. */
+    showRules: false as boolean,
+    rules: {
+        href: "/genuary/rules",
+        prefix: "No purchase necessary.",
+        linkLabel: "See the official rules.",
+    },
     /** Daily prompts keyed by day number (1..31), populated as prompts are announced. */
     prompts: {} as Readonly<Record<number, string>>,
 
@@ -402,10 +409,13 @@ export function formatDayTag(day: number): string {
 
 /**
  * Current day tag for the `/genuary` two-tag helper:
- * `day-01` before Jan 1 UTC, today's UTC day during January, `day-31` after Jan 31.
+ * `day-01` before day 1 UTC, today's event day during the 31-day window, `day-31` after.
  */
-export function currentGenuaryDayTag(nowMs: number = Date.now()): string {
-    const clock = getGenuaryClockState(nowMs);
+export function currentGenuaryDayTag(
+    nowMs: number = Date.now(),
+    windowStartIso: string = GENUARY.startsAtIso,
+): string {
+    const clock = getGenuaryClockState(nowMs, windowStartIso);
     if (clock.phase === "before") return formatDayTag(1);
     if (clock.phase === "after") return formatDayTag(GENUARY_DAYS);
     return formatDayTag(clock.day);
@@ -416,16 +426,34 @@ export function hasGenuaryTag(rawTags: unknown): boolean {
     return cleanTags(rawTags).some((t) => t.toLowerCase() === GENUARY_TAG);
 }
 
+function resolveWindowStartMs(windowStartIso: string = GENUARY.startsAtIso): number {
+    const raw = windowStartIso.trim();
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+    if (m) {
+        const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0);
+        if (Number.isFinite(ms)) return ms;
+    }
+    const ms = Date.parse(raw);
+    if (!Number.isFinite(ms)) return START_MS;
+    const d = new Date(ms);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 0, 0, 0);
+}
+
 /**
  * Returns the Genuary day (1..31) for a generator's code seal timestamp in UTC.
- * Window: [2027-01-01T00:00:00Z, 2027-02-01T00:00:00Z). Returns null outside it.
+ * Window: `[windowStart, windowStart + 31 days)`. Returns null outside it.
  */
-export function genuaryEntryDay(sealedAtIso: string | null | undefined): number | null {
+export function genuaryEntryDay(
+    sealedAtIso: string | null | undefined,
+    windowStartIso: string = GENUARY.startsAtIso,
+): number | null {
     if (!sealedAtIso) return null;
     const ms = Date.parse(sealedAtIso);
     if (!Number.isFinite(ms)) return null;
-    if (ms < START_MS || ms >= END_MS) return null;
-    return new Date(ms).getUTCDate();
+    const startMs = resolveWindowStartMs(windowStartIso);
+    const endMs = startMs + GENUARY_DAYS * MS_PER_DAY;
+    if (ms < startMs || ms >= endMs) return null;
+    return Math.floor((ms - startMs) / MS_PER_DAY) + 1;
 }
 
 export type GenuaryEntryResult =
@@ -438,15 +466,16 @@ export type GenuaryEntryResult =
 
 /**
  * Evaluates a generator for Genuary 2027 eligibility from chain state:
- * blocklist check, UTC seal day inside Jan 2027, and `genuary27` present at cutoff.
+ * blocklist check, UTC seal day inside the 31-day window, and `genuary27` present at cutoff.
  */
 export function evaluateGenuaryEntry(input: {
     address: string;
     sealedAtIso: string | null | undefined;
     tagsAtCutoff: unknown;
     blocked?: ReadonlySet<string>;
+    windowStartIso?: string;
 }): GenuaryEntryResult {
-    const day = genuaryEntryDay(input.sealedAtIso);
+    const day = genuaryEntryDay(input.sealedAtIso, input.windowStartIso);
     if (day === null) {
         return { eligible: false, reason: "Outside window", day: null };
     }
@@ -546,12 +575,13 @@ export function parseGenuaryDay(rawTags: unknown): number | null {
     return lowest;
 }
 
-/** Default UTC draw cutoff for day N: Jan (N + 1) 00:00:00Z (Feb 1 for day 31). */
-export function dayCutoffIso(day: number): string {
+/** Default UTC draw cutoff for day N: `windowStart + N days` at 00:00:00Z. */
+export function dayCutoffIso(day: number, windowStartIso: string = GENUARY.startsAtIso): string {
     if (!Number.isInteger(day) || day < 1 || day > GENUARY_DAYS) {
         throw new RangeError(`Genuary day must be an integer between 1 and ${GENUARY_DAYS}`);
     }
-    return new Date(Date.UTC(GENUARY_YEAR, 0, day + 1, 0, 0, 0)).toISOString();
+    const startMs = resolveWindowStartMs(windowStartIso);
+    return new Date(startMs + day * MS_PER_DAY).toISOString();
 }
 
 export type GenuaryClockState =
@@ -570,18 +600,57 @@ const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
 
-/** Computes countdown state relative to Jan 1..31, 2027 UTC. */
-export function getGenuaryClockState(nowMs: number): GenuaryClockState {
-    if (nowMs < START_MS) {
-        const diff = START_MS - nowMs;
+/** Computes countdown state relative to the 31-day Genuary window (UTC). */
+export function getGenuaryClockState(
+    nowMs: number,
+    windowStartIso: string = GENUARY.startsAtIso,
+): GenuaryClockState {
+    const startMs = resolveWindowStartMs(windowStartIso);
+    const endMs = startMs + GENUARY_DAYS * MS_PER_DAY;
+    if (nowMs < startMs) {
+        const diff = startMs - nowMs;
         const days = Math.floor(diff / MS_PER_DAY);
         const hours = Math.floor((diff % MS_PER_DAY) / MS_PER_HOUR);
         const minutes = Math.floor((diff % MS_PER_HOUR) / MS_PER_MINUTE);
         return { phase: "before", days, hours, minutes };
     }
-    if (nowMs < END_MS) {
-        const day = Math.min(GENUARY_DAYS, Math.floor((nowMs - START_MS) / MS_PER_DAY) + 1);
+    if (nowMs < endMs) {
+        const day = Math.min(GENUARY_DAYS, Math.floor((nowMs - startMs) / MS_PER_DAY) + 1);
         return { phase: "live", day };
     }
     return { phase: "after" };
+}
+
+/** Shifts award voting and announcement windows when running a rehearsal window. */
+export function getGenuaryAwardsForWindow(
+    windowStartIso: string = GENUARY.startsAtIso,
+): readonly GenuaryAwardSchedule[] {
+    const startMs = resolveWindowStartMs(windowStartIso);
+    const deltaMs = startMs - START_MS;
+    if (deltaMs === 0) return GENUARY_AWARDS;
+    const months = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    return GENUARY_AWARDS.map((a) => {
+        const vs = new Date(Date.parse(a.votingStartIso) + deltaMs);
+        const ve = new Date(Date.parse(a.votingEndIso) + deltaMs);
+        const announceLabel = `${months[ve.getUTCMonth()]} ${ve.getUTCDate()}`;
+        return {
+            ...a,
+            votingStartIso: vs.toISOString(),
+            votingEndIso: ve.toISOString(),
+            announceDateLabel: announceLabel,
+        };
+    });
 }

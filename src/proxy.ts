@@ -1,7 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+function isRehearsalContext(): boolean {
+    const ctx = process.env.CONTEXT?.trim().toLowerCase();
+    return ctx === "deploy-preview" || ctx === "branch-deploy";
+}
+
 function secondsUntilNextUtcMidnight(): number {
-    const raw = process.env.GENUARY_REHEARSAL_DATE?.trim();
+    const raw = isRehearsalContext() ? process.env.GENUARY_REHEARSAL_DATE?.trim() : undefined;
     const ms = raw ? Date.parse(raw) : Number.NaN;
     const now = Number.isFinite(ms) ? new Date(ms) : new Date();
     const nextMidnight = Date.UTC(

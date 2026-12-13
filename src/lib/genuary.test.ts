@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { BRAND } from "./config";
 import {
     GENUARY,
+    GENUARY_FREE_ENTRY_COPY,
     GENUARY_TAG,
     applyGenuaryPrefill,
     currentGenuaryDayTag,
@@ -17,6 +18,7 @@ import {
     formatDayTag,
     formatTotalPoolLine,
     genuaryEntryDay,
+    getGenuaryAwardsForWindow,
     getGenuaryClockState,
     hasGenuaryTag,
     parseGenuaryDay,
@@ -339,6 +341,32 @@ test("dayCutoffIso produces Jan N+1 00:00 UTC and Feb 1 for day 31", () => {
     assert.equal(dayCutoffIso(31), "2027-02-01T00:00:00.000Z");
     assert.throws(() => dayCutoffIso(0), RangeError);
     assert.throws(() => dayCutoffIso(32), RangeError);
+});
+
+test("showRules flag defaults to false and free-entry copy matches official wording", () => {
+    assert.equal(GENUARY.showRules, false);
+    assert.equal(GENUARY.rules.href, "/genuary/rules");
+    assert.equal(GENUARY.rules.prefix, "No purchase necessary.");
+    assert.equal(GENUARY.rules.linkLabel, "See the official rules.");
+    assert.ok(GENUARY_FREE_ENTRY_COPY.includes("One free entry per person per event day."));
+    assert.ok(!GENUARY_FREE_ENTRY_COPY.includes("One free entry per address per day."));
+});
+
+test("rehearsal window shifts day cutoffs, entry days, clock state, and award schedules", () => {
+    const start = "2026-12-01T00:00:00.000Z";
+    assert.equal(dayCutoffIso(1, start), "2026-12-02T00:00:00.000Z");
+    assert.equal(dayCutoffIso(10, start), "2026-12-11T00:00:00.000Z");
+    assert.equal(genuaryEntryDay("2026-12-01T05:00:00Z", start), 1);
+    assert.equal(genuaryEntryDay("2026-12-12T12:00:00Z", start), 12);
+    assert.equal(genuaryEntryDay("2026-11-30T23:59:59Z", start), null);
+    assert.deepEqual(getGenuaryClockState(Date.parse("2026-12-05T12:00:00Z"), start), {
+        phase: "live",
+        day: 5,
+    });
+    const awards = getGenuaryAwardsForWindow(start);
+    assert.equal(awards[0].id, "week-1");
+    assert.equal(awards[0].votingStartIso, "2026-12-08T00:00:00.000Z");
+    assert.equal(awards[0].votingEndIso, "2026-12-11T00:00:00.000Z");
 });
 
 test("getGenuaryClockState handles before, live, and after January 2027 UTC", () => {

@@ -53,6 +53,25 @@ export type DrawRolloverTarget =
     | { readonly kind: "day"; readonly day: number; readonly amountTez: number }
     | { readonly kind: "grand"; readonly amountTez: number };
 
+export type ForfeitCategory = "unclaimed" | "ineligible";
+
+export interface DrawForfeitDestination {
+    readonly kind: "day" | "grand";
+    readonly day?: number;
+}
+
+export interface DrawForfeitRecord {
+    readonly day: number;
+    readonly originalWinner: string;
+    readonly amountTez: number;
+    readonly category: ForfeitCategory;
+    readonly reason: string;
+    readonly forfeitedAt: string;
+    readonly destination:
+        | { readonly kind: "day"; readonly day: number }
+        | { readonly kind: "grand" };
+}
+
 export interface FrozenDrawResult {
     readonly day: number;
     readonly cutoff: string;
@@ -74,6 +93,7 @@ export interface FrozenDrawResult {
     readonly freeEntriesHash?: string;
     readonly appliedBlocklist?: string[];
     readonly appliedIneligible?: string[];
+    readonly forfeit?: Omit<DrawForfeitRecord, "day">;
 }
 
 export interface JuryBallotInput {
@@ -137,8 +157,13 @@ export declare function compareDrawResults(
     computed: FrozenDrawResult | null | undefined,
     published: FrozenDrawResult | null | undefined,
 ): { matches: boolean; diffs: string[] };
-export declare function dayCutoffIso(day: number): string;
-export declare function genuaryEntryDayCore(sealedAtIso: string | null | undefined): number | null;
+export declare function normalizeWindowStartIso(windowStartIso?: string): string;
+export declare function eventWindowEndIso(windowStartIso?: string): string;
+export declare function dayCutoffIso(day: number, windowStartIso?: string): string;
+export declare function genuaryEntryDayCore(
+    sealedAtIso: string | null | undefined,
+    windowStartIso?: string,
+): number | null;
 export declare function cleanTagsCore(raw: unknown): string[];
 export declare function hasGenuaryTagCore(rawTags: unknown): boolean;
 export declare function computeDigestAndIndex(
@@ -152,6 +177,7 @@ export declare function buildDayEntrants(input: {
     publishedEntries?: readonly PublishedEntryInput[];
     freeEntries?: readonly (FreeEntryInput | string)[];
     blockedAddresses?: ReadonlySet<string> | readonly string[];
+    windowStartIso?: string;
 }): {
     entrants: DrawEntrant[];
     exclusions: DrawExclusion[];
@@ -161,6 +187,7 @@ export declare function buildDayEntrants(input: {
 export declare function summarizePriorResults(
     priorResults: readonly FrozenDrawResult[],
     upToDay: number,
+    forfeits?: readonly DrawForfeitRecord[],
 ): { winsByWallet: Map<string, number>; rolloverInTez: number };
 
 export declare function computeDayDraw(input: {
@@ -172,7 +199,9 @@ export declare function computeDayDraw(input: {
     blockedAddresses?: ReadonlySet<string> | readonly string[];
     ineligibleAddresses?: ReadonlySet<string> | readonly string[];
     priorResults?: readonly FrozenDrawResult[];
+    forfeits?: readonly DrawForfeitRecord[];
     closedAt?: string | null;
+    windowStartIso?: string;
 }): FrozenDrawResult;
 
 export declare function computeJuryTally(input: {
@@ -186,6 +215,11 @@ export declare function splitMutezEqually(
     recipients: readonly string[],
 ): { recipient: string; amountMutez: number }[];
 
+export declare function computeGrandRolloverTez(
+    resultsByDay?: Readonly<Record<string | number, FrozenDrawResult | undefined>>,
+    forfeits?: readonly DrawForfeitRecord[],
+): number;
+
 export declare function computeAwardPayoutTransfers(input: {
     award: string;
     startDay: number;
@@ -195,7 +229,10 @@ export declare function computeAwardPayoutTransfers(input: {
     pick?: {
         readonly generator: string;
         readonly wallet: string;
+        readonly declined?: boolean;
         readonly splitWinners?: readonly { readonly generator: string; readonly wallet: string }[];
     } | null;
     creatorsByGenerator?: Readonly<Record<string, readonly string[] | undefined>>;
+    forfeits?: readonly DrawForfeitRecord[];
+    carryoverInTez?: number;
 }): PayoutTransfer[];

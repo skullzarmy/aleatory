@@ -5,13 +5,17 @@
 import type { AdminGenuaryEntry } from "./genuary-chain";
 import {
     computeAwardPayoutTransfers,
+    computeGrandRolloverTez,
+    type DrawForfeitRecord,
     type FrozenDrawResult,
     type PayoutTransfer,
 } from "./genuary-draw-core.mjs";
 import {
-    GENUARY_AWARDS,
+    getGenuaryAwardsForWindow,
+    getGenuaryWindowStartIso,
     type GenuaryAwardId,
     type GenuaryAwardSchedule,
+    type StoredPayout,
     type StoredPick,
 } from "./genuary-store";
 
@@ -56,11 +60,40 @@ function formatDayList(days: readonly number[]): string {
     return `${days.slice(0, -1).join(", ")} and ${days[days.length - 1]}`;
 }
 
+/**
+ * Returns Day 31 rollover + grand-destined forfeits waiting to be carried into
+ * the next payout recorded by the console when the jury declined the grand prize.
+ */
+export function getPendingGrandCarryoverTez(
+    results: Readonly<Record<number, FrozenDrawResult | undefined>>,
+    picks: Readonly<Partial<Record<GenuaryAwardId, StoredPick>>>,
+    payouts: Readonly<Partial<Record<GenuaryAwardId, StoredPayout>>>,
+    forfeits: readonly DrawForfeitRecord[] = [],
+): number {
+    if (!picks.grand?.declined) return 0;
+    const totalRollover = computeGrandRolloverTez(results, forfeits);
+    if (totalRollover <= 0) return 0;
+    const alreadyCarried = Object.values(payouts).some(
+        (p) => p && (p.includesGrandCarryoverTez ?? 0) > 0,
+    );
+    return alreadyCarried ? 0 : totalRollover;
+}
+
 export function checkAwardPayoutReadiness(
     award: GenuaryAwardSchedule,
     results: Readonly<Record<number, FrozenDrawResult | undefined>>,
     picks: Readonly<Partial<Record<GenuaryAwardId, StoredPick>>>,
 ): AwardPayoutReadiness {
+    if (award.id === "grand" && picks.grand?.declined) {
+        return {
+            ready: false,
+            missingDays: [],
+            missingPick: false,
+            message:
+                "Grand prize declined by the jury. Any Day 31 rollover carries to the next payout.",
+        };
+    }
+
     const missingDays: number[] = [];
     for (let d = award.startDay; d <= award.endDay; d++) {
         if (!results[d]) missingDays.push(d);
@@ -99,13 +132,21 @@ export function computeServerAwardTransfers(
     results: Readonly<Record<number, FrozenDrawResult | undefined>>,
     picks: Readonly<Partial<Record<GenuaryAwardId, StoredPick>>>,
     entries: readonly AdminGenuaryEntry[],
+    forfeits: readonly DrawForfeitRecord[] = [],
+    carryoverInTez = 0,
 ): PayoutTransfer[] {
     const creatorsByGenerator: Record<string, string[]> = {};
     for (const e of entries) {
         creatorsByGenerator[e.address] = e.creators;
     }
     const pick = picks[award.id] ?? null;
-    if (pick?.creators && pick.creators.length > 0 && !creatorsByGenerator[pick.generator]) {
+    if (
+        pick &&
+        !pick.declined &&
+        pick.creators &&
+        pick.creators.length > 0 &&
+        !creatorsByGenerator[pick.generator]
+    ) {
         creatorsByGenerator[pick.generator] = pick.creators;
     }
     return computeAwardPayoutTransfers({
@@ -116,6 +157,8 @@ export function computeServerAwardTransfers(
         resultsByDay: results,
         pick,
         creatorsByGenerator,
+        forfeits,
+        carryoverInTez,
     });
 }
 
@@ -131,6 +174,9 @@ export function transfersMatchExactly(
     return na.every((v, i) => v === nb[i]);
 }
 
-export function findAwardSchedule(awardId: string | null | undefined): GenuaryAwardSchedule | null {
-    return GENUARY_AWARDS.find((a) => a.id === awardId) ?? null;
+export function findAwardSchedule(
+    awardId: string | null | undefined,
+    windowStartIso: string = getGenuaryWindowStartIso(),
+): GenuaryAwardSchedule | null {
+    return getGenuaryAwardsForWindow(windowStartIso).find((a) => a.id === awardId) ?? null;
 }

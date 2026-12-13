@@ -36,11 +36,56 @@ export function TodayScreen({ state }: { state: GenuaryConsoleState }) {
     );
 }
 
-export function DrawAuditScreen({ state }: { state: GenuaryConsoleState }) {
+export function DrawAuditScreen({
+    state,
+    onRefresh,
+}: {
+    state: GenuaryConsoleState;
+    onRefresh: () => Promise<void>;
+}) {
+    const [forfeitDay, setForfeitDay] = useState<number | null>(null);
+    const [forfeitCategory, setForfeitCategory] = useState<"unclaimed" | "ineligible">("unclaimed");
+    const [forfeitReason, setForfeitReason] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [notice, setNotice] = useState<string | null>(null);
+
     const comparisons = state.drawComparisons ?? {};
     const days = Object.keys(comparisons)
         .map((k) => Number(k))
         .sort((a, b) => b - a);
+
+    async function handleForfeit(day: number) {
+        if (!forfeitReason.trim()) {
+            setError("A reason is required to mark a prize forfeited.");
+            return;
+        }
+        setBusy(true);
+        setError(null);
+        setNotice(null);
+        try {
+            const res = await fetch("/api/genuary/forfeits", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    day,
+                    category: forfeitCategory,
+                    reason: forfeitReason.trim(),
+                }),
+            });
+            const body = (await res.json()) as { error?: string };
+            if (!res.ok) {
+                setError(body.error ?? `Could not mark Day ${day} forfeited.`);
+                return;
+            }
+            setForfeitReason("");
+            setNotice(`Marked Day ${day} prize forfeited.`);
+            await onRefresh();
+        } finally {
+            setBusy(false);
+            setForfeitDay(null);
+        }
+    }
 
     if (days.length === 0) {
         return (
@@ -53,22 +98,71 @@ export function DrawAuditScreen({ state }: { state: GenuaryConsoleState }) {
 
     return (
         <div className="space-y-4">
+            {error && (
+                <p role="alert" className="card border-bad/60 text-sm text-bad">
+                    {error}
+                </p>
+            )}
+            {notice && (
+                <p role="status" className="card border-ok/60 text-sm text-ok">
+                    {notice}
+                </p>
+            )}
             {days.map((day) => {
                 const c = comparisons[day];
+                const forfeit = c.frozen.forfeit ?? state.forfeits?.[day];
+                const canForfeit = Boolean(c.frozen.winner && c.frozen.prizeTez && !forfeit);
                 return (
                     <section key={day} className="card space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <h2 className="text-base font-semibold text-fg">Day {day}</h2>
-                            {c.matches ? (
-                                <span className="rounded border border-ok/50 bg-ok/10 px-2.5 py-0.5 text-xs font-semibold text-ok">
-                                    Matches a fresh recount
-                                </span>
-                            ) : (
-                                <span className="rounded border border-bad/60 bg-bad/10 px-2.5 py-0.5 text-xs font-semibold text-bad">
-                                    Recount differs
-                                </span>
-                            )}
+                            <div className="flex flex-wrap items-center gap-2">
+                                {c.matches ? (
+                                    <span className="rounded border border-ok/50 bg-ok/10 px-2.5 py-0.5 text-xs font-semibold text-ok">
+                                        Matches a fresh recount
+                                    </span>
+                                ) : (
+                                    <span className="rounded border border-bad/60 bg-bad/10 px-2.5 py-0.5 text-xs font-semibold text-bad">
+                                        Recount differs
+                                    </span>
+                                )}
+                                {forfeit ? (
+                                    <span className="rounded border border-warn/60 bg-warn/10 px-2.5 py-0.5 text-xs font-semibold text-warn">
+                                        Forfeited (moved to{" "}
+                                        {forfeit.destination.kind === "day"
+                                            ? `Day ${forfeit.destination.day}`
+                                            : "grand prize"}
+                                        )
+                                    </span>
+                                ) : canForfeit ? (
+                                    <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => {
+                                            setForfeitCategory("unclaimed");
+                                            setForfeitReason("");
+                                            setForfeitDay(day);
+                                        }}
+                                        className="btn text-xs"
+                                    >
+                                        Mark forfeited
+                                    </button>
+                                ) : null}
+                            </div>
                         </div>
+                        {forfeit && (
+                            <p className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-xs text-fg">
+                                Forfeited (
+                                {forfeit.category === "ineligible"
+                                    ? "ineligible winner"
+                                    : "unclaimed after 14 days"}
+                                ): {forfeit.amountTez} tez moved to{" "}
+                                {forfeit.destination.kind === "day"
+                                    ? `Day ${forfeit.destination.day}`
+                                    : "the grand prize"}
+                                . Reason: {forfeit.reason}
+                            </p>
+                        )}
                         <div className="grid gap-3 text-xs sm:grid-cols-2">
                             <div className="rounded border border-line/60 p-3">
                                 <p className="label">Frozen result</p>
@@ -105,6 +199,59 @@ export function DrawAuditScreen({ state }: { state: GenuaryConsoleState }) {
                     </section>
                 );
             })}
+
+            <ConfirmDialog
+                open={forfeitDay !== null}
+                title={`Mark Day ${forfeitDay ?? ""} prize forfeited?`}
+                message="The prize will move to the next unclosed day's draw, or to the grand prize after Day 31, and the change will show on the public results."
+                confirmLabel="Mark forfeited"
+                busy={busy}
+                confirmDisabled={!forfeitReason.trim()}
+                onCancel={() => setForfeitDay(null)}
+                onConfirm={() => {
+                    if (forfeitDay !== null) return handleForfeit(forfeitDay);
+                }}
+            >
+                <div className="space-y-3">
+                    <fieldset className="space-y-2">
+                        <legend className="label">Forfeit type</legend>
+                        <label className="flex items-center gap-2 text-sm text-fg">
+                            <input
+                                type="radio"
+                                name="forfeit-category"
+                                value="unclaimed"
+                                checked={forfeitCategory === "unclaimed"}
+                                onChange={() => setForfeitCategory("unclaimed")}
+                            />
+                            Unclaimed after 14 days
+                        </label>
+                        <label className="flex items-center gap-2 text-sm text-fg">
+                            <input
+                                type="radio"
+                                name="forfeit-category"
+                                value="ineligible"
+                                checked={forfeitCategory === "ineligible"}
+                                onChange={() => setForfeitCategory("ineligible")}
+                            />
+                            Ineligible winner
+                        </label>
+                    </fieldset>
+                    <div>
+                        <label htmlFor="forfeit-reason" className="label block">
+                            Reason (required)
+                        </label>
+                        <input
+                            id="forfeit-reason"
+                            type="text"
+                            required
+                            value={forfeitReason}
+                            onChange={(e) => setForfeitReason(e.target.value)}
+                            placeholder="Unclaimed after 14-day window / confirmed staff wallet"
+                            className="field mt-1"
+                        />
+                    </div>
+                </div>
+            </ConfirmDialog>
         </div>
     );
 }
@@ -723,11 +870,20 @@ export function JurorsScreen({
     onRefresh: () => Promise<void>;
 }) {
     const [address, setAddress] = useState("");
+    const [removeAddr, setRemoveAddr] = useState<string | null>(null);
+    const [removeReason, setRemoveReason] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
 
-    const jurors = state.jurors ?? [];
+    const jurorEntries = state.jurorEntries ?? {};
+    const activeJurors = (state.jurors ?? []).map((addr) => ({
+        address: addr,
+        addedAt: jurorEntries[addr]?.addedAt ?? "",
+    }));
+    const removedJurors = Object.entries(jurorEntries)
+        .filter(([, e]) => Boolean(e.removedAt))
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 
     async function handleAdd(e: FormEvent) {
         e.preventDefault();
@@ -746,7 +902,7 @@ export function JurorsScreen({
                 return;
             }
             setAddress("");
-            setNotice("Juror added.");
+            setNotice("Juror added (dated exclusion starts now).");
             await onRefresh();
         } finally {
             setBusy(false);
@@ -760,20 +916,29 @@ export function JurorsScreen({
             const res = await fetch("/api/genuary/jurors", {
                 method: "DELETE",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ address: target }),
+                body: JSON.stringify({
+                    address: target,
+                    reason: removeReason.trim() || "Removed as juror",
+                }),
             });
             if (res.ok) {
-                setNotice(`Removed ${target}.`);
+                setRemoveReason("");
+                setNotice(`Removed ${target} (historical exclusion preserved).`);
                 await onRefresh();
             }
         } finally {
             setBusy(false);
+            setRemoveAddr(null);
         }
     }
 
     return (
         <section className="card space-y-4">
-            <h2 className="text-lg font-semibold text-fg">Jurors ({jurors.length})</h2>
+            <h2 className="text-lg font-semibold text-fg">Jurors ({activeJurors.length})</h2>
+            <p className="text-xs text-dim">
+                Juror prize exclusions carry start and end dates so closed draws always reproduce
+                their published results.
+            </p>
             <form onSubmit={(e) => void handleAdd(e)} className="flex flex-col gap-3 sm:flex-row">
                 <div className="flex-1">
                     <label htmlFor="juror-addr" className="label block">
@@ -805,20 +970,26 @@ export function JurorsScreen({
                     {notice}
                 </p>
             )}
-            {jurors.length === 0 ? (
-                <p className="text-sm text-dim">No jurors configured yet.</p>
+            {activeJurors.length === 0 ? (
+                <p className="text-sm text-dim">No active jurors configured yet.</p>
             ) : (
                 <ul className="divide-y divide-line/60">
-                    {jurors.map((j) => (
+                    {activeJurors.map((j) => (
                         <li
-                            key={j}
+                            key={j.address}
                             className="flex flex-wrap items-center justify-between gap-2 py-2.5"
                         >
-                            <span className="font-mono text-xs text-fg">{j}</span>
+                            <div>
+                                <p className="font-mono text-xs text-fg">{j.address}</p>
+                                {j.addedAt && <p className="text-xs text-dim">Added {j.addedAt}</p>}
+                            </div>
                             <button
                                 type="button"
                                 disabled={busy}
-                                onClick={() => void handleRemove(j)}
+                                onClick={() => {
+                                    setRemoveReason("");
+                                    setRemoveAddr(j.address);
+                                }}
                                 className="btn text-xs"
                             >
                                 Remove
@@ -827,6 +998,49 @@ export function JurorsScreen({
                     ))}
                 </ul>
             )}
+
+            {removedJurors.length > 0 && (
+                <div className="space-y-2 border-t border-line/60 pt-4">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-dim">
+                        Removed ({removedJurors.length})
+                    </h3>
+                    <ul className="divide-y divide-line/50">
+                        {removedJurors.map(([addr, entry]) => (
+                            <li key={addr} className="py-2.5 text-xs text-dim">
+                                <p className="font-mono text-fg/80">{addr}</p>
+                                <p>
+                                    Added {entry.addedAt} · Removed {entry.removedAt}
+                                    {entry.removedReason ? ` (${entry.removedReason})` : ""}
+                                </p>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+
+            <ConfirmDialog
+                open={removeAddr !== null}
+                title="Remove juror?"
+                message={`End juror access and exclusion for ${removeAddr ?? ""}? Historical draws before removal keep the exclusion.`}
+                confirmLabel="Remove"
+                busy={busy}
+                onCancel={() => setRemoveAddr(null)}
+                onConfirm={() => {
+                    if (removeAddr) return handleRemove(removeAddr);
+                }}
+            >
+                <label htmlFor="juror-remove-reason" className="label block">
+                    Reason (optional)
+                </label>
+                <input
+                    id="juror-remove-reason"
+                    type="text"
+                    value={removeReason}
+                    onChange={(e) => setRemoveReason(e.target.value)}
+                    placeholder="Stepped down from jury"
+                    className="field mt-1"
+                />
+            </ConfirmDialog>
         </section>
     );
 }

@@ -4,6 +4,7 @@ import "./globals.css";
 import { WalletProvider } from "@/context/WalletContext";
 import { WalletBar } from "@/components/WalletBar";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { RehearsalBanner } from "@/components/RehearsalBanner";
 import { BRAND, NETWORK } from "@/lib/config";
 
 export const metadata: Metadata = {
@@ -25,6 +26,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     >
                         Skip to content
                     </a>
+
+                    <RehearsalBanner />
 
                     <header className="border-b border-line">
                         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">

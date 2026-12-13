@@ -7,6 +7,7 @@
  *   save via HSETNX, unlock via CAS on any error)
  * - Free-entry timestamp validation
  */
+import { NETWORK } from "./config";
 import {
     checkCutoffFinality,
     recomputeDayDrawAdmin,
@@ -14,30 +15,44 @@ import {
     verifyPayoutOperationOnChain,
     type ChainScanSnapshot,
 } from "./genuary-chain";
-import { dayCutoffIso, type DrawSeedBlock, type FrozenDrawResult } from "./genuary-draw-core.mjs";
 import {
+    dayCutoffIso,
+    eventWindowEndIso,
+    type DrawSeedBlock,
+    type ForfeitCategory,
+    type FrozenDrawResult,
+    type PayoutTransfer,
+} from "./genuary-draw-core.mjs";
+import {
+    awardForDay,
     checkAwardPayoutReadiness,
     computeServerAwardTransfers,
     findAwardSchedule,
+    getPendingGrandCarryoverTez,
 } from "./genuary-rules";
 import {
     appendAuditLog,
     deletePayout,
     getAllDrawResults,
+    getAllForfeits,
     getAllPayouts,
     getAllPicks,
     getGenuaryNow,
+    getGenuaryWindowStartIso,
+    getPayoutWalletAddress,
     mutateDayFreeEntries,
     mutatePayout,
     revalidatePublicGenuary,
+    saveDrawResult,
     saveDrawResultIfAbsent,
+    saveForfeit,
     savePayout,
     type GenuaryAwardId,
+    type StoredForfeit,
     type StoredPayout,
 } from "./genuary-store";
 
 export const PAYOUT_PREPARE_TTL_MS = 15 * 60 * 1000;
-const GENUARY_START_MS = Date.parse("2027-01-01T00:00:00Z");
 
 export class OperationError extends Error {
     readonly status: number;
@@ -56,34 +71,39 @@ export class OperationError extends Error {
     }
 }
 
-export function formatCutoffLabel(day: number): string {
-    // "2027-01-02T00:00:00.000Z" -> "2027-01-02 00:00"
-    return dayCutoffIso(day).slice(0, 16).replace("T", " ");
+export function formatCutoffLabel(
+    day: number,
+    windowStartIso: string = getGenuaryWindowStartIso(),
+): string {
+    return dayCutoffIso(day, windowStartIso).slice(0, 16).replace("T", " ");
 }
 
 /**
  * Validates that a free entry's received timestamp is within
- * [2027-01-01 00:00 UTC, dayCutoff(day)).
+ * `[windowStart, dayCutoff(day, windowStart))`.
  */
 export function validateFreeEntryReceivedAt(
     day: number,
     receivedAtRaw: string,
+    windowStartIso: string = getGenuaryWindowStartIso(),
 ): { ok: true; iso: string } | { ok: false; error: string } {
     const ms = Date.parse(receivedAtRaw);
     if (!Number.isFinite(ms)) {
         return { ok: false, error: "Received (UTC) must be a valid timestamp." };
     }
-    if (ms < GENUARY_START_MS) {
+    const startMs = Date.parse(windowStartIso);
+    if (ms < startMs) {
+        const startLabel = windowStartIso.slice(0, 16).replace("T", " ");
         return {
             ok: false,
-            error: "Received time cannot be before Jan 1 00:00 UTC.",
+            error: `Received time cannot be before ${startLabel} UTC.`,
         };
     }
-    const cutoffMs = Date.parse(dayCutoffIso(day));
+    const cutoffMs = Date.parse(dayCutoffIso(day, windowStartIso));
     if (ms >= cutoffMs) {
         return {
             ok: false,
-            error: `Received after Day ${day} closed for entries (${formatCutoffLabel(day)} UTC)`,
+            error: `Received after Day ${day} closed for entries (${formatCutoffLabel(day, windowStartIso)} UTC)`,
         };
     }
     return { ok: true, iso: new Date(ms).toISOString() };
@@ -94,6 +114,7 @@ export interface AtomicCloseDeps {
     scanChain?: (force?: boolean) => Promise<ChainScanSnapshot>;
     recompute?: typeof recomputeDayDrawAdmin;
     revalidate?: () => Promise<void>;
+    now?: () => Date;
 }
 
 /**
@@ -123,8 +144,9 @@ export async function executeAtomicCloseDay(
         throw new OperationError(`Close Day ${day - 1} first.`, 409);
     }
 
-    const now = getGenuaryNow();
-    const cutoff = dayCutoffIso(day);
+    const now = (deps.now ?? getGenuaryNow)();
+    const windowStartIso = getGenuaryWindowStartIso();
+    const cutoff = dayCutoffIso(day, windowStartIso);
     if (now.getTime() < Date.parse(cutoff)) {
         throw new OperationError(
             `Day ${day} cannot be closed before its UTC cutoff (${cutoff}).`,
@@ -212,9 +234,39 @@ export interface PayoutOpDeps {
     nowMs?: () => number;
 }
 
+export interface PayoutExportBatch {
+    readonly award: GenuaryAwardId;
+    readonly network: string;
+    readonly payoutWallet: string;
+    readonly preparedAt: string;
+    readonly expiresAt: string;
+    readonly totalMutez: number;
+    readonly totalTez: number;
+    readonly transfers: PayoutTransfer[];
+}
+
+export function buildPayoutExportBatch(
+    awardId: GenuaryAwardId,
+    payout: StoredPayout,
+): PayoutExportBatch {
+    const totalMutez = payout.transfers.reduce((sum, t) => sum + t.amountMutez, 0);
+    return {
+        award: awardId,
+        network: NETWORK,
+        payoutWallet: payout.payoutWallet || payout.sender || payout.preparedBy || "",
+        preparedAt: payout.preparedAt || new Date().toISOString(),
+        expiresAt: payout.expiresAt || "",
+        totalMutez,
+        totalTez: totalMutez / 1_000_000,
+        transfers: payout.transfers,
+    };
+}
+
 /**
  * Preflight: locks a payout batch as `"awaiting-signature"` with a 15-minute
- * expiry, returning the exact server-computed transfers to sign.
+ * expiry for the configured payout wallet (`GENUARY_PAYOUT_WALLET`, falling
+ * back to `ALEATORY_ADMIN_ADDRESS`), returning the exact server-computed
+ * transfers to sign or export.
  */
 export async function prepareAwardPayout(
     awardId: GenuaryAwardId,
@@ -224,11 +276,14 @@ export async function prepareAwardPayout(
     const schedule = findAwardSchedule(awardId);
     if (!schedule) throw new OperationError("Invalid award.", 400);
 
-    const [results, picks, chain] = await Promise.all([
+    const [results, picks, payouts, forfeitsMap, chain] = await Promise.all([
         getAllDrawResults(),
         getAllPicks(),
+        getAllPayouts(),
+        getAllForfeits(),
         (deps.scanChain ?? scanChainEntries)(),
     ]);
+    const forfeits = Object.values(forfeitsMap);
 
     const readiness = checkAwardPayoutReadiness(schedule, results, picks);
     if (!readiness.ready) {
@@ -238,16 +293,24 @@ export async function prepareAwardPayout(
         );
     }
 
+    const carryoverInTez =
+        schedule.id === "grand"
+            ? 0
+            : getPendingGrandCarryoverTez(results, picks, payouts, forfeits);
+
     const plannedTransfers = computeServerAwardTransfers(
         schedule,
         results,
         picks,
         chain.eligibleEntries,
+        forfeits,
+        carryoverInTez,
     );
     if (plannedTransfers.length === 0) {
         throw new OperationError(`No transfers computed for ${schedule.label}.`, 409);
     }
 
+    const payoutWallet = getPayoutWalletAddress() || actor;
     const nowMs = (deps.nowMs ?? (() => Date.now()))();
     const preparedAt = new Date(nowMs).toISOString();
     const expiresAt = new Date(nowMs + PAYOUT_PREPARE_TTL_MS).toISOString();
@@ -278,6 +341,9 @@ export async function prepareAwardPayout(
         const next: StoredPayout = {
             status: "awaiting-signature",
             transfers: plannedTransfers,
+            payoutWallet,
+            sender: payoutWallet,
+            ...(carryoverInTez > 0 ? { includesGrandCarryoverTez: carryoverInTez } : {}),
             preparedBy: actor,
             preparedAt,
             expiresAt,
@@ -298,7 +364,8 @@ export async function prepareAwardPayout(
 
 /**
  * Records an operation hash against a valid, non-expired `"awaiting-signature"`
- * record, transitions it to `"confirming"`, and verifies it on TzKT.
+ * record, transitions it to `"confirming"`, and verifies it on TzKT against
+ * the configured payout wallet.
  */
 export async function recordPreparedPayout(
     awardId: GenuaryAwardId,
@@ -331,7 +398,7 @@ export async function recordPreparedPayout(
             ...current,
             status: "confirming",
             opHash: opHash.trim(),
-            sender: actor,
+            sender: current.payoutWallet || current.sender || getPayoutWalletAddress() || actor,
             paidAt: nowIso,
         };
         return { next, result: next };
@@ -371,7 +438,12 @@ export async function verifyAndTransitionConfirmingPayout(
 
     const check = await (deps.verifyOnChain ?? verifyPayoutOperationOnChain)({
         opHash: existing.opHash,
-        expectedSender: existing.sender || existing.preparedBy || actor,
+        expectedSender:
+            existing.payoutWallet ||
+            existing.sender ||
+            getPayoutWalletAddress() ||
+            existing.preparedBy ||
+            actor,
         expectedTransfers: existing.transfers,
     });
 
@@ -473,4 +545,107 @@ export async function resolveNeedsReviewPayout(
     });
     await (deps.revalidate ?? revalidatePublicGenuary)();
     return null;
+}
+
+/**
+ * Marks a closed daily draw's prize forfeited (unclaimed after 14 days or
+ * ineligible winner) with a required reason, moving the prize to the next
+ * unclosed day's draw or to the grand prize after Day 31.
+ */
+export async function forfeitDayPrize(input: {
+    day: number;
+    category: ForfeitCategory;
+    reason: string;
+    actor: string;
+    deps?: { revalidate?: () => Promise<void>; now?: () => Date };
+}): Promise<{ forfeit: StoredForfeit; result: FrozenDrawResult }> {
+    const { day, category, actor, deps = {} } = input;
+    if (!Number.isInteger(day) || day < 1 || day > 31) {
+        throw new OperationError("Day must be 1 to 31.", 400);
+    }
+    if (category !== "unclaimed" && category !== "ineligible") {
+        throw new OperationError("Forfeit category must be unclaimed or ineligible.", 400);
+    }
+    const cleanReason = input.reason.trim();
+    if (!cleanReason) {
+        throw new OperationError("A reason is required to mark a prize forfeited.", 400);
+    }
+
+    const [results, forfeits, payouts] = await Promise.all([
+        getAllDrawResults(),
+        getAllForfeits(),
+        getAllPayouts(),
+    ]);
+
+    const existing = results[day];
+    if (!existing) {
+        throw new OperationError(`Day ${day} is not closed yet.`, 409);
+    }
+    if (!existing.winner || !existing.prizeTez) {
+        throw new OperationError(`Day ${day} has no winning prize to forfeit.`, 409);
+    }
+    if (existing.forfeit || forfeits[day]) {
+        throw new OperationError(`Day ${day} prize is already marked forfeited.`, 409);
+    }
+
+    const awardId = awardForDay(day);
+    const existingPayout = payouts[awardId];
+    if (
+        existingPayout &&
+        (existingPayout.status === "paid" || existingPayout.status === "confirming")
+    ) {
+        throw new OperationError(
+            `Cannot forfeit Day ${day}: ${awardId} payout is already ${existingPayout.status}.`,
+            409,
+        );
+    }
+
+    const now = (deps.now ?? getGenuaryNow)();
+    const windowStartIso = getGenuaryWindowStartIso();
+    const windowEndMs = Date.parse(eventWindowEndIso(windowStartIso));
+
+    let destination: StoredForfeit["destination"] = { kind: "grand" };
+    if (now.getTime() < windowEndMs) {
+        for (let nextDay = day + 1; nextDay <= 31; nextDay++) {
+            if (!results[nextDay]) {
+                destination = { kind: "day", day: nextDay };
+                break;
+            }
+        }
+    }
+
+    const forfeit: StoredForfeit = {
+        day,
+        originalWinner: existing.winner,
+        amountTez: existing.prizeTez,
+        category,
+        reason: cleanReason,
+        forfeitedAt: now.toISOString(),
+        destination,
+    };
+
+    const updatedResult: FrozenDrawResult = {
+        ...existing,
+        forfeit: {
+            originalWinner: forfeit.originalWinner,
+            amountTez: forfeit.amountTez,
+            category: forfeit.category,
+            reason: forfeit.reason,
+            forfeitedAt: forfeit.forfeitedAt,
+            destination: forfeit.destination,
+        },
+    };
+
+    await saveForfeit(forfeit);
+    await saveDrawResult(day, updatedResult);
+    await appendAuditLog({
+        actor,
+        action: "prize.forfeit",
+        target: `Day ${day}`,
+        before: existing,
+        after: forfeit,
+    });
+    await (deps.revalidate ?? revalidatePublicGenuary)();
+
+    return { forfeit, result: updatedResult };
 }

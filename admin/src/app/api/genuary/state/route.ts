@@ -6,12 +6,13 @@ import {
     checkAwardPayoutReadiness,
     computeServerAwardTransfers,
     filterEligibleAwardEntries,
+    getPendingGrandCarryoverTez,
     type AwardPayoutReadiness,
 } from "@/lib/genuary-rules";
 import {
-    GENUARY_AWARDS,
     getAllBallots,
     getAllDrawResults,
+    getAllForfeits,
     getAllFreeEntries,
     getAllPayouts,
     getAllPicks,
@@ -22,15 +23,23 @@ import {
     getEffectiveBlocklistSet,
     getEffectiveIneligibleEntries,
     getEffectiveIneligibleSet,
+    getGenuaryAwardsForWindow,
     getGenuaryNow,
+    getGenuaryRehearsalInfo,
+    getGenuaryWindowStartIso,
     getIneligibleAdditions,
+    getJurorEntries,
     getJurors,
+    getPayoutWalletAddress,
     getPromptsPublishedAt,
     type GenuaryAwardId,
+    type GenuaryAwardSchedule,
 } from "@/lib/genuary-store";
 import {
     compareDrawResults,
     computeJuryTally,
+    dayCutoffIso,
+    eventWindowEndIso,
     type FrozenDrawResult,
     type JuryTallyResult,
     type PayoutTransfer,
@@ -38,20 +47,19 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const START_MS = Date.parse("2027-01-01T00:00:00Z");
-const END_MS = Date.parse("2027-02-01T00:00:00Z");
-
-function currentUtcDay(now: Date): number | null {
+function currentUtcDay(now: Date, windowStartIso: string): number | null {
+    const startMs = Date.parse(windowStartIso);
+    const endMs = Date.parse(eventWindowEndIso(windowStartIso));
     const ms = now.getTime();
-    if (ms < START_MS || ms >= END_MS) return null;
-    return Math.min(31, Math.floor((ms - START_MS) / 86_400_000) + 1);
+    if (ms < startMs || ms >= endMs) return null;
+    return Math.min(31, Math.floor((ms - startMs) / 86_400_000) + 1);
 }
 
-function awardVotingOpen(award: (typeof GENUARY_AWARDS)[number], nowMs: number): boolean {
+function awardVotingOpen(award: GenuaryAwardSchedule, nowMs: number): boolean {
     return nowMs >= Date.parse(award.votingStartIso) && nowMs < Date.parse(award.votingEndIso);
 }
 
-function awardVotingClosed(award: (typeof GENUARY_AWARDS)[number], nowMs: number): boolean {
+function awardVotingClosed(award: GenuaryAwardSchedule, nowMs: number): boolean {
     return nowMs >= Date.parse(award.votingEndIso);
 }
 
@@ -64,7 +72,10 @@ export async function GET() {
 
         const now = getGenuaryNow();
         const nowMs = now.getTime();
-        const todayDay = currentUtcDay(now);
+        const windowStartIso = getGenuaryWindowStartIso();
+        const rehearsal = getGenuaryRehearsalInfo();
+        const awards = getGenuaryAwardsForWindow(windowStartIso);
+        const todayDay = currentUtcDay(now, windowStartIso);
 
         const [
             chain,
@@ -91,7 +102,7 @@ export async function GET() {
             (e) => !blockedSet.has(e.address) && !e.creators.some((c) => ineligibleSet.has(c)),
         );
 
-        const awardsWithStatus = GENUARY_AWARDS.map((a) => ({
+        const awardsWithStatus = awards.map((a) => ({
             ...a,
             votingOpen: awardVotingOpen(a, nowMs),
             votingClosed: awardVotingClosed(a, nowMs),
@@ -100,13 +111,15 @@ export async function GET() {
         // Jurors only ever receive Ballot screen data and their own submitted ballots.
         if (session.role === "juror") {
             const myBallots: Partial<Record<GenuaryAwardId, unknown>> = {};
-            for (const a of GENUARY_AWARDS) {
+            for (const a of awards) {
                 const mine = ballotsAll[a.id]?.[session.address];
                 if (mine) myBallots[a.id] = mine;
             }
             return NextResponse.json({
                 session,
                 nowIso: now.toISOString(),
+                windowStartIso,
+                rehearsal,
                 todayDay,
                 awards: awardsWithStatus,
                 entries: eligibleBallotEntries,
@@ -120,22 +133,26 @@ export async function GET() {
             promptsPublishedAt,
             freeEntries,
             results,
+            forfeits,
             picks,
             payouts,
             blocklist,
             ineligible,
             jurors,
+            jurorEntries,
             audit,
         ] = await Promise.all([
             getAllPrompts(),
             getPromptsPublishedAt(),
             getAllFreeEntries(),
             getAllDrawResults(),
+            getAllForfeits(),
             getAllPicks(),
             getAllPayouts(),
             getBlocklistAdditions(),
             getIneligibleAdditions(),
             getJurors(),
+            getJurorEntries(),
             getAuditLog(),
         ]);
 
@@ -182,7 +199,16 @@ export async function GET() {
         const plannedPayouts: Partial<Record<GenuaryAwardId, PayoutTransfer[]>> = {};
         const payoutReadiness: Partial<Record<GenuaryAwardId, AwardPayoutReadiness>> = {};
 
-        for (const award of GENUARY_AWARDS) {
+        const forfeitList = Object.values(forfeits);
+        const pendingGrandCarryoverTez = getPendingGrandCarryoverTez(
+            results,
+            picks,
+            payouts,
+            forfeitList,
+        );
+        const payoutWallet = getPayoutWalletAddress();
+
+        for (const award of awards) {
             const awardEntries = filterEligibleAwardEntries(
                 chain.eligibleEntries,
                 award,
@@ -208,15 +234,24 @@ export async function GET() {
 
             const readiness = checkAwardPayoutReadiness(award, results, picks);
             payoutReadiness[award.id] = readiness;
+            const carryoverForAward =
+                award.id !== "grand" && !payouts[award.id] ? pendingGrandCarryoverTez : 0;
             plannedPayouts[award.id] = readiness.ready
-                ? computeServerAwardTransfers(award, results, picks, chain.eligibleEntries)
+                ? computeServerAwardTransfers(
+                      award,
+                      results,
+                      picks,
+                      chain.eligibleEntries,
+                      forfeitList,
+                      carryoverForAward,
+                  )
                 : [];
         }
 
         // Next action due for the Today screen.
         let nextAction = "No immediate action due";
         for (let d = 1; d <= 31; d++) {
-            const cutoffMs = Date.UTC(2027, 0, d + 1, 0, 0, 0);
+            const cutoffMs = Date.parse(dayCutoffIso(d, windowStartIso));
             if (nowMs >= cutoffMs && !results[d]) {
                 nextAction = `Close Day ${d}`;
                 break;
@@ -238,6 +273,10 @@ export async function GET() {
         return NextResponse.json({
             session,
             nowIso: now.toISOString(),
+            windowStartIso,
+            rehearsal,
+            payoutWallet,
+            pendingGrandCarryoverTez,
             todayDay,
             nextAction,
             awards: awardsWithStatus,
@@ -246,6 +285,7 @@ export async function GET() {
             promptsPublishedAt,
             freeEntries,
             results,
+            forfeits,
             drawComparisons,
             ballots: ballotsAll,
             ballotVerifications,
@@ -259,6 +299,7 @@ export async function GET() {
             ineligible,
             effectiveIneligible,
             jurors,
+            jurorEntries,
             audit,
         });
     });

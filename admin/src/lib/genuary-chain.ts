@@ -8,6 +8,7 @@ import { ADDRESSES, tzktApi } from "./config";
 import {
     computeDayDraw,
     dayCutoffIso,
+    eventWindowEndIso,
     genuaryEntryDayCore,
     hasGenuaryTagCore,
     stateLevelForCutoff,
@@ -18,13 +19,13 @@ import {
 } from "@/lib/genuary-draw-core.mjs";
 import {
     getAllDrawResults,
+    getAllForfeits,
     getAllFreeEntries,
     getEffectiveBlocklistSet,
     getEffectiveIneligibleSet,
+    getGenuaryWindowStartIso,
 } from "./genuary-store";
 
-const GENUARY_START_MS = Date.parse("2027-01-01T00:00:00Z");
-const GENUARY_END_MS = Date.parse("2027-02-01T00:00:00Z");
 const CACHE_TTL_MS = 60_000;
 
 export interface AdminGenuaryEntry {
@@ -42,9 +43,10 @@ export interface ChainScanSnapshot {
     readonly eligibleEntries: AdminGenuaryEntry[];
 }
 
-let cachedScan: { value: ChainScanSnapshot; expiresAt: number } | null = null;
+let cachedScan: { windowStartIso: string; value: ChainScanSnapshot; expiresAt: number } | null =
+    null;
 let inflightScan: Promise<ChainScanSnapshot> | null = null;
-const cutoffCache = new Map<number, { value: DrawSeedBlock | null; expiresAt: number }>();
+const cutoffCache = new Map<string, { value: DrawSeedBlock | null; expiresAt: number }>();
 
 export function invalidateAdminChainCache(): void {
     cachedScan = null;
@@ -95,11 +97,13 @@ export async function fetchFactories(): Promise<string[]> {
 }
 
 export async function fetchCutoffBlock(day: number, force = false): Promise<DrawSeedBlock | null> {
+    const windowStartIso = getGenuaryWindowStartIso();
+    const cacheKey = `${windowStartIso}:${day}`;
     if (!force) {
-        const hit = cutoffCache.get(day);
+        const hit = cutoffCache.get(cacheKey);
         if (hit && hit.expiresAt > Date.now()) return hit.value;
     }
-    const cutoff = dayCutoffIso(day);
+    const cutoff = dayCutoffIso(day, windowStartIso);
     const qs = new URLSearchParams({
         "timestamp.ge": cutoff,
         "sort.asc": "level",
@@ -109,7 +113,10 @@ export async function fetchCutoffBlock(day: number, force = false): Promise<Draw
     const rows = await tzkt<DrawSeedBlock[]>(`/v1/blocks?${qs}`);
     const b = rows?.[0];
     const value = b && typeof b.hash === "string" && typeof b.level === "number" ? b : null;
-    cutoffCache.set(day, { value, expiresAt: Date.now() + (value ? 3_600_000 : CACHE_TTL_MS) });
+    cutoffCache.set(cacheKey, {
+        value,
+        expiresAt: Date.now() + (value ? 3_600_000 : CACHE_TTL_MS),
+    });
     return value;
 }
 
@@ -237,6 +244,9 @@ async function fetchEntryDetails(
 }
 
 async function runScanChainEntries(forceCutoff = false): Promise<ChainScanSnapshot> {
+    const windowStartIso = getGenuaryWindowStartIso();
+    const windowStartMs = Date.parse(windowStartIso);
+    const windowEndMs = Date.parse(eventWindowEndIso(windowStartIso));
     const [factories, blocked] = await Promise.all([fetchFactories(), getEffectiveBlocklistSet()]);
     if (factories.length === 0) {
         return { factories: [], publishedEntries: [], eligibleEntries: [] };
@@ -248,8 +258,8 @@ async function runScanChainEntries(forceCutoff = false): Promise<ChainScanSnapsh
         if (!c.address || byAddr.has(c.address)) continue;
         const firstMs = c.firstActivityTime ? Date.parse(c.firstActivityTime) : 0;
         const lastMs = c.lastActivityTime ? Date.parse(c.lastActivityTime) : 0;
-        if (firstMs >= GENUARY_END_MS) continue;
-        if (lastMs > 0 && lastMs < GENUARY_START_MS) continue;
+        if (firstMs >= windowEndMs) continue;
+        if (lastMs > 0 && lastMs < windowStartMs) continue;
         byAddr.set(c.address, c);
     }
 
@@ -261,7 +271,7 @@ async function runScanChainEntries(forceCutoff = false): Promise<ChainScanSnapsh
         const times = await Promise.all(chunk.map((c) => fetchSealTime(c)));
         for (let j = 0; j < chunk.length; j++) {
             const sealedAt = times[j];
-            const day = genuaryEntryDayCore(sealedAt);
+            const day = genuaryEntryDayCore(sealedAt, windowStartIso);
             if (day !== null && sealedAt) {
                 sealedInJan.push({ contract: chunk[j], sealedAt, day });
             }
@@ -284,7 +294,7 @@ async function runScanChainEntries(forceCutoff = false): Promise<ChainScanSnapsh
 
     const eligibleEntries: AdminGenuaryEntry[] = [];
     for (const e of publishedEntries) {
-        const day = genuaryEntryDayCore(e.sealedAt);
+        const day = genuaryEntryDayCore(e.sealedAt, windowStartIso);
         if (day === null || !e.sealedAt) continue;
         if (blocked.has(e.address)) continue;
         if (!hasGenuaryTagCore(e.tagsAtCutoff)) continue;
@@ -304,7 +314,13 @@ async function runScanChainEntries(forceCutoff = false): Promise<ChainScanSnapsh
 }
 
 export async function scanChainEntries(force = false): Promise<ChainScanSnapshot> {
-    if (!force && cachedScan && cachedScan.expiresAt > Date.now()) {
+    const windowStartIso = getGenuaryWindowStartIso();
+    if (
+        !force &&
+        cachedScan &&
+        cachedScan.windowStartIso === windowStartIso &&
+        cachedScan.expiresAt > Date.now()
+    ) {
         return cachedScan.value;
     }
     if (!force && inflightScan) {
@@ -312,7 +328,7 @@ export async function scanChainEntries(force = false): Promise<ChainScanSnapshot
     }
     const p = runScanChainEntries(force)
         .then((value) => {
-            cachedScan = { value, expiresAt: Date.now() + CACHE_TTL_MS };
+            cachedScan = { windowStartIso, value, expiresAt: Date.now() + CACHE_TTL_MS };
             inflightScan = null;
             return value;
         })
@@ -335,18 +351,21 @@ export async function recomputeDayDrawAdmin(
         receivedAt?: string;
     }[],
 ): Promise<{ result: FrozenDrawResult | null; error?: string }> {
+    const windowStartIso = getGenuaryWindowStartIso();
     const seedBlock = seedBlockOverride ?? (await fetchCutoffBlock(day));
     if (!seedBlock) {
         return { result: null, error: `Cutoff block for Day ${day} does not exist yet.` };
     }
     const freeAll = lockedFreeEntriesOverride ? null : await getAllFreeEntries();
     const effectiveClosedAt = closedAt ?? freeAll?.[day]?.closedAt ?? null;
-    const [{ factories, publishedEntries }, resultsAll, blocked, ineligible] = await Promise.all([
-        preScanned ? Promise.resolve(preScanned) : scanChainEntries(),
-        getAllDrawResults(),
-        getEffectiveBlocklistSet(effectiveClosedAt),
-        getEffectiveIneligibleSet(effectiveClosedAt),
-    ]);
+    const [{ factories, publishedEntries }, resultsAll, forfeitsAll, blocked, ineligible] =
+        await Promise.all([
+            preScanned ? Promise.resolve(preScanned) : scanChainEntries(),
+            getAllDrawResults(),
+            getAllForfeits(),
+            getEffectiveBlocklistSet(effectiveClosedAt),
+            getEffectiveIneligibleSet(effectiveClosedAt),
+        ]);
 
     const result = computeDayDraw({
         day,
@@ -357,7 +376,9 @@ export async function recomputeDayDrawAdmin(
         blockedAddresses: blocked,
         ineligibleAddresses: ineligible,
         priorResults: Object.values(resultsAll).filter((r) => r.day < day),
+        forfeits: Object.values(forfeitsAll),
         closedAt: effectiveClosedAt,
+        windowStartIso,
     });
     return { result };
 }

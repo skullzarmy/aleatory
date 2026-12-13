@@ -213,7 +213,7 @@ export function GenuaryConsole() {
                         {tab === "free-entries" && (
                             <FreeEntriesScreen state={state} onRefresh={loadState} />
                         )}
-                        {tab === "draw" && <DrawAuditScreen state={state} />}
+                        {tab === "draw" && <DrawAuditScreen state={state} onRefresh={loadState} />}
                         {tab === "ballot" && <BallotScreen state={state} onRefresh={loadState} />}
                         {tab === "tally" && <TallyScreen state={state} onRefresh={loadState} />}
                         {tab === "payouts" && <PayoutsScreen state={state} onRefresh={loadState} />}

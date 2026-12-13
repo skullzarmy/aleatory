@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useWallet } from "@/context/WalletContext";
-import { tzktLink } from "@/lib/config";
+import { NETWORK, tzktLink } from "@/lib/config";
 import type { PayoutTransfer } from "@/lib/genuary-draw-core.mjs";
 import type { GenuaryAwardId } from "@/lib/genuary-store";
 import type { GenuaryConsoleState } from "./types";
@@ -12,6 +12,18 @@ function minutesRemaining(expiresAt?: string): number {
     if (!expiresAt) return 0;
     const ms = Date.parse(expiresAt) - Date.now();
     return Math.max(0, Math.ceil(ms / 60_000));
+}
+
+function downloadJsonFile(filename: string, data: unknown) {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
 }
 
 export function PayoutsScreen({
@@ -26,10 +38,16 @@ export function PayoutsScreen({
     const [resolveAward, setResolveAward] = useState<GenuaryAwardId | null>(null);
     const [resolveOutcome, setResolveOutcome] = useState<"paid" | "clear">("paid");
     const [resolveReason, setResolveReason] = useState("");
+    const [opHashByAward, setOpHashByAward] = useState<Record<string, string>>({});
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [errorDetails, setErrorDetails] = useState<string[]>([]);
     const [notice, setNotice] = useState<string | null>(null);
+
+    const configuredPayoutWallet = state.payoutWallet || state.session.address;
+    const canDirectSign = Boolean(
+        configuredPayoutWallet && state.session.address === configuredPayoutWallet,
+    );
 
     const checkConfirming = useCallback(
         async (awardId: GenuaryAwardId) => {
@@ -74,6 +92,77 @@ export function PayoutsScreen({
         }, 4_000);
         return () => clearInterval(timer);
     }, [confirmingAwards.join(","), checkConfirming]);
+
+    async function handlePrepareExport(awardId: GenuaryAwardId) {
+        setError(null);
+        setErrorDetails([]);
+        setNotice(null);
+        setBusy(true);
+        try {
+            const prepRes = await fetch("/api/genuary/payouts/prepare", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ award: awardId }),
+            });
+            const prepBody = (await prepRes.json()) as {
+                error?: string;
+                exportBatch?: unknown;
+            };
+            if (!prepRes.ok || !prepBody.exportBatch) {
+                setError(prepBody.error ?? "Could not prepare payout batch.");
+                await onRefresh();
+                return;
+            }
+            downloadJsonFile(`genuary27-${awardId}-payout.json`, prepBody.exportBatch);
+            setNotice(
+                `Prepared and exported ${awardId} batch for ${configuredPayoutWallet}. Sign from that wallet and paste the operation hash below to confirm.`,
+            );
+            await onRefresh();
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Could not prepare payout batch.");
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function handleConfirmOpHash(awardId: GenuaryAwardId) {
+        const opHash = (opHashByAward[awardId] ?? "").trim();
+        if (!opHash) {
+            setError("Enter the operation hash signed by the payout wallet.");
+            return;
+        }
+        setError(null);
+        setErrorDetails([]);
+        setNotice(null);
+        setBusy(true);
+        try {
+            const res = await fetch("/api/genuary/payouts", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ award: awardId, opHash }),
+            });
+            const body = (await res.json()) as {
+                error?: string;
+                details?: string[];
+                payout?: { status?: string };
+            };
+            if (!res.ok) {
+                setError(body.error ?? `Verification failed for ${opHash}.`);
+                setErrorDetails(Array.isArray(body.details) ? body.details : []);
+                await onRefresh();
+                return;
+            }
+            setOpHashByAward((prev) => ({ ...prev, [awardId]: "" }));
+            setNotice(
+                body.payout?.status === "paid"
+                    ? `Paid for ${awardId}: ${opHash}`
+                    : `Confirming on chain: ${opHash}`,
+            );
+            await onRefresh();
+        } finally {
+            setBusy(false);
+        }
+    }
 
     async function handleExecutePayout(awardId: GenuaryAwardId) {
         setError(null);
@@ -182,6 +271,26 @@ export function PayoutsScreen({
 
     return (
         <div className="space-y-6">
+            <section className="card space-y-2 text-sm">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <div>
+                        <p className="label">Configured payout wallet</p>
+                        <p className="mt-0.5 font-mono text-xs text-fg">{configuredPayoutWallet}</p>
+                    </div>
+                    <span className="rounded border border-line px-2 py-0.5 text-xs text-dim">
+                        {canDirectSign
+                            ? "Matches signed-in admin (one-step sign or export)"
+                            : "External payout wallet (export batch and confirm by hash)"}
+                    </span>
+                </div>
+                {(state.pendingGrandCarryoverTez ?? 0) > 0 && (
+                    <p className="text-xs text-warn">
+                        Kept Day 31 rollover ({state.pendingGrandCarryoverTez} tez from declined
+                        grand prize) will carry into the next payout recorded by the console.
+                    </p>
+                )}
+            </section>
+
             {error && (
                 <div role="alert" className="card space-y-2 border-bad/60 text-sm text-bad">
                     <p className="font-medium">{error}</p>
@@ -281,20 +390,91 @@ export function PayoutsScreen({
                                     Mark resolved
                                 </button>
                             ) : isAwaiting && !awaitingExpired ? (
-                                <span className="rounded border border-warn/60 bg-warn/10 px-2.5 py-1 text-xs font-semibold text-warn">
-                                    Awaiting signature (expires in {minsLeft} min)
-                                </span>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="rounded border border-warn/60 bg-warn/10 px-2.5 py-1 text-xs font-semibold text-warn">
+                                        Awaiting signature (expires in {minsLeft} min)
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            downloadJsonFile(`genuary27-${award.id}-payout.json`, {
+                                                award: award.id,
+                                                network: NETWORK,
+                                                payoutWallet:
+                                                    record?.payoutWallet || configuredPayoutWallet,
+                                                preparedAt: record?.preparedAt,
+                                                expiresAt: record?.expiresAt,
+                                                totalMutez: transfers.reduce(
+                                                    (s, t) => s + t.amountMutez,
+                                                    0,
+                                                ),
+                                                totalTez,
+                                                transfers,
+                                            })
+                                        }
+                                        className="btn text-xs"
+                                    >
+                                        Download batch JSON
+                                    </button>
+                                </div>
                             ) : canPrepare ? (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => void handlePrepareExport(award.id)}
+                                        className={canDirectSign ? "btn text-xs" : "btn btn-go"}
+                                    >
+                                        Prepare and export batch
+                                    </button>
+                                    {canDirectSign && (
+                                        <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => setConfirmAward(award.id)}
+                                            className="btn btn-go"
+                                        >
+                                            Review and sign
+                                        </button>
+                                    )}
+                                </div>
+                            ) : null}
+                        </div>
+
+                        {isAwaiting && !awaitingExpired && (
+                            <div className="flex flex-col gap-2 rounded-lg border border-line/70 bg-base/60 p-3 sm:flex-row sm:items-end">
+                                <div className="flex-1">
+                                    <label htmlFor={`op-hash-${award.id}`} className="label block">
+                                        Confirm signed operation hash (from{" "}
+                                        <span className="font-mono normal-case">
+                                            {record?.payoutWallet || configuredPayoutWallet}
+                                        </span>
+                                        )
+                                    </label>
+                                    <input
+                                        id={`op-hash-${award.id}`}
+                                        type="text"
+                                        value={opHashByAward[award.id] ?? ""}
+                                        onChange={(e) =>
+                                            setOpHashByAward((prev) => ({
+                                                ...prev,
+                                                [award.id]: e.target.value,
+                                            }))
+                                        }
+                                        placeholder="oo…"
+                                        className="field mt-1 font-mono text-xs"
+                                    />
+                                </div>
                                 <button
                                     type="button"
                                     disabled={busy}
-                                    onClick={() => setConfirmAward(award.id)}
-                                    className="btn btn-go"
+                                    onClick={() => void handleConfirmOpHash(award.id)}
+                                    className="btn btn-go text-xs"
                                 >
-                                    Review and sign
+                                    Confirm on chain
                                 </button>
-                            ) : null}
-                        </div>
+                            </div>
+                        )}
 
                         {isNeedsReview && record && (
                             <div

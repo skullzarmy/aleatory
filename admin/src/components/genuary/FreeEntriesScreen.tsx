@@ -138,7 +138,8 @@ export function FreeEntriesScreen({
     }
 
     const activeDayData = freeByDay[day] ?? { entries: [] };
-    const cutoffMs = Date.UTC(2027, 0, day + 1, 0, 0, 0);
+    const windowStartMs = Date.parse(state.windowStartIso || "2027-01-01T00:00:00.000Z");
+    const cutoffMs = windowStartMs + day * 86_400_000;
     const cutoffReached = nowMs >= cutoffMs;
     const isClosed = Boolean(activeDayData.closedAt || resultsByDay[day]);
     const dayAwardId = awardForDay(day);
@@ -176,11 +177,16 @@ export function FreeEntriesScreen({
                             onChange={(e) => setDay(Number(e.target.value))}
                             className="field mt-1"
                         >
-                            {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
-                                <option key={d} value={d}>
-                                    Day {d} (Jan {d})
-                                </option>
-                            ))}
+                            {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => {
+                                const dayDate = new Date(windowStartMs + (d - 1) * 86_400_000)
+                                    .toISOString()
+                                    .slice(0, 10);
+                                return (
+                                    <option key={d} value={d}>
+                                        Day {d} ({dayDate})
+                                    </option>
+                                );
+                            })}
                         </select>
                     </div>
                     <div>

@@ -20,10 +20,13 @@ import {
     computeDayDraw,
     computeFreeEntriesHash,
     dayCutoffIso,
+    eventWindowEndIso,
     filterActiveEntriesAt,
     GENUARY_DAYS,
+    GENUARY_START_ISO,
     genuaryEntryDayCore,
     isTezosWalletAddress,
+    normalizeWindowStartIso,
     stateLevelForCutoff,
 } from "../src/lib/genuary-draw-core.mjs";
 
@@ -42,9 +45,6 @@ const DEFAULT_SITE = {
     shadownet: "https://shadownet.aleatory.art",
 };
 
-const GENUARY_START_MS = Date.parse("2027-01-01T00:00:00Z");
-const GENUARY_END_MS = Date.parse("2027-02-01T00:00:00Z");
-
 function parseArgs(argv) {
     const out = {
         day: null,
@@ -56,6 +56,7 @@ function parseArgs(argv) {
         offline: null,
         router: null,
         fixture: null,
+        windowStart: GENUARY_START_ISO,
         json: false,
     };
     for (let i = 0; i < argv.length; i++) {
@@ -69,6 +70,8 @@ function parseArgs(argv) {
         else if (a === "--offline") out.offline = argv[++i] ?? null;
         else if (a === "--router") out.router = argv[++i] ?? null;
         else if (a === "--fixture") out.fixture = argv[++i] ?? null;
+        else if (a === "--window-start")
+            out.windowStart = normalizeWindowStartIso(argv[++i] ?? GENUARY_START_ISO);
         else if (a === "--json") out.json = true;
     }
     if (!out.router) {
@@ -321,8 +324,9 @@ async function runOffline(args) {
             ineligibleAddresses,
             priorResults: results,
             closedAt,
+            windowStartIso: chainData?.windowStartIso ?? args.windowStart,
         });
-        results.push(computed);
+        results.push(published?.forfeit ? { ...computed, forfeit: published.forfeit } : computed);
 
         if (!published) {
             comparisons.push({ day: d, status: "missing", diffs: [], freeEntriesMismatch: false });
@@ -394,10 +398,14 @@ async function main() {
         "",
     );
 
+    const windowStartIso = args.windowStart;
+    const windowStartMs = Date.parse(windowStartIso);
+    const windowEndMs = Date.parse(eventWindowEndIso(windowStartIso));
+
     // Verify cutoff blocks for Days 1..N exist before scanning.
     const seedBlocks = new Map();
     for (let d = 1; d <= args.day; d++) {
-        const cutoff = dayCutoffIso(d);
+        const cutoff = dayCutoffIso(d, windowStartIso);
         const blocks = await fetchJson(
             `${api}/v1/blocks?timestamp.ge=${encodeURIComponent(cutoff)}&sort.asc=level&limit=1&select=level,hash,timestamp`,
         );
@@ -421,7 +429,7 @@ async function main() {
     const blocklistHistory = extractHistoryList(blocklistRaw);
     const ineligibleHistory = extractHistoryList(ineligibleRaw);
 
-    // Scan router factories once and group sealed January generators by UTC seal day.
+    // Scan router factories once and group sealed generators by event day.
     const factories = await fetchFactories(api, args.router);
     const contractMap = new Map();
     for (const f of factories) {
@@ -430,8 +438,8 @@ async function main() {
             if (!c.address || contractMap.has(c.address)) continue;
             const firstMs = c.firstActivityTime ? Date.parse(c.firstActivityTime) : 0;
             const lastMs = c.lastActivityTime ? Date.parse(c.lastActivityTime) : 0;
-            if (firstMs >= GENUARY_END_MS) continue;
-            if (lastMs > 0 && lastMs < GENUARY_START_MS) continue;
+            if (firstMs >= windowEndMs) continue;
+            if (lastMs > 0 && lastMs < windowStartMs) continue;
             contractMap.set(c.address, c);
         }
     }
@@ -439,7 +447,7 @@ async function main() {
     const sealedByDay = new Map();
     for (const contract of contractMap.values()) {
         const sealedAt = await fetchSealTime(api, contract);
-        const entryDay = genuaryEntryDayCore(sealedAt);
+        const entryDay = genuaryEntryDayCore(sealedAt, windowStartIso);
         if (entryDay !== null && entryDay <= args.day) {
             const list = sealedByDay.get(entryDay) ?? [];
             list.push({ contract, sealedAt });
@@ -486,8 +494,11 @@ async function main() {
             ineligibleAddresses,
             priorResults: results,
             closedAt,
+            windowStartIso,
         });
-        results.push(computed);
+        results.push(
+            publishedResult?.forfeit ? { ...computed, forfeit: publishedResult.forfeit } : computed,
+        );
 
         if (!publishedResult) {
             comparisons.push({ day: d, status: "missing", diffs: [], freeEntriesMismatch: false });

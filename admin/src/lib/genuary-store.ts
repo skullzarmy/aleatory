@@ -5,9 +5,12 @@
  */
 import { CODE_BLOCKED_GENERATORS } from "@/lib/blocklist";
 import {
+    GENUARY_START_ISO,
     compareAddresses,
     filterActiveEntriesAt,
     isTezosWalletAddress,
+    normalizeWindowStartIso,
+    type DrawForfeitRecord,
     type FrozenDrawResult,
     type PayoutTransfer,
 } from "@/lib/genuary-draw-core.mjs";
@@ -91,20 +94,81 @@ export const GENUARY_AWARDS: readonly GenuaryAwardSchedule[] = [
     },
 ] as const;
 
+function sanitizeScopePart(raw: string | undefined, fallback: string): string {
+    const clean = (raw ?? "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+    return clean || fallback;
+}
+
+/**
+ * Returns the active network and deploy context for scoping Redis keys so
+ * mainnet, shadownet, and each deploy preview isolate their own data even when
+ * sharing one Upstash database.
+ */
+export function getGenuaryStoreScope(): { readonly network: string; readonly context: string } {
+    const network = sanitizeScopePart(process.env.NEXT_PUBLIC_TEZOS_NETWORK, "shadownet");
+    const rawCtx = process.env.CONTEXT?.trim().toLowerCase();
+    const reviewId = process.env.REVIEW_ID?.trim();
+    let context: string;
+    if (rawCtx === "deploy-preview" && reviewId) {
+        context = sanitizeScopePart(`deploy-preview-${reviewId}`, "deploy-preview");
+    } else if (rawCtx) {
+        context = sanitizeScopePart(rawCtx, "local");
+    } else {
+        context = process.env.NODE_ENV === "production" ? "production" : "local";
+    }
+    return { network, context };
+}
+
+export function getGenuaryStorePrefix(): string {
+    const { network, context } = getGenuaryStoreScope();
+    return `genuary27:${network}:${context}:`;
+}
+
 export const GENUARY_STORE_KEYS = {
-    prompts: "genuary27:prompts",
-    promptsPublishedAt: "genuary27:prompts-published-at",
-    freeEntries: "genuary27:free-entries",
-    results: "genuary27:results",
-    legacyBallots: "genuary27:ballots",
-    ballotsPrefix: "genuary27:ballots:",
-    picks: "genuary27:picks",
-    payouts: "genuary27:payouts",
-    blocklist: "genuary27:blocklist",
-    ineligible: "genuary27:ineligible",
-    jurors: "genuary27:jurors",
-    audit: "genuary27:audit",
-} as const;
+    get prompts() {
+        return `${getGenuaryStorePrefix()}prompts`;
+    },
+    get promptsPublishedAt() {
+        return `${getGenuaryStorePrefix()}prompts-published-at`;
+    },
+    get freeEntries() {
+        return `${getGenuaryStorePrefix()}free-entries`;
+    },
+    get results() {
+        return `${getGenuaryStorePrefix()}results`;
+    },
+    get forfeits() {
+        return `${getGenuaryStorePrefix()}forfeits`;
+    },
+    get legacyBallots() {
+        return `${getGenuaryStorePrefix()}ballots`;
+    },
+    get ballotsPrefix() {
+        return `${getGenuaryStorePrefix()}ballots:`;
+    },
+    get picks() {
+        return `${getGenuaryStorePrefix()}picks`;
+    },
+    get payouts() {
+        return `${getGenuaryStorePrefix()}payouts`;
+    },
+    get blocklist() {
+        return `${getGenuaryStorePrefix()}blocklist`;
+    },
+    get ineligible() {
+        return `${getGenuaryStorePrefix()}ineligible`;
+    },
+    get jurors() {
+        return `${getGenuaryStorePrefix()}jurors`;
+    },
+    get audit() {
+        return `${getGenuaryStorePrefix()}audit`;
+    },
+};
 
 export function ballotsKeyForAward(award: GenuaryAwardId): string {
     return `${GENUARY_STORE_KEYS.ballotsPrefix}${award}`;
@@ -142,6 +206,7 @@ export interface StoredPick {
     readonly creators?: string[];
     readonly announcement: string;
     readonly publishedAt: string;
+    readonly declined?: boolean;
     readonly splitWinners?: { readonly generator: string; readonly wallet: string }[];
 }
 
@@ -150,6 +215,8 @@ export type PayoutStatus = "awaiting-signature" | "confirming" | "paid" | "needs
 export interface StoredPayout {
     readonly status?: PayoutStatus;
     readonly transfers: PayoutTransfer[];
+    readonly payoutWallet?: string;
+    readonly includesGrandCarryoverTez?: number;
     readonly preparedBy?: string;
     readonly preparedAt?: string;
     readonly expiresAt?: string;
@@ -161,6 +228,14 @@ export interface StoredPayout {
     readonly resolvedReason?: string;
     readonly resolvedAt?: string;
 }
+
+export interface StoredJurorEntry {
+    readonly addedAt: string;
+    readonly removedAt?: string;
+    readonly removedReason?: string;
+}
+
+export type StoredForfeit = DrawForfeitRecord;
 
 export interface StoredBlocklistEntry {
     readonly reason: string;
@@ -212,7 +287,7 @@ const memStrings = new Map<string, { value: string; exp?: number }>();
 const memHashes = new Map<string, Map<string, string>>();
 const memSets = new Map<string, Set<string>>();
 const memLists = new Map<string, string[]>();
-let migrationPromise: Promise<void> | null = null;
+const migrationPromises = new Map<string, Promise<void>>();
 
 const LUA_HSET_CAS =
     "local cur = redis.call('HGET', KEYS[1], ARGV[1]); if (not cur and ARGV[2] == '') or (cur == ARGV[2]) then redis.call('HSET', KEYS[1], ARGV[1], ARGV[3]); return 1 else return 0 end";
@@ -339,7 +414,7 @@ export function resetAdminStoreForTesting() {
     memHashes.clear();
     memSets.clear();
     memLists.clear();
-    migrationPromise = null;
+    migrationPromises.clear();
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -403,14 +478,37 @@ export async function migrateLegacyAdminStore(): Promise<void> {
             }
             await redisCmd(["DEL", GENUARY_STORE_KEYS.legacyBallots]);
         }
-        if ((await redisCmd<string>(["TYPE", GENUARY_STORE_KEYS.jurors])) === "string") {
+        const jurorsType = await redisCmd<string>(["TYPE", GENUARY_STORE_KEYS.jurors]);
+        if (jurorsType === "string") {
             const raw = await redisCmd<unknown>(["GET", GENUARY_STORE_KEYS.jurors]);
             const arr = parseJsonSafe(raw);
             await redisCmd(["DEL", GENUARY_STORE_KEYS.jurors]);
             if (Array.isArray(arr)) {
+                const addedAt = getGenuaryWindowStartIso();
                 for (const a of arr) {
                     if (isTezosWalletAddress(a)) {
-                        await redisCmd(["SADD", GENUARY_STORE_KEYS.jurors, a]);
+                        await redisCmd([
+                            "HSET",
+                            GENUARY_STORE_KEYS.jurors,
+                            a,
+                            JSON.stringify({ addedAt }),
+                        ]);
+                    }
+                }
+            }
+        } else if (jurorsType === "set") {
+            const members = await redisCmd<unknown>(["SMEMBERS", GENUARY_STORE_KEYS.jurors]);
+            await redisCmd(["DEL", GENUARY_STORE_KEYS.jurors]);
+            if (Array.isArray(members)) {
+                const addedAt = getGenuaryWindowStartIso();
+                for (const a of members) {
+                    if (isTezosWalletAddress(a)) {
+                        await redisCmd([
+                            "HSET",
+                            GENUARY_STORE_KEYS.jurors,
+                            a,
+                            JSON.stringify({ addedAt }),
+                        ]);
                     }
                 }
             }
@@ -442,16 +540,31 @@ export async function migrateLegacyAdminStore(): Promise<void> {
             memHashes.set(key, map);
         }
     }
+    const legacyJurorsSet = memSets.get(GENUARY_STORE_KEYS.jurors);
+    if (legacyJurorsSet) {
+        memSets.delete(GENUARY_STORE_KEYS.jurors);
+        const map = memHashes.get(GENUARY_STORE_KEYS.jurors) ?? new Map<string, string>();
+        const addedAt = getGenuaryWindowStartIso();
+        for (const a of legacyJurorsSet) {
+            if (isTezosWalletAddress(a) && !map.has(a)) {
+                map.set(a, JSON.stringify({ addedAt }));
+            }
+        }
+        memHashes.set(GENUARY_STORE_KEYS.jurors, map);
+    }
 }
 
 async function ensureMigrated(): Promise<void> {
-    if (!migrationPromise) {
-        migrationPromise = migrateLegacyAdminStore().catch((err) => {
-            migrationPromise = null;
+    const scopeKey = getGenuaryStorePrefix();
+    let p = migrationPromises.get(scopeKey);
+    if (!p) {
+        p = migrateLegacyAdminStore().catch((err) => {
+            migrationPromises.delete(scopeKey);
             throw err;
         });
+        migrationPromises.set(scopeKey, p);
     }
-    await migrationPromise;
+    await p;
 }
 
 async function hgetAll(key: string): Promise<Record<string, unknown>> {
@@ -559,13 +672,107 @@ async function hsetFieldCas(
     return true;
 }
 
+/**
+ * Rehearsal overrides (`GENUARY_REHEARSAL_START` and `GENUARY_REHEARSAL_DATE`)
+ * apply only in Netlify `deploy-preview` and `branch-deploy` contexts.
+ * In production, the real event calendar and clock always apply.
+ */
+export function isRehearsalAllowed(): boolean {
+    const ctx = process.env.CONTEXT?.trim().toLowerCase();
+    return ctx === "deploy-preview" || ctx === "branch-deploy";
+}
+
+export function getGenuaryWindowStartIso(): string {
+    if (!isRehearsalAllowed()) return GENUARY_START_ISO;
+    const raw = process.env.GENUARY_REHEARSAL_START?.trim();
+    if (!raw) return GENUARY_START_ISO;
+    return normalizeWindowStartIso(raw);
+}
+
+export interface GenuaryRehearsalInfo {
+    readonly active: boolean;
+    readonly windowStartIso: string;
+    readonly startDateIso: string | null;
+    readonly fixedDateIso: string | null;
+}
+
+export function getGenuaryRehearsalInfo(): GenuaryRehearsalInfo {
+    if (!isRehearsalAllowed()) {
+        return {
+            active: false,
+            windowStartIso: GENUARY_START_ISO,
+            startDateIso: null,
+            fixedDateIso: null,
+        };
+    }
+    const rawStart = process.env.GENUARY_REHEARSAL_START?.trim();
+    const rawDate = process.env.GENUARY_REHEARSAL_DATE?.trim();
+    const startDateIso =
+        rawStart && Number.isFinite(Date.parse(rawStart))
+            ? normalizeWindowStartIso(rawStart)
+            : null;
+    const fixedMs = rawDate ? Date.parse(rawDate) : Number.NaN;
+    const fixedDateIso = Number.isFinite(fixedMs) ? new Date(fixedMs).toISOString() : null;
+    return {
+        active: Boolean(startDateIso || fixedDateIso),
+        windowStartIso: startDateIso ?? GENUARY_START_ISO,
+        startDateIso,
+        fixedDateIso,
+    };
+}
+
 export function getGenuaryNow(): Date {
-    const raw = process.env.GENUARY_REHEARSAL_DATE?.trim();
-    if (raw) {
-        const ms = Date.parse(raw);
-        if (Number.isFinite(ms)) return new Date(ms);
+    if (isRehearsalAllowed()) {
+        const raw = process.env.GENUARY_REHEARSAL_DATE?.trim();
+        if (raw) {
+            const ms = Date.parse(raw);
+            if (Number.isFinite(ms)) return new Date(ms);
+        }
     }
     return new Date();
+}
+
+export function getGenuaryAwardsForWindow(
+    windowStartIso: string = getGenuaryWindowStartIso(),
+): readonly GenuaryAwardSchedule[] {
+    const startMs = Date.parse(normalizeWindowStartIso(windowStartIso));
+    const deltaMs = startMs - Date.parse(GENUARY_START_ISO);
+    if (deltaMs === 0) return GENUARY_AWARDS;
+    const months = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    return GENUARY_AWARDS.map((a) => {
+        const vs = new Date(Date.parse(a.votingStartIso) + deltaMs);
+        const ve = new Date(Date.parse(a.votingEndIso) + deltaMs);
+        return {
+            ...a,
+            votingStartIso: vs.toISOString(),
+            votingEndIso: ve.toISOString(),
+            announceDateLabel: `${months[ve.getUTCMonth()]} ${ve.getUTCDate()}`,
+        };
+    });
+}
+
+/**
+ * Configured Genuary payout wallet (`GENUARY_PAYOUT_WALLET`), falling back to
+ * `ALEATORY_ADMIN_ADDRESS` when unset.
+ */
+export function getPayoutWalletAddress(): string {
+    const configured = process.env.GENUARY_PAYOUT_WALLET?.trim();
+    if (configured && isTezosWalletAddress(configured)) return configured;
+    const admin = process.env.ALEATORY_ADMIN_ADDRESS?.trim();
+    return admin && isTezosWalletAddress(admin) ? admin : "";
 }
 
 export async function revalidatePublicGenuary(): Promise<void> {
@@ -751,6 +958,44 @@ export async function saveBallot(
     ballot: StoredBallot,
 ): Promise<void> {
     await hsetField(ballotsKeyForAward(award), juror, ballot);
+}
+
+export async function getAllForfeits(): Promise<Record<number, StoredForfeit>> {
+    const raw = await hgetAll(GENUARY_STORE_KEYS.forfeits);
+    const out: Record<number, StoredForfeit> = {};
+    for (const [k, v] of Object.entries(raw)) {
+        const day = parseDayKey(k);
+        if (
+            !day ||
+            !isRecord(v) ||
+            typeof v.originalWinner !== "string" ||
+            typeof v.amountTez !== "number" ||
+            typeof v.reason !== "string" ||
+            typeof v.forfeitedAt !== "string" ||
+            !isRecord(v.destination)
+        ) {
+            continue;
+        }
+        const category = v.category === "ineligible" ? "ineligible" : "unclaimed";
+        const dest =
+            v.destination.kind === "day" && typeof v.destination.day === "number"
+                ? ({ kind: "day", day: v.destination.day } as const)
+                : ({ kind: "grand" } as const);
+        out[day] = {
+            day,
+            originalWinner: v.originalWinner,
+            amountTez: v.amountTez,
+            category,
+            reason: v.reason,
+            forfeitedAt: v.forfeitedAt,
+            destination: dest,
+        };
+    }
+    return out;
+}
+
+export async function saveForfeit(forfeit: StoredForfeit): Promise<void> {
+    await hsetField(GENUARY_STORE_KEYS.forfeits, String(forfeit.day), forfeit);
 }
 
 export async function getAllPicks(): Promise<Partial<Record<GenuaryAwardId, StoredPick>>> {
@@ -972,13 +1217,15 @@ export async function deleteIneligibleAddition(
 }
 
 export async function getEffectiveIneligibleEntries(): Promise<EffectiveIneligibleEntry[]> {
-    const [manual, jurors] = await Promise.all([getIneligibleAdditions(), getJurors()]);
+    const [manual, jurorEntries] = await Promise.all([getIneligibleAdditions(), getJurorEntries()]);
     const map = new Map<string, EffectiveIneligibleEntry>();
-    for (const j of jurors) {
+    for (const [j, entry] of Object.entries(jurorEntries)) {
         map.set(j, {
             address: j,
             reason: "Juror",
-            addedAt: null,
+            addedAt: entry.addedAt,
+            ...(entry.removedAt ? { removedAt: entry.removedAt } : {}),
+            ...(entry.removedReason ? { removedReason: entry.removedReason } : {}),
             source: "juror",
         });
     }
@@ -1002,41 +1249,48 @@ export async function getEffectiveIneligibleSet(
     return new Set(filterActiveEntriesAt(entries, atIso ?? null));
 }
 
+export async function getJurorEntries(): Promise<Record<string, StoredJurorEntry>> {
+    const raw = await hgetAll(GENUARY_STORE_KEYS.jurors);
+    const out: Record<string, StoredJurorEntry> = {};
+    for (const [addr, v] of Object.entries(raw)) {
+        if (!isTezosWalletAddress(addr) || !isRecord(v) || typeof v.addedAt !== "string") continue;
+        out[addr] = {
+            addedAt: v.addedAt,
+            ...(typeof v.removedAt === "string" && v.removedAt ? { removedAt: v.removedAt } : {}),
+            ...(typeof v.removedReason === "string" && v.removedReason
+                ? { removedReason: v.removedReason }
+                : {}),
+        };
+    }
+    return out;
+}
+
 export async function getJurors(): Promise<string[]> {
-    await ensureMigrated();
-    const cfg = redisConfig();
-    if (cfg) {
-        const res = await redisCmd<unknown>(["SMEMBERS", GENUARY_STORE_KEYS.jurors]);
-        const list = Array.isArray(res)
-            ? res.filter((a): a is string => isTezosWalletAddress(a))
-            : [];
-        return [...new Set(list)].sort(compareAddresses);
-    }
-    return [...(memSets.get(GENUARY_STORE_KEYS.jurors) ?? new Set<string>())].sort(
-        compareAddresses,
-    );
+    const entries = await getJurorEntries();
+    return Object.entries(entries)
+        .filter(([, e]) => !e.removedAt)
+        .map(([addr]) => addr)
+        .sort(compareAddresses);
 }
 
-export async function addJuror(address: string): Promise<void> {
-    await ensureMigrated();
-    const cfg = redisConfig();
-    if (cfg) {
-        await redisCmd(["SADD", GENUARY_STORE_KEYS.jurors, address]);
-        return;
-    }
-    const set = memSets.get(GENUARY_STORE_KEYS.jurors) ?? new Set<string>();
-    set.add(address);
-    memSets.set(GENUARY_STORE_KEYS.jurors, set);
+export async function addJuror(address: string, addedAtIso?: string): Promise<void> {
+    await hsetField(GENUARY_STORE_KEYS.jurors, address, {
+        addedAt: addedAtIso ?? getGenuaryNow().toISOString(),
+    });
 }
 
-export async function removeJuror(address: string): Promise<void> {
-    await ensureMigrated();
-    const cfg = redisConfig();
-    if (cfg) {
-        await redisCmd(["SREM", GENUARY_STORE_KEYS.jurors, address]);
-        return;
-    }
-    memSets.get(GENUARY_STORE_KEYS.jurors)?.delete(address);
+export async function removeJuror(
+    address: string,
+    removedReason = "Removed as juror",
+    removedAtIso?: string,
+): Promise<void> {
+    const existing = (await getJurorEntries())[address];
+    if (!existing) return;
+    await hsetField(GENUARY_STORE_KEYS.jurors, address, {
+        ...existing,
+        removedAt: removedAtIso ?? getGenuaryNow().toISOString(),
+        removedReason: removedReason.trim() || "Removed as juror",
+    });
 }
 
 export async function saveJurors(jurors: readonly string[]): Promise<string[]> {

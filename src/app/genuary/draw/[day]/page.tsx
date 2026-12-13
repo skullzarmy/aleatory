@@ -9,6 +9,7 @@ import { GENUARY, GENUARY_DAYS, dayCutoffIso } from "@/lib/genuary";
 import {
     getDrawResult,
     getGenuaryNow,
+    getGenuaryWindowStartIso,
     getRevealedPrompts,
     revealedThroughDay,
     safePublicRead,
@@ -41,14 +42,18 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
     if (!day) notFound();
 
     const now = getGenuaryNow();
-    const maxRevealed = revealedThroughDay(now);
-    const [{ data: revealedPrompts }, { data: result }] = await Promise.all([
+    const windowStartIso = getGenuaryWindowStartIso();
+    const maxRevealed = revealedThroughDay(now, windowStartIso);
+    const [promptsRead, resultRead] = await Promise.all([
         safePublicRead("draw:prompts", () => getRevealedPrompts(now), {}),
         safePublicRead(`draw:result:${day}`, () => getDrawResult(day), null),
     ]);
+    const revealedPrompts = promptsRead.data;
+    const result = resultRead.data;
+    const storeUnavailable = promptsRead.degraded || resultRead.degraded;
 
     const prompt = day <= maxRevealed ? revealedPrompts[day] : undefined;
-    const cutoff = dayCutoffIso(day);
+    const cutoff = dayCutoffIso(day, windowStartIso);
     const command = `node scripts/genuary-draw.mjs --day ${day}`;
 
     return (
@@ -71,6 +76,15 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                 </h1>
                 <p className="mt-2 font-mono text-xs text-muted-foreground">Cutoff: {cutoff}</p>
             </header>
+
+            {storeUnavailable && (
+                <p
+                    role="status"
+                    className="mt-6 rounded-xl border border-border bg-card-background px-4 py-3 text-sm text-muted-foreground"
+                >
+                    Live Genuary event data is temporarily unavailable. Check back shortly.
+                </p>
+            )}
 
             {!result ? (
                 <div className="mt-8 rounded-xl border border-border bg-card-background p-6 text-sm text-muted-foreground">
@@ -120,6 +134,27 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                                 <p className="font-mono text-xs text-muted-foreground">
                                     Index {result.index} of {result.eligible.length} eligible
                                 </p>
+                                {result.forfeit && (
+                                    <div
+                                        role="status"
+                                        className="mt-3 rounded-lg border border-genuary/40 bg-genuary-soft/60 p-3 text-sm text-foreground"
+                                    >
+                                        <p className="font-semibold">
+                                            Prize forfeited (
+                                            {result.forfeit.category === "ineligible"
+                                                ? "ineligible winner"
+                                                : "unclaimed after 14 days"}
+                                            )
+                                        </p>
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                            {result.forfeit.amountTez} tez moved to{" "}
+                                            {result.forfeit.destination.kind === "day"
+                                                ? `Day ${result.forfeit.destination.day}`
+                                                : "the grand prize"}
+                                            . Reason: {result.forfeit.reason}
+                                        </p>
+                                    </div>
+                                )}
                             </div>
                         ) : (
                             <p className="mt-3 text-sm text-foreground">
