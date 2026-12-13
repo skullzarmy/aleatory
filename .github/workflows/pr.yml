@@ -82,6 +82,7 @@ jobs:
     env:
       NEXT_PUBLIC_TEZOS_NETWORK: mainnet
       NEXT_PUBLIC_SITE_URL: https://aleatory.art
+      NEXT_PUBLIC_ISOLATE_ORIGIN: http://127.0.0.1:4329
     steps:
       - uses: actions/checkout@v7
 
@@ -99,7 +100,15 @@ jobs:
         run: npm run check:bundle
 
       - name: Lighthouse CI (mobile, 3 runs each on / and /explore)
-        run: npm run lhci
+        run: |
+          node scripts/dev-isolate.mjs 4329 &
+          ISO_PID=$!
+          trap 'kill $ISO_PID 2>/dev/null || true' EXIT
+          for _ in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:4329 >/dev/null; then break; fi
+            sleep 0.25
+          done
+          npm run lhci
 
       - name: Upload Lighthouse reports
         if: always()
@@ -107,6 +116,7 @@ jobs:
         with:
           name: lighthouse-reports
           path: .lighthouseci/
+          include-hidden-files: true
 
   contracts:
     # Only when they change. SmartPy needs Python and the scenarios take
