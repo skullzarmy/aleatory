@@ -11,6 +11,7 @@ import {
     GENUARY,
     GENUARY_TAG,
     applyGenuaryPrefill,
+    currentGenuaryDayTag,
     dayCutoffIso,
     evaluateGenuaryEntry,
     formatDayTag,
@@ -149,11 +150,27 @@ test("copy constraints: hero <= 20 words, no jargon above FAQ, no em dashes", ()
         "Genuary copy must not claim tags are permanent or cannot be added after publishing",
     );
     assert.ok(!/\bfinale\b/i.test(allGenuaryCopy), "Genuary copy must use grand prize");
-    assert.equal(GENUARY.howToEnter.steps[1].title, "Add the tag genuary27.");
-    assert.deepEqual([...GENUARY.howToEnter.exampleTags], [GENUARY_TAG]);
-    assert.equal(GENUARY.howToEnter.exampleLabel, "Click to copy");
+    assert.equal(
+        GENUARY.howToEnter.steps[1].title,
+        "Add two tags: genuary27 and the day, like day-01.",
+    );
+    assert.deepEqual([...GENUARY.howToEnter.exampleTags], [GENUARY_TAG, "day-01"]);
+    assert.equal(GENUARY.howToEnter.exampleLabel, "Your two tags");
+    assert.equal(
+        GENUARY.howToEnter.tip,
+        "use the day you publish, in UTC. If the day tag doesn't match, your piece still counts for the day it was published.",
+    );
     const entryFaq = GENUARY.faq.items.find((i) => i.id === "entry");
     assert.equal(entryFaq?.link?.label, "Read the entry spec");
+    assert.ok(entryFaq?.answer.includes("Add the day tag too, like day-07"));
+});
+
+test("currentGenuaryDayTag returns day-01 before Jan, day-NN in Jan, and day-31 after Jan", () => {
+    assert.equal(currentGenuaryDayTag(Date.parse("2026-12-28T12:00:00Z")), "day-01");
+    assert.equal(currentGenuaryDayTag(Date.parse("2027-01-01T00:00:00Z")), "day-01");
+    assert.equal(currentGenuaryDayTag(Date.parse("2027-01-09T23:59:59Z")), "day-09");
+    assert.equal(currentGenuaryDayTag(Date.parse("2027-01-31T18:00:00Z")), "day-31");
+    assert.equal(currentGenuaryDayTag(Date.parse("2027-02-01T00:00:00Z")), "day-31");
 });
 
 test("genuaryEntryDay enforces UTC seal-day boundaries on Dec 31, Jan 1, Jan 31, and Feb 1", () => {

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { withStoreGuard } from "@/lib/api-errors";
 import { getSessionFromCookies } from "@/lib/auth";
+import { validateFreeEntryReceivedAt } from "@/lib/genuary-ops";
 import { appendAuditLog, mutateDayFreeEntries } from "@/lib/genuary-store";
 import { isTezosWalletAddress } from "@/lib/genuary-draw-core.mjs";
 
@@ -47,17 +48,15 @@ export async function POST(request: Request) {
                 { status: 400 },
             );
         }
-        if (!receivedAt || !Number.isFinite(Date.parse(receivedAt))) {
-            return NextResponse.json(
-                { error: "Received (UTC) must be a valid timestamp." },
-                { status: 400 },
-            );
+        const timeCheck = validateFreeEntryReceivedAt(day, receivedAt);
+        if (!timeCheck.ok) {
+            return NextResponse.json({ error: timeCheck.error }, { status: 400 });
         }
 
         const added = {
             address,
             workUrl,
-            receivedAt: new Date(Date.parse(receivedAt)).toISOString(),
+            receivedAt: timeCheck.iso,
         };
 
         let before;
@@ -65,7 +64,7 @@ export async function POST(request: Request) {
         try {
             const mutated = await mutateDayFreeEntries(day, (current) => {
                 if (current.closedAt) {
-                    throw new DomainConflictError(`Day ${day} is already closed.`);
+                    throw new DomainConflictError(`Day ${day} is already closing or closed.`);
                 }
                 if (current.entries.some((e) => e.address === address)) {
                     throw new DomainConflictError(`Already entered for Day ${day}`);

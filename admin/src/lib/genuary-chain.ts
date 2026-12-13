@@ -329,30 +329,35 @@ export async function recomputeDayDrawAdmin(
     closedAt: string | null = null,
     preScanned?: ChainScanSnapshot,
     seedBlockOverride?: DrawSeedBlock,
+    lockedFreeEntriesOverride?: readonly {
+        address: string;
+        workUrl?: string;
+        receivedAt?: string;
+    }[],
 ): Promise<{ result: FrozenDrawResult | null; error?: string }> {
     const seedBlock = seedBlockOverride ?? (await fetchCutoffBlock(day));
     if (!seedBlock) {
         return { result: null, error: `Cutoff block for Day ${day} does not exist yet.` };
     }
-    const [{ factories, publishedEntries }, freeAll, resultsAll, blocked, ineligible] =
-        await Promise.all([
-            preScanned ? Promise.resolve(preScanned) : scanChainEntries(),
-            getAllFreeEntries(),
-            getAllDrawResults(),
-            getEffectiveBlocklistSet(),
-            getEffectiveIneligibleSet(),
-        ]);
+    const freeAll = lockedFreeEntriesOverride ? null : await getAllFreeEntries();
+    const effectiveClosedAt = closedAt ?? freeAll?.[day]?.closedAt ?? null;
+    const [{ factories, publishedEntries }, resultsAll, blocked, ineligible] = await Promise.all([
+        preScanned ? Promise.resolve(preScanned) : scanChainEntries(),
+        getAllDrawResults(),
+        getEffectiveBlocklistSet(effectiveClosedAt),
+        getEffectiveIneligibleSet(effectiveClosedAt),
+    ]);
 
     const result = computeDayDraw({
         day,
         seedBlock,
         factories,
         publishedEntries,
-        freeEntries: freeAll[day]?.entries ?? [],
+        freeEntries: lockedFreeEntriesOverride ?? freeAll?.[day]?.entries ?? [],
         blockedAddresses: blocked,
         ineligibleAddresses: ineligible,
         priorResults: Object.values(resultsAll).filter((r) => r.day < day),
-        closedAt: closedAt ?? freeAll[day]?.closedAt ?? null,
+        closedAt: effectiveClosedAt,
     });
     return { result };
 }

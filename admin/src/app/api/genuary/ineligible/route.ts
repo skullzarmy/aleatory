@@ -3,8 +3,8 @@ import { withStoreGuard } from "@/lib/api-errors";
 import { getSessionFromCookies } from "@/lib/auth";
 import {
     appendAuditLog,
-    deleteIneligibleAddition,
     getIneligibleAdditions,
+    markIneligibleRemoved,
     revalidatePublicGenuary,
     saveIneligibleAddition,
 } from "@/lib/genuary-store";
@@ -63,7 +63,7 @@ export async function DELETE(request: Request) {
             return NextResponse.json({ error: "Admin session required." }, { status: 403 });
         }
 
-        let body: { address?: unknown };
+        let body: { address?: unknown; reason?: unknown };
         try {
             body = (await request.json()) as typeof body;
         } catch {
@@ -71,6 +71,7 @@ export async function DELETE(request: Request) {
         }
 
         const address = typeof body.address === "string" ? body.address.trim() : "";
+        const reason = typeof body.reason === "string" ? body.reason.trim() : "";
         if (!isTezosWalletAddress(address)) {
             return NextResponse.json(
                 { error: "Wallet address must be a valid tz1, tz2, tz3, or tz4 address." },
@@ -80,17 +81,23 @@ export async function DELETE(request: Request) {
 
         const beforeAll = await getIneligibleAdditions();
         const before = beforeAll[address] ?? null;
-        await deleteIneligibleAddition(address);
+        if (!before) {
+            return NextResponse.json(
+                { error: "Wallet is not on the console ineligible list." },
+                { status: 404 },
+            );
+        }
+        const after = await markIneligibleRemoved(address, reason || "Removed");
 
         await appendAuditLog({
             actor: session.address,
             action: "ineligible.remove",
             target: address,
             before,
-            after: null,
+            after,
         });
         await revalidatePublicGenuary();
 
-        return NextResponse.json({ ok: true });
+        return NextResponse.json({ ok: true, entry: after });
     });
 }

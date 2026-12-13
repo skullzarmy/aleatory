@@ -15,16 +15,19 @@ export interface LiveDayCardData {
 /**
  * Live 31-day linked calendar grid for Jan 1..31 and Feb 1+.
  * 7 columns on wide, 4 on medium, 2 on compact.
- * Never renders unrevealed prompt text in DOM or accessible names.
+ * When prompts are published, every day card shows its prompt and future days
+ * show "Jan {N}" so artists can plan ahead.
  */
 export function LiveDayGrid({
     days,
     selectedDay,
     todayDay,
+    promptsPublished = false,
 }: {
     days: readonly LiveDayCardData[];
     selectedDay: number;
     todayDay: number | null;
+    promptsPublished?: boolean;
 }) {
     return (
         <section
@@ -32,12 +35,19 @@ export function LiveDayGrid({
             className="mx-auto max-w-7xl px-4 pt-10 sm:pt-12"
         >
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2
-                    id="genuary-live-month-heading"
-                    className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
-                >
-                    The {GENUARY_DAYS} days
-                </h2>
+                <div>
+                    <h2
+                        id="genuary-live-month-heading"
+                        className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+                    >
+                        The {GENUARY_DAYS} days
+                    </h2>
+                    {promptsPublished && (
+                        <p className="mt-1 text-sm text-muted-foreground">
+                            Every prompt is out. Each day runs 00:00 to 23:59 UTC.
+                        </p>
+                    )}
+                </div>
                 <Link
                     href="/genuary/changes"
                     className="text-xs font-medium text-muted-foreground underline underline-offset-4 hover:text-genuary"
@@ -83,22 +93,37 @@ export function LiveDayGrid({
                                             Day {d.day}
                                             <span className="sr-only">, </span>
                                         </span>
-                                        {isToday && (
+                                        {isToday ? (
                                             <span className="rounded bg-genuary-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-genuary-soft-foreground">
                                                 Today
                                                 <span className="sr-only">, </span>
                                             </span>
-                                        )}
+                                        ) : !d.revealed ? (
+                                            <span className="font-mono text-[10px] text-muted-foreground">
+                                                Jan {d.day}
+                                            </span>
+                                        ) : null}
                                     </div>
 
-                                    {d.revealed ? (
+                                    {d.promptTitle ? (
+                                        <p
+                                            className={`mt-1.5 line-clamp-2 text-xs font-medium leading-snug ${
+                                                d.revealed
+                                                    ? "text-foreground"
+                                                    : "text-muted-foreground"
+                                            }`}
+                                        >
+                                            {d.promptTitle}
+                                            <span className="sr-only">, </span>
+                                        </p>
+                                    ) : d.revealed ? (
                                         <p className="mt-1.5 line-clamp-2 text-xs font-medium leading-snug text-foreground">
-                                            {d.promptTitle ?? `January ${d.day}`}
+                                            January {d.day}
                                             <span className="sr-only">, </span>
                                         </p>
                                     ) : (
                                         <p className="mt-2 text-xs text-muted-foreground">
-                                            Revealed Jan {d.day}
+                                            Jan {d.day}
                                         </p>
                                     )}
                                 </div>

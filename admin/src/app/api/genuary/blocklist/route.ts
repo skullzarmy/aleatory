@@ -4,8 +4,8 @@ import { getSessionFromCookies } from "@/lib/auth";
 import { invalidateAdminChainCache } from "@/lib/genuary-chain";
 import {
     appendAuditLog,
-    deleteBlocklistAddition,
     getBlocklistAdditions,
+    markBlocklistRemoved,
     revalidatePublicGenuary,
     saveBlocklistAddition,
 } from "@/lib/genuary-store";
@@ -66,7 +66,7 @@ export async function DELETE(request: Request) {
             return NextResponse.json({ error: "Admin session required." }, { status: 403 });
         }
 
-        let body: { address?: unknown };
+        let body: { address?: unknown; reason?: unknown };
         try {
             body = (await request.json()) as typeof body;
         } catch {
@@ -74,6 +74,7 @@ export async function DELETE(request: Request) {
         }
 
         const address = typeof body.address === "string" ? body.address.trim() : "";
+        const reason = typeof body.reason === "string" ? body.reason.trim() : "";
         if (!KT1_RE.test(address)) {
             return NextResponse.json(
                 { error: "Generator address must be a valid KT1." },
@@ -83,7 +84,13 @@ export async function DELETE(request: Request) {
 
         const beforeAll = await getBlocklistAdditions();
         const before = beforeAll[address] ?? null;
-        await deleteBlocklistAddition(address);
+        if (!before) {
+            return NextResponse.json(
+                { error: "Generator is not on the console blocklist." },
+                { status: 404 },
+            );
+        }
+        const after = await markBlocklistRemoved(address, reason || "Removed");
         invalidateAdminChainCache();
 
         await appendAuditLog({
@@ -91,10 +98,10 @@ export async function DELETE(request: Request) {
             action: "blocklist.remove",
             target: address,
             before,
-            after: null,
+            after,
         });
         await revalidatePublicGenuary();
 
-        return NextResponse.json({ ok: true });
+        return NextResponse.json({ ok: true, entry: after });
     });
 }

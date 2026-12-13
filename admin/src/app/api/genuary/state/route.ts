@@ -19,10 +19,13 @@ import {
     getAuditLog,
     getBlocklistAdditions,
     getEffectiveBlocklistEntries,
+    getEffectiveBlocklistSet,
     getEffectiveIneligibleEntries,
+    getEffectiveIneligibleSet,
     getGenuaryNow,
     getIneligibleAdditions,
     getJurors,
+    getPromptsPublishedAt,
     type GenuaryAwardId,
 } from "@/lib/genuary-store";
 import {
@@ -63,7 +66,14 @@ export async function GET() {
         const nowMs = now.getTime();
         const todayDay = currentUtcDay(now);
 
-        const [chain, ballotsAll, effectiveBlocklist, effectiveIneligible] = await Promise.all([
+        const [
+            chain,
+            ballotsAll,
+            effectiveBlocklist,
+            effectiveIneligible,
+            blockedSet,
+            ineligibleSet,
+        ] = await Promise.all([
             scanChainEntries().catch(() => ({
                 factories: [] as string[],
                 publishedEntries: [],
@@ -72,10 +82,9 @@ export async function GET() {
             getAllBallots(),
             getEffectiveBlocklistEntries(),
             getEffectiveIneligibleEntries(),
+            getEffectiveBlocklistSet(),
+            getEffectiveIneligibleSet(),
         ]);
-
-        const blockedSet = new Set(effectiveBlocklist.map((e) => e.address));
-        const ineligibleSet = new Set(effectiveIneligible.map((e) => e.address));
 
         // Entries eligible for jury ballots/picks (blocklisted and ineligible-creator entries removed).
         const eligibleBallotEntries = chain.eligibleEntries.filter(
@@ -108,6 +117,7 @@ export async function GET() {
         // Full admin state.
         const [
             prompts,
+            promptsPublishedAt,
             freeEntries,
             results,
             picks,
@@ -118,6 +128,7 @@ export async function GET() {
             audit,
         ] = await Promise.all([
             getAllPrompts(),
+            getPromptsPublishedAt(),
             getAllFreeEntries(),
             getAllDrawResults(),
             getAllPicks(),
@@ -232,6 +243,7 @@ export async function GET() {
             awards: awardsWithStatus,
             entries: eligibleBallotEntries,
             prompts,
+            promptsPublishedAt,
             freeEntries,
             results,
             drawComparisons,

@@ -22,6 +22,8 @@ const ACTION_LABEL: Record<string, string> = {
     "day.reopen": "Day reopened",
     "pick.publish": "Pick published",
     "payout.record": "Payout confirmed",
+    "payout.resolve": "Payout resolved",
+    "prompts.publish": "Prompts published",
 };
 
 export default async function GenuaryChangesPage() {

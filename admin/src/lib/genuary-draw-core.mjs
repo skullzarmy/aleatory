@@ -36,6 +36,56 @@ export function compareAddresses(a, b) {
 }
 
 /**
+ * Canonical SHA-256 of a day's locked free-entry wallet addresses:
+ * deduplicated, sorted ascending, JSON-serialized.
+ */
+export function computeFreeEntriesHash(freeEntries = []) {
+    const addrs = [];
+    for (const item of freeEntries) {
+        const wallet = typeof item === "string" ? item.trim() : item?.address?.trim();
+        if (wallet && isTezosWalletAddress(wallet)) addrs.push(wallet);
+    }
+    const sorted = [...new Set(addrs)].sort(compareAddresses);
+    return createHash("sha256").update(JSON.stringify(sorted), "utf8").digest("hex");
+}
+
+/**
+ * Filters a historical list of blocklist or ineligible entries to the addresses
+ * active at `atIso` (added at or before `atIso` and not removed at or before `atIso`).
+ * Entries without `addedAt` (static code blocklist, automatic jurors) are always active
+ * unless `removedAt` is at or before `atIso`.
+ */
+export function filterActiveEntriesAt(entries = [], atIso = null) {
+    const atMs = typeof atIso === "string" && atIso ? Date.parse(atIso) : Number.NaN;
+    const hasAt = Number.isFinite(atMs);
+    const active = new Set();
+    for (const item of entries) {
+        if (!item) continue;
+        const addr = typeof item === "string" ? item.trim() : item.address?.trim();
+        if (!addr) continue;
+        if (typeof item === "string") {
+            active.add(addr);
+            continue;
+        }
+        const addedMs =
+            typeof item.addedAt === "string" && item.addedAt ? Date.parse(item.addedAt) : Number.NaN;
+        const removedMs =
+            typeof item.removedAt === "string" && item.removedAt
+                ? Date.parse(item.removedAt)
+                : Number.NaN;
+        if (hasAt) {
+            if (Number.isFinite(addedMs) && addedMs > atMs) continue;
+            if (Number.isFinite(removedMs) && removedMs <= atMs) continue;
+            active.add(addr);
+        } else {
+            if (Number.isFinite(removedMs)) continue;
+            active.add(addr);
+        }
+    }
+    return [...active].sort(compareAddresses);
+}
+
+/**
  * The last block before the 00:00:00 UTC cutoff block.
  * Because `cutoffLevel` is the first block at or after 00:00:00 UTC, tags and
  * collaborator confirmations in `cutoffLevel` itself occurred after the day closed.
@@ -92,6 +142,30 @@ export function compareDrawResults(computed, published) {
     if (JSON.stringify(computed.exclusions ?? []) !== JSON.stringify(published.exclusions ?? [])) {
         diffs.push(
             `exclusions differ (computed ${(computed.exclusions ?? []).length} vs published ${(published.exclusions ?? []).length})`,
+        );
+    }
+    if (
+        typeof published.freeEntriesHash === "string" &&
+        computed.freeEntriesHash !== published.freeEntriesHash
+    ) {
+        diffs.push("free-entry list differs from the one drawn");
+    }
+    if (
+        Array.isArray(published.appliedBlocklist) &&
+        JSON.stringify(computed.appliedBlocklist ?? []) !==
+            JSON.stringify(published.appliedBlocklist)
+    ) {
+        diffs.push(
+            `appliedBlocklist differs (computed ${(computed.appliedBlocklist ?? []).length} vs published ${published.appliedBlocklist.length})`,
+        );
+    }
+    if (
+        Array.isArray(published.appliedIneligible) &&
+        JSON.stringify(computed.appliedIneligible ?? []) !==
+            JSON.stringify(published.appliedIneligible)
+    ) {
+        diffs.push(
+            `appliedIneligible differs (computed ${(computed.appliedIneligible ?? []).length} vs published ${published.appliedIneligible.length})`,
         );
     }
     return { matches: diffs.length === 0, diffs };
@@ -290,14 +364,18 @@ export function computeDayDraw({
         throw new TypeError("seedBlock with a valid hash is required");
     }
 
+    const blocked = blockedAddresses instanceof Set ? blockedAddresses : new Set(blockedAddresses);
     const ineligible =
         ineligibleAddresses instanceof Set ? ineligibleAddresses : new Set(ineligibleAddresses);
+    const appliedBlocklist = [...blocked].sort(compareAddresses);
+    const appliedIneligible = [...ineligible].sort(compareAddresses);
+    const freeEntriesHash = computeFreeEntriesHash(freeEntries);
     const cutoff = dayCutoffIso(day);
     const { entrants, exclusions, matchingEntries } = buildDayEntrants({
         day,
         publishedEntries,
         freeEntries,
-        blockedAddresses,
+        blockedAddresses: blocked,
     });
     const { winsByWallet, rolloverInTez } = summarizePriorResults(priorResults, day);
 
@@ -357,6 +435,9 @@ export function computeDayDraw({
             prizeTez: 0,
             rolloverInTez,
             rolledTo,
+            freeEntriesHash,
+            appliedBlocklist,
+            appliedIneligible,
         };
     }
 
@@ -384,6 +465,9 @@ export function computeDayDraw({
         prizeTez: potTez,
         rolloverInTez,
         rolledTo: null,
+        freeEntriesHash,
+        appliedBlocklist,
+        appliedIneligible,
     };
 }
 

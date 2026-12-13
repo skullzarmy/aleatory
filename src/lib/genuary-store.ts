@@ -13,6 +13,7 @@ import { getRedis } from "./cache";
 import { GENUARY_DAYS, getGenuaryClockState, type GenuaryAwardId } from "./genuary";
 import {
     compareAddresses,
+    filterActiveEntriesAt,
     isTezosWalletAddress,
     type FrozenDrawResult,
     type PayoutTransfer,
@@ -33,6 +34,7 @@ export class StoreUnavailableError extends Error {
 
 export const GENUARY_STORE_KEYS = {
     prompts: "genuary27:prompts",
+    promptsPublishedAt: "genuary27:prompts-published-at",
     freeEntries: "genuary27:free-entries",
     results: "genuary27:results",
     legacyBallots: "genuary27:ballots",
@@ -84,38 +86,52 @@ export interface StoredPick {
     readonly splitWinners?: { readonly generator: string; readonly wallet: string }[];
 }
 
-export type PayoutStatus = "confirming" | "paid";
+export type PayoutStatus = "awaiting-signature" | "confirming" | "paid" | "needs-review";
 
 export interface StoredPayout {
     readonly status?: PayoutStatus;
     readonly transfers: PayoutTransfer[];
-    readonly opHash: string;
+    readonly preparedBy?: string;
+    readonly preparedAt?: string;
+    readonly expiresAt?: string;
+    readonly opHash?: string;
     readonly sender?: string;
-    readonly paidAt: string;
+    readonly paidAt?: string;
     readonly confirmedAt?: string;
+    readonly mismatchDetails?: string[];
+    readonly resolvedReason?: string;
+    readonly resolvedAt?: string;
 }
 
 export interface StoredBlocklistEntry {
     readonly reason: string;
     readonly addedAt: string;
+    readonly removedAt?: string;
+    readonly removedReason?: string;
 }
 
 export interface EffectiveBlocklistEntry {
     readonly address: string;
     readonly reason: string;
     readonly addedAt: string | null;
+    readonly removedAt?: string | null;
+    readonly removedReason?: string | null;
     readonly source: "code" | "console";
 }
 
 export interface StoredIneligibleEntry {
     readonly reason: string;
     readonly addedAt: string;
+    readonly removedAt?: string;
+    readonly removedReason?: string;
 }
 
 export interface EffectiveIneligibleEntry {
     readonly address: string;
     readonly reason: string;
     readonly addedAt: string | null;
+    readonly removedAt?: string | null;
+    readonly removedReason?: string | null;
     readonly source: "juror" | "console";
 }
 
@@ -138,7 +154,9 @@ export interface PublicChangeEntry {
         | "day.close"
         | "day.reopen"
         | "pick.publish"
-        | "payout.record";
+        | "payout.record"
+        | "payout.resolve"
+        | "prompts.publish";
     readonly target: string;
     readonly summary: string;
     readonly detail?: string;
@@ -642,18 +660,60 @@ export async function getAllPrompts(): Promise<Record<number, StoredPrompt>> {
     return out;
 }
 
-/** Returns only prompts for days up to the current UTC day. Never leaks future prompts. */
-export async function getRevealedPrompts(
-    now: Date = getGenuaryNow(),
-): Promise<Record<number, StoredPrompt>> {
-    const maxDay = revealedThroughDay(now);
-    if (maxDay <= 0) return {};
-    const all = await getAllPrompts();
-    const out: Record<number, StoredPrompt> = {};
-    for (let d = 1; d <= maxDay; d++) {
-        if (all[d]) out[d] = all[d];
+function parseIsoString(raw: unknown): string | null {
+    if (typeof raw !== "string") return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    let iso = trimmed;
+    if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+        try {
+            const parsed = JSON.parse(trimmed);
+            if (typeof parsed === "string") iso = parsed;
+        } catch {
+            return null;
+        }
     }
-    return out;
+    return Number.isFinite(Date.parse(iso)) ? iso : null;
+}
+
+export async function getPromptsPublishedAt(): Promise<string | null> {
+    await ensureMigrated();
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            const raw = await redis.get<unknown>(GENUARY_STORE_KEYS.promptsPublishedAt);
+            return parseIsoString(raw);
+        } catch (err) {
+            wrapRedisError("GET", GENUARY_STORE_KEYS.promptsPublishedAt, err);
+        }
+    }
+    return parseIsoString(memStrings.get(GENUARY_STORE_KEYS.promptsPublishedAt));
+}
+
+export async function publishAllPrompts(publishedAtIso?: string): Promise<string> {
+    await ensureMigrated();
+    const iso = publishedAtIso ?? getGenuaryNow().toISOString();
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            await redis.set(GENUARY_STORE_KEYS.promptsPublishedAt, iso);
+            return iso;
+        } catch (err) {
+            wrapRedisError("SET", GENUARY_STORE_KEYS.promptsPublishedAt, err);
+        }
+    }
+    memStrings.set(GENUARY_STORE_KEYS.promptsPublishedAt, iso);
+    return iso;
+}
+
+/**
+ * Returns nothing until prompts are published via `genuary27:prompts-published-at`,
+ * then returns all 31 prompts at any date. Prompts never leak before publishing.
+ */
+export async function getRevealedPrompts(_now?: Date): Promise<Record<number, StoredPrompt>> {
+    const publishedAt = await getPromptsPublishedAt();
+    if (!publishedAt) return {};
+    return getAllPrompts();
 }
 
 export async function setPrompt(day: number, prompt: StoredPrompt): Promise<void> {
@@ -878,16 +938,16 @@ export async function getAllPayouts(): Promise<Partial<Record<GenuaryAwardId, St
     const raw = await hgetAll(GENUARY_STORE_KEYS.payouts);
     const out: Partial<Record<GenuaryAwardId, StoredPayout>> = {};
     for (const [award, p] of Object.entries(raw)) {
-        if (
-            !VALID_AWARD_SET.has(award) ||
-            !isRecord(p) ||
-            !Array.isArray(p.transfers) ||
-            typeof p.opHash !== "string" ||
-            typeof p.paidAt !== "string"
-        ) {
+        if (!VALID_AWARD_SET.has(award) || !isRecord(p) || !Array.isArray(p.transfers)) {
             continue;
         }
-        const status: PayoutStatus = p.status === "confirming" ? "confirming" : "paid";
+        const status: PayoutStatus =
+            p.status === "awaiting-signature" ||
+            p.status === "confirming" ||
+            p.status === "paid" ||
+            p.status === "needs-review"
+                ? p.status
+                : "paid";
         out[award as GenuaryAwardId] = {
             ...(p as unknown as StoredPayout),
             status,
@@ -912,24 +972,46 @@ export async function getBlocklistAdditions(): Promise<Record<string, StoredBloc
         ) {
             continue;
         }
-        out[addr] = { reason: v.reason, addedAt: v.addedAt };
+        out[addr] = {
+            reason: v.reason,
+            addedAt: v.addedAt,
+            ...(typeof v.removedAt === "string" && v.removedAt ? { removedAt: v.removedAt } : {}),
+            ...(typeof v.removedReason === "string" && v.removedReason
+                ? { removedReason: v.removedReason }
+                : {}),
+        };
     }
     return out;
 }
 
-export async function addBlockedGenerator(address: string, reason: string): Promise<void> {
+export async function addBlockedGenerator(
+    address: string,
+    reason: string,
+    addedAtIso?: string,
+): Promise<void> {
     if (!KT1_RE.test(address)) throw new Error("Invalid generator KT1 address");
     await hsetField(GENUARY_STORE_KEYS.blocklist, address, {
         reason: reason.trim(),
-        addedAt: new Date().toISOString(),
+        addedAt: addedAtIso ?? getGenuaryNow().toISOString(),
     });
 }
 
-export async function removeBlockedGenerator(address: string): Promise<void> {
-    await hdelField(GENUARY_STORE_KEYS.blocklist, address);
+/** Keeps historical record by setting `removedAt` and `removedReason`. */
+export async function removeBlockedGenerator(
+    address: string,
+    removedReason = "Removed",
+    removedAtIso?: string,
+): Promise<void> {
+    const existing = (await getBlocklistAdditions())[address];
+    if (!existing) return;
+    await hsetField(GENUARY_STORE_KEYS.blocklist, address, {
+        ...existing,
+        removedAt: removedAtIso ?? getGenuaryNow().toISOString(),
+        removedReason: removedReason.trim() || "Removed",
+    });
 }
 
-/** Published blocklist array combining static `BLOCKED_GENERATORS` and console additions. */
+/** Published blocklist array (full history) combining static `BLOCKED_GENERATORS` and console records. */
 export async function getEffectiveBlocklistEntries(): Promise<EffectiveBlocklistEntry[]> {
     const additions = await getBlocklistAdditions();
     const map = new Map<string, EffectiveBlocklistEntry>();
@@ -946,16 +1028,18 @@ export async function getEffectiveBlocklistEntries(): Promise<EffectiveBlocklist
             address: addr,
             reason: entry.reason,
             addedAt: entry.addedAt,
+            ...(entry.removedAt ? { removedAt: entry.removedAt } : {}),
+            ...(entry.removedReason ? { removedReason: entry.removedReason } : {}),
             source: "console",
         });
     }
     return [...map.values()].sort((a, b) => compareAddresses(a.address, b.address));
 }
 
-/** Effective blocklist = static `BLOCKED_GENERATORS` union dynamic store additions. */
-export async function getEffectiveBlocklist(): Promise<ReadonlySet<string>> {
+/** Active blocklist set (currently active when `atIso` omitted, or active at `atIso`). */
+export async function getEffectiveBlocklist(atIso?: string | null): Promise<ReadonlySet<string>> {
     const entries = await getEffectiveBlocklistEntries();
-    return new Set(entries.map((e) => e.address));
+    return new Set(filterActiveEntriesAt(entries, atIso ?? null));
 }
 
 export async function getIneligibleAdditions(): Promise<Record<string, StoredIneligibleEntry>> {
@@ -970,24 +1054,46 @@ export async function getIneligibleAdditions(): Promise<Record<string, StoredIne
         ) {
             continue;
         }
-        out[addr] = { reason: v.reason, addedAt: v.addedAt };
+        out[addr] = {
+            reason: v.reason,
+            addedAt: v.addedAt,
+            ...(typeof v.removedAt === "string" && v.removedAt ? { removedAt: v.removedAt } : {}),
+            ...(typeof v.removedReason === "string" && v.removedReason
+                ? { removedReason: v.removedReason }
+                : {}),
+        };
     }
     return out;
 }
 
-export async function addIneligibleWallet(address: string, reason: string): Promise<void> {
+export async function addIneligibleWallet(
+    address: string,
+    reason: string,
+    addedAtIso?: string,
+): Promise<void> {
     if (!isTezosWalletAddress(address)) throw new Error("Invalid Tezos wallet address");
     await hsetField(GENUARY_STORE_KEYS.ineligible, address, {
         reason: reason.trim(),
-        addedAt: new Date().toISOString(),
+        addedAt: addedAtIso ?? getGenuaryNow().toISOString(),
     });
 }
 
-export async function removeIneligibleWallet(address: string): Promise<void> {
-    await hdelField(GENUARY_STORE_KEYS.ineligible, address);
+/** Keeps historical record by setting `removedAt` and `removedReason`. */
+export async function removeIneligibleWallet(
+    address: string,
+    removedReason = "Removed",
+    removedAtIso?: string,
+): Promise<void> {
+    const existing = (await getIneligibleAdditions())[address];
+    if (!existing) return;
+    await hsetField(GENUARY_STORE_KEYS.ineligible, address, {
+        ...existing,
+        removedAt: removedAtIso ?? getGenuaryNow().toISOString(),
+        removedReason: removedReason.trim() || "Removed",
+    });
 }
 
-/** Effective ineligible wallets = manual console entries union jurors (automatic). */
+/** Effective ineligible list (full history) = manual console entries union jurors (automatic). */
 export async function getEffectiveIneligibleEntries(): Promise<EffectiveIneligibleEntry[]> {
     const [manual, jurors] = await Promise.all([getIneligibleAdditions(), getJurors()]);
     const map = new Map<string, EffectiveIneligibleEntry>();
@@ -1004,15 +1110,19 @@ export async function getEffectiveIneligibleEntries(): Promise<EffectiveIneligib
             address: addr,
             reason: entry.reason,
             addedAt: entry.addedAt,
+            ...(entry.removedAt ? { removedAt: entry.removedAt } : {}),
+            ...(entry.removedReason ? { removedReason: entry.removedReason } : {}),
             source: "console",
         });
     }
     return [...map.values()].sort((a, b) => compareAddresses(a.address, b.address));
 }
 
-export async function getEffectiveIneligibleSet(): Promise<ReadonlySet<string>> {
+export async function getEffectiveIneligibleSet(
+    atIso?: string | null,
+): Promise<ReadonlySet<string>> {
     const entries = await getEffectiveIneligibleEntries();
-    return new Set(entries.map((e) => e.address));
+    return new Set(filterActiveEntriesAt(entries, atIso ?? null));
 }
 
 export async function getJurors(): Promise<string[]> {
@@ -1100,6 +1210,8 @@ const PUBLIC_ACTIONS = new Set([
     "day.reopen",
     "pick.publish",
     "payout.record",
+    "payout.resolve",
+    "prompts.publish",
 ]);
 
 /** Derives the public `/genuary/changes` log from the append-only audit log, newest first. */
@@ -1119,11 +1231,18 @@ export async function getPublicChangesLog(): Promise<PublicChangeEntry[]> {
                 detail: reason ? `Reason: ${reason}` : undefined,
             });
         } else if (item.action === "blocklist.remove") {
+            const reason =
+                typeof after?.removedReason === "string"
+                    ? after.removedReason
+                    : typeof after?.reason === "string"
+                      ? after.reason
+                      : undefined;
             out.push({
                 at: item.at,
                 action: "blocklist.remove",
                 target: item.target,
                 summary: `Unblocked generator ${item.target}`,
+                detail: reason ? `Reason: ${reason}` : undefined,
             });
         } else if (item.action === "ineligible.add") {
             const reason = typeof after?.reason === "string" ? after.reason : undefined;
@@ -1135,11 +1254,18 @@ export async function getPublicChangesLog(): Promise<PublicChangeEntry[]> {
                 detail: reason ? `Reason: ${reason}` : undefined,
             });
         } else if (item.action === "ineligible.remove") {
+            const reason =
+                typeof after?.removedReason === "string"
+                    ? after.removedReason
+                    : typeof after?.reason === "string"
+                      ? after.reason
+                      : undefined;
             out.push({
                 at: item.at,
                 action: "ineligible.remove",
                 target: item.target,
                 summary: `Removed wallet ${item.target} from ineligible list`,
+                detail: reason ? `Reason: ${reason}` : undefined,
             });
         } else if (item.action === "day.close") {
             const freeCount = typeof after?.freeEntryCount === "number" ? after.freeEntryCount : 0;
@@ -1180,6 +1306,23 @@ export async function getPublicChangesLog(): Promise<PublicChangeEntry[]> {
                 target: item.target,
                 summary: `Paid ${item.target} (${count} ${count === 1 ? "transfer" : "transfers"})`,
                 opHash,
+            });
+        } else if (item.action === "payout.resolve") {
+            const reason = typeof after?.reason === "string" ? after.reason : undefined;
+            const outcome = typeof after?.outcome === "string" ? after.outcome : "resolved";
+            out.push({
+                at: item.at,
+                action: "payout.resolve",
+                target: item.target,
+                summary: `Resolved ${item.target} payout (${outcome})`,
+                detail: reason ? `Reason: ${reason}` : undefined,
+            });
+        } else if (item.action === "prompts.publish") {
+            out.push({
+                at: item.at,
+                action: "prompts.publish",
+                target: "All 31 prompts",
+                summary: "Published all 31 Genuary 2027 prompts",
             });
         }
     }

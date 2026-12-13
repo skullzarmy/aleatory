@@ -198,9 +198,16 @@ export function FreeEntriesScreen({
                         />
                     </div>
                     <div>
-                        <label htmlFor="fe-received" className="label block">
-                            Received (UTC)
-                        </label>
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <label htmlFor="fe-received" className="label block">
+                                Received (UTC)
+                            </label>
+                            <span className="font-mono text-[11px] text-dim">
+                                Cutoff:{" "}
+                                {new Date(cutoffMs).toISOString().slice(0, 16).replace("T", " ")}{" "}
+                                UTC
+                            </span>
+                        </div>
                         <input
                             id="fe-received"
                             type="datetime-local"

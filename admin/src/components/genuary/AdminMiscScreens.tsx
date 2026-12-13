@@ -119,9 +119,13 @@ export function BlocklistScreen({
     const [address, setAddress] = useState("");
     const [reason, setReason] = useState("");
     const [unblockAddr, setUnblockAddr] = useState<string | null>(null);
+    const [unblockReason, setUnblockReason] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
+
+    const activeBlocklist = (state.effectiveBlocklist ?? []).filter((e) => !e.removedAt);
+    const removedBlocklist = (state.effectiveBlocklist ?? []).filter((e) => Boolean(e.removedAt));
 
     async function handleBlock(e: FormEvent) {
         e.preventDefault();
@@ -155,13 +159,14 @@ export function BlocklistScreen({
             const res = await fetch("/api/genuary/blocklist", {
                 method: "DELETE",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ address: target }),
+                body: JSON.stringify({ address: target, reason: unblockReason.trim() }),
             });
             const body = (await res.json()) as { error?: string };
             if (!res.ok) {
                 setError(body.error ?? "Could not unblock generator.");
                 return;
             }
+            setUnblockReason("");
             setNotice(`Unblocked ${target}.`);
             await onRefresh();
         } finally {
@@ -221,15 +226,15 @@ export function BlocklistScreen({
                 )}
             </section>
 
-            <section className="card space-y-3">
+            <section className="card space-y-4">
                 <h3 className="text-base font-semibold text-fg">
-                    Effective blocklist ({(state.effectiveBlocklist ?? []).length})
+                    Active blocklist ({activeBlocklist.length})
                 </h3>
-                {(state.effectiveBlocklist ?? []).length === 0 ? (
-                    <p className="text-sm text-dim">No blocked generators.</p>
+                {activeBlocklist.length === 0 ? (
+                    <p className="text-sm text-dim">No active blocked generators.</p>
                 ) : (
                     <ul className="divide-y divide-line/60">
-                        {(state.effectiveBlocklist ?? []).map((item) => (
+                        {activeBlocklist.map((item) => (
                             <li
                                 key={item.address}
                                 className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
@@ -247,7 +252,10 @@ export function BlocklistScreen({
                                     <button
                                         type="button"
                                         disabled={busy}
-                                        onClick={() => setUnblockAddr(item.address)}
+                                        onClick={() => {
+                                            setUnblockReason("");
+                                            setUnblockAddr(item.address);
+                                        }}
                                         className="btn text-xs"
                                     >
                                         Unblock
@@ -257,19 +265,53 @@ export function BlocklistScreen({
                         ))}
                     </ul>
                 )}
+
+                {removedBlocklist.length > 0 && (
+                    <div className="space-y-2 border-t border-line/60 pt-4">
+                        <h4 className="text-xs font-semibold uppercase tracking-wide text-dim">
+                            Removed ({removedBlocklist.length})
+                        </h4>
+                        <ul className="divide-y divide-line/50">
+                            {removedBlocklist.map((item) => (
+                                <li key={item.address} className="py-2.5 text-xs text-dim">
+                                    <p className="font-mono text-fg/80">{item.address}</p>
+                                    <p>
+                                        Added {item.addedAt} ({item.reason}) · Removed{" "}
+                                        {item.removedAt}
+                                        {item.removedReason ? ` (${item.removedReason})` : ""}
+                                    </p>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
             </section>
 
             <ConfirmDialog
                 open={unblockAddr !== null}
                 title="Unblock generator?"
-                message={`Remove ${unblockAddr ?? ""} from the Genuary blocklist immediately?`}
+                message={`Record removal for ${unblockAddr ?? ""} on the Genuary blocklist? Historical draws before removal keep the block.`}
                 confirmLabel="Unblock"
                 busy={busy}
+                confirmDisabled={!unblockReason.trim()}
                 onCancel={() => setUnblockAddr(null)}
                 onConfirm={() => {
                     if (unblockAddr) return handleUnblock(unblockAddr);
                 }}
-            />
+            >
+                <label htmlFor="unblock-reason" className="label block">
+                    Reason (required)
+                </label>
+                <input
+                    id="unblock-reason"
+                    type="text"
+                    required
+                    value={unblockReason}
+                    onChange={(e) => setUnblockReason(e.target.value)}
+                    placeholder="Verified output renders cleanly"
+                    className="field mt-1"
+                />
+            </ConfirmDialog>
         </div>
     );
 }
@@ -287,8 +329,11 @@ export function IneligibleScreen({
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
     const [removeAddr, setRemoveAddr] = useState<string | null>(null);
+    const [removeReason, setRemoveReason] = useState("");
 
     const list = state.effectiveIneligible ?? [];
+    const activeIneligible = list.filter((e) => !e.removedAt);
+    const removedIneligible = list.filter((e) => Boolean(e.removedAt));
 
     async function handleAdd(e: FormEvent) {
         e.preventDefault();
@@ -323,13 +368,14 @@ export function IneligibleScreen({
             const res = await fetch("/api/genuary/ineligible", {
                 method: "DELETE",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ address: target }),
+                body: JSON.stringify({ address: target, reason: removeReason.trim() }),
             });
             const body = (await res.json()) as { error?: string };
             if (!res.ok) {
                 setError(body.error ?? "Could not remove wallet.");
                 return;
             }
+            setRemoveReason("");
             setNotice(`Removed ${target} from ineligible list.`);
             await onRefresh();
         } finally {
@@ -393,15 +439,15 @@ export function IneligibleScreen({
                 )}
             </section>
 
-            <section className="card space-y-3">
+            <section className="card space-y-4">
                 <h3 className="text-base font-semibold text-fg">
-                    Effective ineligible list ({list.length})
+                    Active ineligible list ({activeIneligible.length})
                 </h3>
-                {list.length === 0 ? (
-                    <p className="text-sm text-dim">No ineligible wallets recorded.</p>
+                {activeIneligible.length === 0 ? (
+                    <p className="text-sm text-dim">No active ineligible wallets recorded.</p>
                 ) : (
                     <ul className="divide-y divide-line/60">
-                        {list.map((item) => (
+                        {activeIneligible.map((item) => (
                             <li
                                 key={item.address}
                                 className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
@@ -419,7 +465,10 @@ export function IneligibleScreen({
                                     <button
                                         type="button"
                                         disabled={busy}
-                                        onClick={() => setRemoveAddr(item.address)}
+                                        onClick={() => {
+                                            setRemoveReason("");
+                                            setRemoveAddr(item.address);
+                                        }}
                                         className="btn text-xs"
                                     >
                                         Remove
@@ -429,19 +478,53 @@ export function IneligibleScreen({
                         ))}
                     </ul>
                 )}
+
+                {removedIneligible.length > 0 && (
+                    <div className="space-y-2 border-t border-line/60 pt-4">
+                        <h4 className="text-xs font-semibold uppercase tracking-wide text-dim">
+                            Removed ({removedIneligible.length})
+                        </h4>
+                        <ul className="divide-y divide-line/50">
+                            {removedIneligible.map((item) => (
+                                <li key={item.address} className="py-2.5 text-xs text-dim">
+                                    <p className="font-mono text-fg/80">{item.address}</p>
+                                    <p>
+                                        Added {item.addedAt} ({item.reason}) · Removed{" "}
+                                        {item.removedAt}
+                                        {item.removedReason ? ` (${item.removedReason})` : ""}
+                                    </p>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
             </section>
 
             <ConfirmDialog
                 open={removeAddr !== null}
                 title="Remove ineligible wallet?"
-                message={`Remove ${removeAddr ?? ""} from the ineligible list?`}
+                message={`Record removal for ${removeAddr ?? ""} from the ineligible list? Historical draws before removal keep the record.`}
                 confirmLabel="Remove"
                 busy={busy}
+                confirmDisabled={!removeReason.trim()}
                 onCancel={() => setRemoveAddr(null)}
                 onConfirm={() => {
                     if (removeAddr) return handleRemove(removeAddr);
                 }}
-            />
+            >
+                <label htmlFor="inel-remove-reason" className="label block">
+                    Reason (required)
+                </label>
+                <input
+                    id="inel-remove-reason"
+                    type="text"
+                    required
+                    value={removeReason}
+                    onChange={(e) => setRemoveReason(e.target.value)}
+                    placeholder="No longer affiliated"
+                    className="field mt-1"
+                />
+            </ConfirmDialog>
         </div>
     );
 }
@@ -464,10 +547,35 @@ export function PromptsScreen({
         return init;
     });
     const [savingDay, setSavingDay] = useState<number | null>(null);
+    const [publishing, setPublishing] = useState(false);
+    const [confirmPublish, setConfirmPublish] = useState(false);
     const [notice, setNotice] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
 
-    const nowMs = Date.parse(state.nowIso);
+    const savedCount = Array.from({ length: 31 }, (_, i) => i + 1).filter((d) =>
+        Boolean(state.prompts?.[d]?.title?.trim()),
+    ).length;
+    const all31Titled = savedCount === 31;
+    const publishedAt = state.promptsPublishedAt ?? null;
+
+    async function handlePublishAll() {
+        setPublishing(true);
+        setError(null);
+        setNotice(null);
+        try {
+            const res = await fetch("/api/genuary/prompts/publish", { method: "POST" });
+            const body = (await res.json()) as { error?: string; publishedAt?: string };
+            if (!res.ok) {
+                setError(body.error ?? "Could not publish prompts.");
+                return;
+            }
+            setNotice(`Published all 31 prompts (${body.publishedAt ?? ""}).`);
+            await onRefresh();
+        } finally {
+            setPublishing(false);
+            setConfirmPublish(false);
+        }
+    }
 
     async function handleSave(day: number) {
         setSavingDay(day);
@@ -497,7 +605,31 @@ export function PromptsScreen({
 
     return (
         <section className="card space-y-4">
-            <h2 className="text-lg font-semibold text-fg">Prompts (31 days)</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h2 className="text-lg font-semibold text-fg">Prompts (31 days)</h2>
+                    <p className="text-xs text-dim">
+                        {savedCount} of 31 titled ·{" "}
+                        {publishedAt
+                            ? `Published ${publishedAt}`
+                            : "Hidden from public site until all 31 are published"}
+                    </p>
+                </div>
+                {publishedAt ? (
+                    <span className="rounded border border-ok/60 bg-ok/10 px-2.5 py-1 text-xs font-semibold text-ok">
+                        All 31 published
+                    </span>
+                ) : (
+                    <button
+                        type="button"
+                        disabled={!all31Titled || publishing}
+                        onClick={() => setConfirmPublish(true)}
+                        className="btn btn-go"
+                    >
+                        Publish all prompts
+                    </button>
+                )}
+            </div>
             {error && (
                 <p role="alert" className="text-sm text-bad">
                     {error}
@@ -510,8 +642,6 @@ export function PromptsScreen({
             )}
             <div className="space-y-3">
                 {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => {
-                    const openMs = Date.UTC(2027, 0, day, 0, 0, 0);
-                    const hidden = nowMs < openMs;
                     return (
                         <div
                             key={day}
@@ -521,10 +651,8 @@ export function PromptsScreen({
                                 <span className="font-mono text-sm font-semibold text-fg">
                                     Day {day}
                                 </span>
-                                {hidden && (
-                                    <p className="text-[11px] text-dim">
-                                        Hidden until Jan {day}, 00:00 UTC
-                                    </p>
+                                {!publishedAt && (
+                                    <p className="text-[11px] text-dim">Unpublished</p>
                                 )}
                             </div>
                             <div>
@@ -573,6 +701,16 @@ export function PromptsScreen({
                     );
                 })}
             </div>
+
+            <ConfirmDialog
+                open={confirmPublish}
+                title="Publish all 31 prompts?"
+                message="Publish all 31 prompts? They'll appear on aleatory.art/genuary right away."
+                confirmLabel="Publish all prompts"
+                busy={publishing}
+                onCancel={() => setConfirmPublish(false)}
+                onConfirm={() => handlePublishAll()}
+            />
         </section>
     );
 }

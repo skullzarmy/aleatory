@@ -18,7 +18,9 @@ import { join } from "node:path";
 import {
     compareDrawResults,
     computeDayDraw,
+    computeFreeEntriesHash,
     dayCutoffIso,
+    filterActiveEntriesAt,
     GENUARY_DAYS,
     genuaryEntryDayCore,
     isTezosWalletAddress,
@@ -116,14 +118,10 @@ async function loadJsonSource(target, { optional = false } = {}) {
     return JSON.parse(readFileSync(target, "utf8"));
 }
 
-function extractAddressSet(raw, validator) {
-    const list = Array.isArray(raw) ? raw : Array.isArray(raw?.addresses) ? raw.addresses : [];
-    const out = new Set();
-    for (const item of list) {
-        const addr = typeof item === "string" ? item.trim() : item?.address?.trim();
-        if (addr && (!validator || validator(addr))) out.add(addr);
-    }
-    return out;
+function extractHistoryList(raw) {
+    if (Array.isArray(raw)) return raw;
+    if (Array.isArray(raw?.addresses)) return raw.addresses;
+    return [];
 }
 
 function extractFreeEntryList(raw) {
@@ -256,6 +254,9 @@ function formatHuman(result, comparisons) {
     if (comparisons.length > 0) {
         lines.push("");
         for (const c of comparisons) {
+            if (c.freeEntriesMismatch) {
+                lines.push(`Day ${c.day}: free-entry list differs from the one drawn`);
+            }
             if (c.status === "matches") {
                 lines.push(`Day ${c.day}: matches`);
             } else if (c.status === "missing") {
@@ -277,8 +278,8 @@ async function runOffline(args) {
     const ineligibleRaw = await loadJsonSource(args.ineligible || join(dir, "ineligible.json"), {
         optional: true,
     });
-    const blockedAddresses = extractAddressSet(blocklistRaw);
-    const ineligibleAddresses = extractAddressSet(ineligibleRaw, isTezosWalletAddress);
+    const blocklistHistory = extractHistoryList(blocklistRaw);
+    const ineligibleHistory = extractHistoryList(ineligibleRaw);
     const factories = Array.isArray(chainData?.factories) ? chainData.factories : [];
     const allPublished = Array.isArray(chainData?.publishedEntries)
         ? chainData.publishedEntries
@@ -295,13 +296,20 @@ async function runOffline(args) {
             console.error(`Error: Cutoff block for Day ${d} does not exist in offline data.`);
             process.exit(1);
         }
-        const freeRaw = await loadJsonSource(join(dir, "free-entries", `day-${d}.json`), {
-            optional: true,
-        });
+        const [freeRaw, published] = await Promise.all([
+            loadJsonSource(join(dir, "free-entries", `day-${d}.json`), { optional: true }),
+            loadJsonSource(join(dir, "results", `day-${d}.json`), { optional: true }),
+        ]);
         const freeEntries = extractFreeEntryList(freeRaw);
         const dayEntries = Array.isArray(chainData?.entriesByDay?.[String(d)])
             ? chainData.entriesByDay[String(d)]
             : allPublished;
+
+        const closedAt = published?.closedAt ?? null;
+        const blockedAddresses = new Set(filterActiveEntriesAt(blocklistHistory, closedAt));
+        const ineligibleAddresses = new Set(
+            filterActiveEntriesAt(ineligibleHistory, closedAt).filter(isTezosWalletAddress),
+        );
 
         const computed = computeDayDraw({
             day: d,
@@ -312,21 +320,24 @@ async function runOffline(args) {
             blockedAddresses,
             ineligibleAddresses,
             priorResults: results,
+            closedAt,
         });
         results.push(computed);
 
-        const published = await loadJsonSource(join(dir, "results", `day-${d}.json`), {
-            optional: true,
-        });
         if (!published) {
-            comparisons.push({ day: d, status: "missing", diffs: [] });
+            comparisons.push({ day: d, status: "missing", diffs: [], freeEntriesMismatch: false });
         } else {
+            const freeHash = computeFreeEntriesHash(freeEntries);
+            const freeEntriesMismatch =
+                typeof published.freeEntriesHash === "string" &&
+                freeHash !== published.freeEntriesHash;
             const cmp = compareDrawResults(computed, published);
-            if (!cmp.matches) anyDiff = true;
+            if (!cmp.matches || freeEntriesMismatch) anyDiff = true;
             comparisons.push({
                 day: d,
-                status: cmp.matches ? "matches" : "differs",
+                status: cmp.matches && !freeEntriesMismatch ? "matches" : "differs",
                 diffs: cmp.diffs,
+                freeEntriesMismatch,
             });
         }
     }
@@ -407,8 +418,8 @@ async function main() {
             optional: true,
         }),
     ]);
-    const blockedAddresses = extractAddressSet(blocklistRaw);
-    const ineligibleAddresses = extractAddressSet(ineligibleRaw, isTezosWalletAddress);
+    const blocklistHistory = extractHistoryList(blocklistRaw);
+    const ineligibleHistory = extractHistoryList(ineligibleRaw);
 
     // Scan router factories once and group sealed January generators by UTC seal day.
     const factories = await fetchFactories(api, args.router);
@@ -454,8 +465,16 @@ async function main() {
             args.freeEntries && d === args.day
                 ? args.freeEntries
                 : `${siteBase}/genuary/draw/${d}/free-entries.json`;
-        const freeRaw = await loadJsonSource(freeSource, { optional: true });
+        const [freeRaw, publishedResult] = await Promise.all([
+            loadJsonSource(freeSource, { optional: true }),
+            loadJsonSource(`${siteBase}/genuary/draw/${d}/result.json`, { optional: true }),
+        ]);
         const freeEntries = extractFreeEntryList(freeRaw);
+        const closedAt = publishedResult?.closedAt ?? null;
+        const blockedAddresses = new Set(filterActiveEntriesAt(blocklistHistory, closedAt));
+        const ineligibleAddresses = new Set(
+            filterActiveEntriesAt(ineligibleHistory, closedAt).filter(isTezosWalletAddress),
+        );
 
         const computed = computeDayDraw({
             day: d,
@@ -466,21 +485,24 @@ async function main() {
             blockedAddresses,
             ineligibleAddresses,
             priorResults: results,
+            closedAt,
         });
         results.push(computed);
 
-        const publishedResult = await loadJsonSource(`${siteBase}/genuary/draw/${d}/result.json`, {
-            optional: true,
-        });
         if (!publishedResult) {
-            comparisons.push({ day: d, status: "missing", diffs: [] });
+            comparisons.push({ day: d, status: "missing", diffs: [], freeEntriesMismatch: false });
         } else {
+            const freeHash = computeFreeEntriesHash(freeEntries);
+            const freeEntriesMismatch =
+                typeof publishedResult.freeEntriesHash === "string" &&
+                freeHash !== publishedResult.freeEntriesHash;
             const cmp = compareDrawResults(computed, publishedResult);
-            if (!cmp.matches) anyDiff = true;
+            if (!cmp.matches || freeEntriesMismatch) anyDiff = true;
             comparisons.push({
                 day: d,
-                status: cmp.matches ? "matches" : "differs",
+                status: cmp.matches && !freeEntriesMismatch ? "matches" : "differs",
                 diffs: cmp.diffs,
+                freeEntriesMismatch,
             });
         }
     }

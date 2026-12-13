@@ -53,12 +53,16 @@ import {
     getEffectiveBlocklist,
     getEffectiveBlocklistEntries,
     getEffectiveIneligibleEntries,
+    getEffectiveIneligibleSet,
     getGenuaryNow,
     getJurors,
     getPublicChangesLog,
     getRevealedPrompts,
     migrateLegacyGenuaryStore,
     mutateDayFreeEntries,
+    publishAllPrompts,
+    removeBlockedGenerator,
+    removeIneligibleWallet,
     resetGenuaryStoreForTesting,
     safePublicRead,
     seedLegacyMemoryKeyForTesting,
@@ -463,23 +467,29 @@ async function run() {
         assert.equal(isTezosDomainName("not-a-domain"), false);
     });
 
-    await test("event store hides unrevealed prompts, respects GENUARY_REHEARSAL_DATE, and logs public changes", async () => {
+    await test("event store hides prompts until published, then reveals all 31 at any date, and logs public changes", async () => {
         resetGenuaryStoreForTesting();
         const prevDate = process.env.GENUARY_REHEARSAL_DATE;
         try {
             await setPrompt(1, { title: "Vertical lines", credit: "Vera" });
             await setPrompt(2, { title: "Secret day two" });
 
+            // Before publishing, getRevealedPrompts returns nothing at any date.
             process.env.GENUARY_REHEARSAL_DATE = "2026-12-31T23:59:59Z";
             assert.equal(getGenuaryNow().toISOString(), "2026-12-31T23:59:59.000Z");
             assert.deepEqual(await getRevealedPrompts(), {});
 
             process.env.GENUARY_REHEARSAL_DATE = "2027-01-01T00:00:30Z";
-            const day1Revealed = await getRevealedPrompts();
-            assert.deepEqual(day1Revealed, { 1: { title: "Vertical lines", credit: "Vera" } });
-            assert.equal((day1Revealed as Record<number, unknown>)[2], undefined);
+            assert.deepEqual(await getRevealedPrompts(), {});
 
-            await addBlockedGenerator(G4, "Broken output");
+            // Once published, all prompts are returned at any date (including before Jan 1).
+            await publishAllPrompts("2026-12-28T12:00:00Z");
+            process.env.GENUARY_REHEARSAL_DATE = "2026-12-28T12:05:00Z";
+            const revealed = await getRevealedPrompts();
+            assert.deepEqual(revealed[1], { title: "Vertical lines", credit: "Vera" });
+            assert.deepEqual(revealed[2], { title: "Secret day two" });
+
+            await addBlockedGenerator(G4, "Broken output", "2027-01-01T12:00:00Z");
             const effective = await getEffectiveBlocklist();
             assert.ok(effective.has(G4));
 
@@ -498,6 +508,153 @@ async function run() {
             if (prevDate === undefined) delete process.env.GENUARY_REHEARSAL_DATE;
             else process.env.GENUARY_REHEARSAL_DATE = prevDate;
             resetGenuaryStoreForTesting();
+        }
+    });
+
+    await test("blocklist and ineligible history: post-close block leaves Day 3 unchanged, unblocking keeps history, and CLI detects free-entry hash drift", async () => {
+        resetGenuaryStoreForTesting();
+        const dir = mkdtempSync(join(tmpdir(), "genuary-history-"));
+        try {
+            mkdirSync(join(dir, "free-entries"), { recursive: true });
+            mkdirSync(join(dir, "results"), { recursive: true });
+
+            // Block G1 on Day 1, then unblock it on Day 2 (history preserved with removedAt + removedReason).
+            await addBlockedGenerator(G1, "Initial issue", "2027-01-01T10:00:00Z");
+            await removeBlockedGenerator(G1, "Fixed verified", "2027-01-02T10:00:00Z");
+
+            // Block G3 AFTER Day 3 closes (2027-01-04T01:00:00Z -> blocked at 2027-01-04T05:00:00Z).
+            await addBlockedGenerator(G3, "Blocked later", "2027-01-04T05:00:00Z");
+
+            // Add and remove an ineligible wallet to verify history preservation.
+            await addIneligibleWallet(W4, "Temp staff", "2027-01-01T00:00:00Z");
+            await removeIneligibleWallet(W4, "Left team", "2027-01-03T00:00:00Z");
+
+            const blHistory = await getEffectiveBlocklistEntries();
+            const g1Hist = blHistory.find((e) => e.address === G1);
+            assert.ok(g1Hist?.removedAt === "2027-01-02T10:00:00Z");
+            assert.equal(g1Hist?.removedReason, "Fixed verified");
+
+            // Active at Day 1 close (Jan 2 01:00): G1 IS blocked; G3 is NOT blocked yet.
+            const blAtDay1 = await getEffectiveBlocklist("2027-01-02T01:00:00Z");
+            assert.equal(blAtDay1.has(G1), true);
+            assert.equal(blAtDay1.has(G3), false);
+
+            // Active at Day 3 close (Jan 4 01:00): G1 is unblocked; G3 is NOT blocked yet (added at 05:00).
+            const blAtDay3 = await getEffectiveBlocklist("2027-01-04T01:00:00Z");
+            assert.equal(blAtDay3.has(G1), false);
+            assert.equal(blAtDay3.has(G3), false);
+
+            // Active now (after Jan 4 05:00): G3 IS blocked.
+            const blNow = await getEffectiveBlocklist();
+            assert.equal(blNow.has(G3), true);
+
+            const inelHistory = await getEffectiveIneligibleEntries();
+            const w4Hist = inelHistory.find((e) => e.address === W4);
+            assert.equal(w4Hist?.removedReason, "Left team");
+
+            // Offline CLI recomputes Days 1..3 using full history and matches Day 3 despite post-close G3 block.
+            const sb1: DrawSeedBlock = {
+                level: 1001,
+                hash: "BLHistDay011111111111111111111111111111111111111111",
+                timestamp: "2027-01-02T00:00:05Z",
+            };
+            const sb2: DrawSeedBlock = {
+                level: 2001,
+                hash: "BLHistDay021111111111111111111111111111111111111111",
+                timestamp: "2027-01-03T00:00:05Z",
+            };
+            const sb3: DrawSeedBlock = {
+                level: 3001,
+                hash: "BLHistDay031111111111111111111111111111111111111111",
+                timestamp: "2027-01-04T00:00:05Z",
+            };
+            const publishedEntries = [
+                {
+                    address: G3,
+                    name: "Day 3 Entry",
+                    sealedAt: "2027-01-03T12:00:00Z",
+                    tagsAtCutoff: ["genuary27"],
+                    creators: [W1],
+                },
+            ];
+            const d1 = computeDayDraw({
+                day: 1,
+                seedBlock: sb1,
+                publishedEntries,
+                blockedAddresses: blAtDay1,
+                ineligibleAddresses: await getEffectiveIneligibleSet("2027-01-02T01:00:00Z"),
+                closedAt: "2027-01-02T01:00:00Z",
+            });
+            const d2 = computeDayDraw({
+                day: 2,
+                seedBlock: sb2,
+                publishedEntries,
+                blockedAddresses: await getEffectiveBlocklist("2027-01-03T01:00:00Z"),
+                ineligibleAddresses: await getEffectiveIneligibleSet("2027-01-03T01:00:00Z"),
+                priorResults: [d1],
+                closedAt: "2027-01-03T01:00:00Z",
+            });
+            const d3 = computeDayDraw({
+                day: 3,
+                seedBlock: sb3,
+                publishedEntries,
+                freeEntries: [W2],
+                blockedAddresses: blAtDay3,
+                ineligibleAddresses: await getEffectiveIneligibleSet("2027-01-04T01:00:00Z"),
+                priorResults: [d1, d2],
+                closedAt: "2027-01-04T01:00:00Z",
+            });
+            assert.ok(d3.eligible.includes(W1), "Day 3 must still include G3's creator W1");
+
+            writeFileSync(
+                join(dir, "chain.json"),
+                JSON.stringify({
+                    factories: [],
+                    seedBlocks: { 1: sb1, 2: sb2, 3: sb3 },
+                    publishedEntries,
+                }),
+            );
+            writeFileSync(join(dir, "blocklist.json"), JSON.stringify(blHistory));
+            writeFileSync(join(dir, "ineligible.json"), JSON.stringify(inelHistory));
+            writeFileSync(
+                join(dir, "free-entries", "day-3.json"),
+                JSON.stringify({ day: 3, addresses: [W2] }),
+            );
+            writeFileSync(join(dir, "results", "day-1.json"), JSON.stringify(d1));
+            writeFileSync(join(dir, "results", "day-2.json"), JSON.stringify(d2));
+            writeFileSync(join(dir, "results", "day-3.json"), JSON.stringify(d3));
+
+            const out = execFileSync(
+                "node",
+                ["scripts/genuary-draw.mjs", "--day", "3", "--offline", dir],
+                { encoding: "utf8" },
+            );
+            assert.ok(out.includes("Day 1: matches"), out);
+            assert.ok(out.includes("Day 2: matches"), out);
+            assert.ok(out.includes("Day 3: matches"), out);
+
+            // Tampering with Day 3's free-entries.json triggers exact hash mismatch message.
+            writeFileSync(
+                join(dir, "free-entries", "day-3.json"),
+                JSON.stringify({ day: 3, addresses: [W2, W3] }),
+            );
+            let failed = false;
+            try {
+                execFileSync("node", ["scripts/genuary-draw.mjs", "--day", "3", "--offline", dir], {
+                    encoding: "utf8",
+                });
+            } catch (e) {
+                failed = true;
+                const stdout = String((e as { stdout?: Buffer }).stdout ?? "");
+                assert.ok(
+                    stdout.includes("Day 3: free-entry list differs from the one drawn"),
+                    stdout,
+                );
+            }
+            assert.ok(failed, "expected CLI to fail when free-entry list hash mismatches");
+        } finally {
+            resetGenuaryStoreForTesting();
+            rmSync(dir, { recursive: true, force: true });
         }
     });
 

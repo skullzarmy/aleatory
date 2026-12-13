@@ -45,6 +45,7 @@ export interface GenuaryConsoleState {
     readonly entries: AdminGenuaryEntry[];
     readonly myBallots?: Partial<Record<GenuaryAwardId, StoredBallot>>;
     readonly prompts?: Record<number, StoredPrompt>;
+    readonly promptsPublishedAt?: string | null;
     readonly freeEntries?: Record<number, StoredDayFreeEntries>;
     readonly results?: Record<number, FrozenDrawResult>;
     readonly drawComparisons?: Record<number, DrawComparison>;

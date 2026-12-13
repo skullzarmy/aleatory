@@ -17,6 +17,7 @@ import {
     GENUARY_AWARDS,
     GENUARY_DAYS,
     GENUARY_FREE_ENTRY_COPY,
+    currentGenuaryDayTag,
     dayCutoffIso,
     formatTotalPoolLine,
     getGenuaryClockState,
@@ -28,9 +29,11 @@ import {
     getAllPayouts,
     getAllPicks,
     getGenuaryNow,
+    getPromptsPublishedAt,
     getRevealedPrompts,
     revealedThroughDay,
     safePublicRead,
+    type StoredPrompt,
 } from "@/lib/genuary-store";
 import { shortAddress } from "@/lib/utils";
 
@@ -89,15 +92,24 @@ export default async function GenuaryPage({
     const now = getGenuaryNow();
     const clock = getGenuaryClockState(now.getTime());
     const totalPoolLine = formatTotalPoolLine();
+    const dayTag = currentGenuaryDayTag(now.getTime());
 
-    // Before January 1, 2027 UTC: show the pre-event signage page unchanged.
+    // Before January 1, 2027 UTC: show the pre-event signage page with early prompts section.
     if (clock.phase === "before") {
+        const [{ data: revealedPrompts }, { data: promptsPublishedAt }] = await Promise.all([
+            safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
+            safePublicRead("hub:prompts-published-at", () => getPromptsPublishedAt(), null),
+        ]);
         return (
             <div className="pb-16 sm:pb-20">
                 <GenuaryHero />
                 <WhoItsForSection />
                 <PrizesSection totalPoolLine={totalPoolLine} />
-                <HowToEnter />
+                <HowToEnter dayTag={dayTag} />
+                <PreEventPromptsSection
+                    prompts={revealedPrompts}
+                    published={Boolean(promptsPublishedAt)}
+                />
                 <DayGrid revealedThroughDay={0} activeDay={null} />
                 <GenuaryFaq />
                 <OpenByDesignSection showChangesLink={false} />
@@ -109,6 +121,7 @@ export default async function GenuaryPage({
     const [
         { day: rawDay },
         { data: revealedPrompts },
+        { data: promptsPublishedAt },
         snapshot,
         { data: results },
         { data: picks },
@@ -116,11 +129,13 @@ export default async function GenuaryPage({
     ] = await Promise.all([
         searchParams,
         safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
+        safePublicRead("hub:prompts-published-at", () => getPromptsPublishedAt(), null),
         fetchGenuaryEntries().catch(() => ({ factories: [], entries: [], excluded: [] })),
         safePublicRead("hub:results", () => getAllDrawResults(), {}),
         safePublicRead("hub:picks", () => getAllPicks(), {}),
         safePublicRead("hub:payouts", () => getAllPayouts(), {}),
     ]);
+    const promptsPublished = Boolean(promptsPublishedAt);
 
     const maxRevealed = revealedThroughDay(now);
     const todayDay = clock.phase === "live" ? clock.day : null;
@@ -165,7 +180,7 @@ export default async function GenuaryPage({
         return {
             day: d,
             revealed,
-            promptTitle: revealed ? revealedPrompts[d]?.title : undefined,
+            promptTitle: revealed || promptsPublished ? revealedPrompts[d]?.title : undefined,
             entryCount: dayEntries.length,
             artistCount: uniqueArtists.size,
             drawWon: Boolean(results[d]?.winner),
@@ -199,7 +214,12 @@ export default async function GenuaryPage({
                 <GenuaryClosingCard />
             )}
 
-            <LiveDayGrid days={dayCards} selectedDay={selectedDay} todayDay={todayDay} />
+            <LiveDayGrid
+                days={dayCards}
+                selectedDay={selectedDay}
+                todayDay={todayDay}
+                promptsPublished={promptsPublished}
+            />
 
             {/* Day section */}
             <section
@@ -435,12 +455,80 @@ export default async function GenuaryPage({
             </section>
 
             <ParticipationTracker />
-            <HowToEnter />
+            <HowToEnter dayTag={dayTag} />
             <PrizesSection totalPoolLine={totalPoolLine} />
             <GenuaryFaq />
             <OpenByDesignSection showChangesLink />
             <CreditsSection />
         </div>
+    );
+}
+
+function PreEventPromptsSection({
+    prompts,
+    published,
+}: {
+    prompts: Readonly<Record<number, StoredPrompt>>;
+    published: boolean;
+}) {
+    return (
+        <section
+            id="prompts"
+            aria-labelledby="genuary-prompts-heading"
+            className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
+        >
+            <h2
+                id="genuary-prompts-heading"
+                className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+            >
+                The prompts
+            </h2>
+
+            {!published ? (
+                <p className="mt-3 text-base text-muted-foreground">The prompts are coming soon.</p>
+            ) : (
+                <>
+                    <p className="mt-2 text-sm text-muted-foreground sm:text-base">
+                        All 31 prompts are here so you can plan ahead. Make each one on its day.
+                    </p>
+                    <ol className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                        {Array.from({ length: GENUARY_DAYS }, (_, idx) => {
+                            const d = idx + 1;
+                            const p = prompts[d];
+                            return (
+                                <li
+                                    key={d}
+                                    className="rounded-xl border border-border bg-card-background px-4 py-3 text-sm"
+                                >
+                                    <span className="font-mono text-xs font-bold text-genuary">
+                                        Day {d}
+                                    </span>
+                                    <span className="mx-2 text-muted-foreground" aria-hidden="true">
+                                        ·
+                                    </span>
+                                    <span className="font-medium text-foreground">
+                                        {p?.title ?? `January ${d}`}
+                                    </span>
+                                    {p?.credit && (
+                                        <>
+                                            <span
+                                                className="mx-2 text-muted-foreground"
+                                                aria-hidden="true"
+                                            >
+                                                ·
+                                            </span>
+                                            <span className="text-xs text-muted-foreground">
+                                                {p.credit}
+                                            </span>
+                                        </>
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ol>
+                </>
+            )}
+        </section>
     );
 }
 

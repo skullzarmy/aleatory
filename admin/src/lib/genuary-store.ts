@@ -6,6 +6,7 @@
 import { CODE_BLOCKED_GENERATORS } from "@/lib/blocklist";
 import {
     compareAddresses,
+    filterActiveEntriesAt,
     isTezosWalletAddress,
     type FrozenDrawResult,
     type PayoutTransfer,
@@ -92,6 +93,7 @@ export const GENUARY_AWARDS: readonly GenuaryAwardSchedule[] = [
 
 export const GENUARY_STORE_KEYS = {
     prompts: "genuary27:prompts",
+    promptsPublishedAt: "genuary27:prompts-published-at",
     freeEntries: "genuary27:free-entries",
     results: "genuary27:results",
     legacyBallots: "genuary27:ballots",
@@ -143,38 +145,52 @@ export interface StoredPick {
     readonly splitWinners?: { readonly generator: string; readonly wallet: string }[];
 }
 
-export type PayoutStatus = "confirming" | "paid";
+export type PayoutStatus = "awaiting-signature" | "confirming" | "paid" | "needs-review";
 
 export interface StoredPayout {
     readonly status?: PayoutStatus;
     readonly transfers: PayoutTransfer[];
-    readonly opHash: string;
+    readonly preparedBy?: string;
+    readonly preparedAt?: string;
+    readonly expiresAt?: string;
+    readonly opHash?: string;
     readonly sender?: string;
-    readonly paidAt: string;
+    readonly paidAt?: string;
     readonly confirmedAt?: string;
+    readonly mismatchDetails?: string[];
+    readonly resolvedReason?: string;
+    readonly resolvedAt?: string;
 }
 
 export interface StoredBlocklistEntry {
     readonly reason: string;
     readonly addedAt: string;
+    readonly removedAt?: string;
+    readonly removedReason?: string;
 }
 
 export interface EffectiveBlocklistEntry {
     readonly address: string;
     readonly reason: string;
     readonly addedAt: string | null;
+    readonly removedAt?: string | null;
+    readonly removedReason?: string | null;
     readonly source: "code" | "console";
 }
 
 export interface StoredIneligibleEntry {
     readonly reason: string;
     readonly addedAt: string;
+    readonly removedAt?: string;
+    readonly removedReason?: string;
 }
 
 export interface EffectiveIneligibleEntry {
     readonly address: string;
     readonly reason: string;
     readonly addedAt: string | null;
+    readonly removedAt?: string | null;
+    readonly removedReason?: string | null;
     readonly source: "juror" | "console";
 }
 
@@ -500,6 +516,21 @@ async function hdelField(key: string, field: string): Promise<void> {
     memHashes.get(key)?.delete(field);
 }
 
+async function hsetFieldNx(key: string, field: string, value: unknown): Promise<boolean> {
+    await ensureMigrated();
+    const cfg = redisConfig();
+    const serialized = JSON.stringify(value);
+    if (cfg) {
+        const res = await redisCmd<number>(["HSETNX", key, field, serialized]);
+        return Number(res) === 1;
+    }
+    const map = memHashes.get(key) ?? new Map<string, string>();
+    if (map.has(field)) return false;
+    map.set(field, serialized);
+    memHashes.set(key, map);
+    return true;
+}
+
 async function hsetFieldCas(
     key: string,
     field: string,
@@ -563,6 +594,17 @@ export async function getAllPrompts(): Promise<Record<number, StoredPrompt>> {
         out[day] = credit ? { title: v.title.trim(), credit } : { title: v.title.trim() };
     }
     return out;
+}
+
+export async function getPromptsPublishedAt(): Promise<string | null> {
+    const raw = await kvGet(GENUARY_STORE_KEYS.promptsPublishedAt);
+    return typeof raw === "string" && Number.isFinite(Date.parse(raw)) ? raw : null;
+}
+
+export async function publishAllPrompts(publishedAtIso?: string): Promise<string> {
+    const iso = publishedAtIso ?? getGenuaryNow().toISOString();
+    await kvSet(GENUARY_STORE_KEYS.promptsPublishedAt, iso);
+    return iso;
 }
 
 export async function savePrompt(
@@ -666,6 +708,14 @@ export async function saveDrawResult(day: number, result: FrozenDrawResult): Pro
     await hsetField(GENUARY_STORE_KEYS.results, String(day), result);
 }
 
+/** Saves a frozen draw result only if no result exists for `day` (HSETNX). */
+export async function saveDrawResultIfAbsent(
+    day: number,
+    result: FrozenDrawResult,
+): Promise<boolean> {
+    return hsetFieldNx(GENUARY_STORE_KEYS.results, String(day), result);
+}
+
 export async function deleteDrawResult(day: number): Promise<void> {
     await hdelField(GENUARY_STORE_KEYS.results, String(day));
 }
@@ -721,8 +771,14 @@ export async function getAllPayouts(): Promise<Partial<Record<GenuaryAwardId, St
     const raw = await hgetAll(GENUARY_STORE_KEYS.payouts);
     const out: Partial<Record<GenuaryAwardId, StoredPayout>> = {};
     for (const [award, p] of Object.entries(raw)) {
-        if (!VALID_AWARD_SET.has(award) || !isRecord(p)) continue;
-        const status: PayoutStatus = p.status === "confirming" ? "confirming" : "paid";
+        if (!VALID_AWARD_SET.has(award) || !isRecord(p) || !Array.isArray(p.transfers)) continue;
+        const status: PayoutStatus =
+            p.status === "awaiting-signature" ||
+            p.status === "confirming" ||
+            p.status === "paid" ||
+            p.status === "needs-review"
+                ? p.status
+                : "paid";
         out[award as GenuaryAwardId] = {
             ...(p as unknown as StoredPayout),
             status,
@@ -735,6 +791,47 @@ export async function savePayout(award: GenuaryAwardId, payout: StoredPayout): P
     await hsetField(GENUARY_STORE_KEYS.payouts, award, payout);
 }
 
+/**
+ * Atomic CAS update on a single award's payout record so two concurrent
+ * `prepare` calls cannot both claim the same award.
+ */
+export async function mutatePayout<R>(
+    award: GenuaryAwardId,
+    mutator: (
+        current: StoredPayout | null,
+    ) => Promise<{ next: StoredPayout; result: R }> | { next: StoredPayout; result: R },
+    maxRetries = 8,
+): Promise<{ before: StoredPayout | null; after: StoredPayout; result: R }> {
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+        const expectedRaw = await hgetFieldRaw(GENUARY_STORE_KEYS.payouts, award);
+        const parsed = expectedRaw ? parseJsonSafe(expectedRaw) : null;
+        const current =
+            isRecord(parsed) && Array.isArray(parsed.transfers)
+                ? ({
+                      ...(parsed as unknown as StoredPayout),
+                      status:
+                          parsed.status === "awaiting-signature" ||
+                          parsed.status === "confirming" ||
+                          parsed.status === "paid" ||
+                          parsed.status === "needs-review"
+                              ? parsed.status
+                              : "paid",
+                  } as StoredPayout)
+                : null;
+        const { next, result } = await mutator(current);
+        const ok = await hsetFieldCas(
+            GENUARY_STORE_KEYS.payouts,
+            award,
+            expectedRaw,
+            JSON.stringify(next),
+        );
+        if (ok) {
+            return { before: current, after: next, result };
+        }
+    }
+    throw new StoreUnavailableError(STORE_UNAVAILABLE_MESSAGE);
+}
+
 export async function deletePayout(award: GenuaryAwardId): Promise<void> {
     await hdelField(GENUARY_STORE_KEYS.payouts, award);
 }
@@ -744,20 +841,51 @@ export async function getBlocklistAdditions(): Promise<Record<string, StoredBloc
     const out: Record<string, StoredBlocklistEntry> = {};
     for (const [addr, v] of Object.entries(raw)) {
         if (!KT1_RE.test(addr) || !isRecord(v) || typeof v.reason !== "string") continue;
-        out[addr] = { reason: v.reason, addedAt: String(v.addedAt ?? "") };
+        out[addr] = {
+            reason: v.reason,
+            addedAt: String(v.addedAt ?? ""),
+            ...(typeof v.removedAt === "string" && v.removedAt ? { removedAt: v.removedAt } : {}),
+            ...(typeof v.removedReason === "string" && v.removedReason
+                ? { removedReason: v.removedReason }
+                : {}),
+        };
     }
     return out;
 }
 
-export async function saveBlocklistAddition(address: string, reason: string): Promise<void> {
+export async function saveBlocklistAddition(
+    address: string,
+    reason: string,
+    addedAtIso?: string,
+): Promise<void> {
     await hsetField(GENUARY_STORE_KEYS.blocklist, address, {
         reason: reason.trim(),
-        addedAt: new Date().toISOString(),
+        addedAt: addedAtIso ?? getGenuaryNow().toISOString(),
     });
 }
 
-export async function deleteBlocklistAddition(address: string): Promise<void> {
-    await hdelField(GENUARY_STORE_KEYS.blocklist, address);
+/** Keeps historical record by setting `removedAt` and `removedReason`. */
+export async function markBlocklistRemoved(
+    address: string,
+    removedReason: string,
+    removedAtIso?: string,
+): Promise<StoredBlocklistEntry | null> {
+    const existing = (await getBlocklistAdditions())[address];
+    if (!existing) return null;
+    const updated: StoredBlocklistEntry = {
+        ...existing,
+        removedAt: removedAtIso ?? getGenuaryNow().toISOString(),
+        removedReason: removedReason.trim() || "Removed",
+    };
+    await hsetField(GENUARY_STORE_KEYS.blocklist, address, updated);
+    return updated;
+}
+
+export async function deleteBlocklistAddition(
+    address: string,
+    removedReason = "Removed",
+): Promise<void> {
+    await markBlocklistRemoved(address, removedReason);
 }
 
 export async function getEffectiveBlocklistEntries(): Promise<EffectiveBlocklistEntry[]> {
@@ -776,15 +904,19 @@ export async function getEffectiveBlocklistEntries(): Promise<EffectiveBlocklist
             address: addr,
             reason: entry.reason,
             addedAt: entry.addedAt,
+            ...(entry.removedAt ? { removedAt: entry.removedAt } : {}),
+            ...(entry.removedReason ? { removedReason: entry.removedReason } : {}),
             source: "console",
         });
     }
     return [...map.values()].sort((a, b) => compareAddresses(a.address, b.address));
 }
 
-export async function getEffectiveBlocklistSet(): Promise<ReadonlySet<string>> {
+export async function getEffectiveBlocklistSet(
+    atIso?: string | null,
+): Promise<ReadonlySet<string>> {
     const list = await getEffectiveBlocklistEntries();
-    return new Set(list.map((e) => e.address));
+    return new Set(filterActiveEntriesAt(list, atIso ?? null));
 }
 
 export async function getIneligibleAdditions(): Promise<Record<string, StoredIneligibleEntry>> {
@@ -792,20 +924,51 @@ export async function getIneligibleAdditions(): Promise<Record<string, StoredIne
     const out: Record<string, StoredIneligibleEntry> = {};
     for (const [addr, v] of Object.entries(raw)) {
         if (!isTezosWalletAddress(addr) || !isRecord(v) || typeof v.reason !== "string") continue;
-        out[addr] = { reason: v.reason, addedAt: String(v.addedAt ?? "") };
+        out[addr] = {
+            reason: v.reason,
+            addedAt: String(v.addedAt ?? ""),
+            ...(typeof v.removedAt === "string" && v.removedAt ? { removedAt: v.removedAt } : {}),
+            ...(typeof v.removedReason === "string" && v.removedReason
+                ? { removedReason: v.removedReason }
+                : {}),
+        };
     }
     return out;
 }
 
-export async function saveIneligibleAddition(address: string, reason: string): Promise<void> {
+export async function saveIneligibleAddition(
+    address: string,
+    reason: string,
+    addedAtIso?: string,
+): Promise<void> {
     await hsetField(GENUARY_STORE_KEYS.ineligible, address, {
         reason: reason.trim(),
-        addedAt: new Date().toISOString(),
+        addedAt: addedAtIso ?? getGenuaryNow().toISOString(),
     });
 }
 
-export async function deleteIneligibleAddition(address: string): Promise<void> {
-    await hdelField(GENUARY_STORE_KEYS.ineligible, address);
+/** Keeps historical record by setting `removedAt` and `removedReason`. */
+export async function markIneligibleRemoved(
+    address: string,
+    removedReason: string,
+    removedAtIso?: string,
+): Promise<StoredIneligibleEntry | null> {
+    const existing = (await getIneligibleAdditions())[address];
+    if (!existing) return null;
+    const updated: StoredIneligibleEntry = {
+        ...existing,
+        removedAt: removedAtIso ?? getGenuaryNow().toISOString(),
+        removedReason: removedReason.trim() || "Removed",
+    };
+    await hsetField(GENUARY_STORE_KEYS.ineligible, address, updated);
+    return updated;
+}
+
+export async function deleteIneligibleAddition(
+    address: string,
+    removedReason = "Removed",
+): Promise<void> {
+    await markIneligibleRemoved(address, removedReason);
 }
 
 export async function getEffectiveIneligibleEntries(): Promise<EffectiveIneligibleEntry[]> {
@@ -824,15 +987,19 @@ export async function getEffectiveIneligibleEntries(): Promise<EffectiveIneligib
             address: addr,
             reason: entry.reason,
             addedAt: entry.addedAt,
+            ...(entry.removedAt ? { removedAt: entry.removedAt } : {}),
+            ...(entry.removedReason ? { removedReason: entry.removedReason } : {}),
             source: "console",
         });
     }
     return [...map.values()].sort((a, b) => compareAddresses(a.address, b.address));
 }
 
-export async function getEffectiveIneligibleSet(): Promise<ReadonlySet<string>> {
+export async function getEffectiveIneligibleSet(
+    atIso?: string | null,
+): Promise<ReadonlySet<string>> {
     const entries = await getEffectiveIneligibleEntries();
-    return new Set(entries.map((e) => e.address));
+    return new Set(filterActiveEntriesAt(entries, atIso ?? null));
 }
 
 export async function getJurors(): Promise<string[]> {

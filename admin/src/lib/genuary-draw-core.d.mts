@@ -71,6 +71,9 @@ export interface FrozenDrawResult {
     readonly prizeTez: number;
     readonly rolloverInTez: number;
     readonly rolledTo: DrawRolloverTarget | null;
+    readonly freeEntriesHash?: string;
+    readonly appliedBlocklist?: string[];
+    readonly appliedIneligible?: string[];
 }
 
 export interface JuryBallotInput {
@@ -115,6 +118,20 @@ export interface PayoutTransfer {
 
 export declare function isTezosWalletAddress(value: unknown): boolean;
 export declare function compareAddresses(a: string, b: string): number;
+export declare function computeFreeEntriesHash(
+    freeEntries?: readonly (FreeEntryInput | string)[],
+): string;
+export declare function filterActiveEntriesAt(
+    entries?: readonly (
+        | string
+        | {
+              readonly address: string;
+              readonly addedAt?: string | null;
+              readonly removedAt?: string | null;
+          }
+    )[],
+    atIso?: string | null,
+): string[];
 export declare function stateLevelForCutoff(cutoffLevel: number): number;
 export declare function compareDrawResults(
     computed: FrozenDrawResult | null | undefined,

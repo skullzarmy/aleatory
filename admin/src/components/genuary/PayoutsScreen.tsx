@@ -4,8 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useWallet } from "@/context/WalletContext";
 import { tzktLink } from "@/lib/config";
+import type { PayoutTransfer } from "@/lib/genuary-draw-core.mjs";
 import type { GenuaryAwardId } from "@/lib/genuary-store";
 import type { GenuaryConsoleState } from "./types";
+
+function minutesRemaining(expiresAt?: string): number {
+    if (!expiresAt) return 0;
+    const ms = Date.parse(expiresAt) - Date.now();
+    return Math.max(0, Math.ceil(ms / 60_000));
+}
 
 export function PayoutsScreen({
     state,
@@ -16,6 +23,9 @@ export function PayoutsScreen({
 }) {
     const { sendBatchTransfers, address, connect } = useWallet();
     const [confirmAward, setConfirmAward] = useState<GenuaryAwardId | null>(null);
+    const [resolveAward, setResolveAward] = useState<GenuaryAwardId | null>(null);
+    const [resolveOutcome, setResolveOutcome] = useState<"paid" | "clear">("paid");
+    const [resolveReason, setResolveReason] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [errorDetails, setErrorDetails] = useState<string[]>([]);
@@ -41,7 +51,7 @@ export function PayoutsScreen({
                     return;
                 }
                 if (body.payout?.status === "paid") {
-                    setNotice(`Payout confirmed on chain: ${body.payout.opHash ?? ""}`);
+                    setNotice(`Paid: ${body.payout.opHash ?? ""}`);
                     await onRefresh();
                 }
             } catch {
@@ -69,24 +79,38 @@ export function PayoutsScreen({
         setError(null);
         setErrorDetails([]);
         setNotice(null);
-        const transfers = state.plannedPayouts?.[awardId] ?? [];
-        if (transfers.length === 0) {
-            setError("No transfers queued for this award.");
-            setConfirmAward(null);
-            return;
-        }
         setBusy(true);
         try {
+            // 1. Server locks the batch as "awaiting-signature" and returns the exact list to sign.
+            const prepRes = await fetch("/api/genuary/payouts/prepare", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ award: awardId }),
+            });
+            const prepBody = (await prepRes.json()) as {
+                error?: string;
+                transfers?: PayoutTransfer[];
+            };
+            if (!prepRes.ok || !Array.isArray(prepBody.transfers)) {
+                setError(prepBody.error ?? "Could not prepare payout batch.");
+                await onRefresh();
+                return;
+            }
+            const lockedTransfers = prepBody.transfers;
+
+            // 2. Sign the exact server-returned transfer list.
             if (!address) {
                 await connect();
             }
             const opHash = await sendBatchTransfers(
-                transfers.map((t) => ({ to: t.recipient, amountMutez: t.amountMutez })),
+                lockedTransfers.map((t) => ({ to: t.recipient, amountMutez: t.amountMutez })),
             );
+
+            // 3. Record the opHash against the awaiting-signature record.
             const res = await fetch("/api/genuary/payouts", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ award: awardId, transfers, opHash }),
+                body: JSON.stringify({ award: awardId, opHash }),
             });
             const body = (await res.json()) as {
                 error?: string;
@@ -94,27 +118,67 @@ export function PayoutsScreen({
                 payout?: { status?: string };
             };
             if (!res.ok) {
-                setError(body.error ?? `Transaction sent (${opHash}) but failed to save record.`);
+                setError(body.error ?? `Transaction sent (${opHash}) but verification failed.`);
                 setErrorDetails(Array.isArray(body.details) ? body.details : []);
+                await onRefresh();
                 return;
             }
             if (body.payout?.status === "paid") {
-                setNotice(`Payout confirmed on chain for ${awardId}: ${opHash}`);
+                setNotice(`Paid for ${awardId}: ${opHash}`);
             } else {
-                setNotice(`Payout submitted (${opHash}). Waiting for chain confirmation…`);
+                setNotice(`Confirming on chain: ${opHash}`);
             }
             await onRefresh();
         } catch (err) {
             setError(err instanceof Error ? err.message : "Payout batch failed.");
+            await onRefresh();
         } finally {
             setBusy(false);
             setConfirmAward(null);
         }
     }
 
+    async function handleResolve(awardId: GenuaryAwardId) {
+        setError(null);
+        setErrorDetails([]);
+        setNotice(null);
+        if (!resolveReason.trim()) {
+            setError("A reason is required to resolve a payout.");
+            return;
+        }
+        setBusy(true);
+        try {
+            const res = await fetch("/api/genuary/payouts/resolve", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    award: awardId,
+                    outcome: resolveOutcome,
+                    reason: resolveReason.trim(),
+                }),
+            });
+            const body = (await res.json()) as { error?: string };
+            if (!res.ok) {
+                setError(body.error ?? "Could not resolve payout.");
+                return;
+            }
+            setResolveReason("");
+            setNotice(
+                resolveOutcome === "paid"
+                    ? `Marked ${awardId} payout as Paid.`
+                    : `Cleared ${awardId} payout record.`,
+            );
+            await onRefresh();
+        } finally {
+            setBusy(false);
+            setResolveAward(null);
+        }
+    }
+
     const activeAward = state.awards.find((a) => a.id === confirmAward);
     const activeTransfers = confirmAward ? (state.plannedPayouts?.[confirmAward] ?? []) : [];
     const activeTotalTez = activeTransfers.reduce((s, t) => s + t.amountMutez, 0) / 1_000_000;
+    const activeResolveAward = state.awards.find((a) => a.id === resolveAward);
 
     return (
         <div className="space-y-6">
@@ -137,12 +201,23 @@ export function PayoutsScreen({
             )}
 
             {state.awards.map((award) => {
-                const paid = state.payouts?.[award.id];
+                const record = state.payouts?.[award.id];
                 const readiness = state.payoutReadiness?.[award.id];
-                const transfers = paid ? paid.transfers : (state.plannedPayouts?.[award.id] ?? []);
+                const transfers = record
+                    ? record.transfers
+                    : (state.plannedPayouts?.[award.id] ?? []);
                 const totalTez = transfers.reduce((s, t) => s + t.amountMutez, 0) / 1_000_000;
-                const isConfirming = paid?.status === "confirming";
-                const isPaid = paid?.status === "paid";
+
+                const isPaid = record?.status === "paid";
+                const isConfirming = record?.status === "confirming";
+                const isNeedsReview = record?.status === "needs-review";
+                const isAwaiting = record?.status === "awaiting-signature";
+                const minsLeft = isAwaiting ? minutesRemaining(record?.expiresAt) : 0;
+                const awaitingExpired = isAwaiting && minsLeft <= 0;
+                const canPrepare =
+                    (!record || awaitingExpired) &&
+                    Boolean(readiness?.ready) &&
+                    transfers.length > 0;
 
                 return (
                     <section key={award.id} className="card space-y-4">
@@ -154,25 +229,36 @@ export function PayoutsScreen({
                                     {transfers.length} transfer{transfers.length === 1 ? "" : "s"})
                                 </p>
                             </div>
-                            {isPaid && paid ? (
-                                <a
-                                    href={tzktLink(paid.opHash)}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="rounded border border-ok/60 bg-ok/10 px-2.5 py-1 font-mono text-xs font-semibold text-ok underline"
-                                >
-                                    Paid · {paid.opHash.slice(0, 12)}…
-                                </a>
-                            ) : isConfirming && paid ? (
-                                <div className="flex items-center gap-2">
+                            {isPaid && record ? (
+                                record.opHash ? (
                                     <a
-                                        href={tzktLink(paid.opHash)}
+                                        href={tzktLink(record.opHash)}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="rounded border border-warn/60 bg-warn/10 px-2.5 py-1 font-mono text-xs font-semibold text-warn underline"
+                                        className="rounded border border-ok/60 bg-ok/10 px-2.5 py-1 font-mono text-xs font-semibold text-ok underline"
                                     >
-                                        Confirming · {paid.opHash.slice(0, 12)}…
+                                        Paid · {record.opHash.slice(0, 12)}…
                                     </a>
+                                ) : (
+                                    <span className="rounded border border-ok/60 bg-ok/10 px-2.5 py-1 text-xs font-semibold text-ok">
+                                        Paid
+                                    </span>
+                                )
+                            ) : isConfirming && record ? (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="rounded border border-warn/60 bg-warn/10 px-2.5 py-1 text-xs font-semibold text-warn">
+                                        Confirming on chain
+                                    </span>
+                                    {record.opHash && (
+                                        <a
+                                            href={tzktLink(record.opHash)}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="font-mono text-xs text-dim underline hover:text-fg"
+                                        >
+                                            {record.opHash.slice(0, 12)}…
+                                        </a>
+                                    )}
                                     <button
                                         type="button"
                                         onClick={() => void checkConfirming(award.id)}
@@ -181,7 +267,24 @@ export function PayoutsScreen({
                                         Check now
                                     </button>
                                 </div>
-                            ) : readiness?.ready && transfers.length > 0 ? (
+                            ) : isNeedsReview && record ? (
+                                <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => {
+                                        setResolveOutcome("paid");
+                                        setResolveReason("");
+                                        setResolveAward(award.id);
+                                    }}
+                                    className="btn btn-go text-xs"
+                                >
+                                    Mark resolved
+                                </button>
+                            ) : isAwaiting && !awaitingExpired ? (
+                                <span className="rounded border border-warn/60 bg-warn/10 px-2.5 py-1 text-xs font-semibold text-warn">
+                                    Awaiting signature (expires in {minsLeft} min)
+                                </span>
+                            ) : canPrepare ? (
                                 <button
                                     type="button"
                                     disabled={busy}
@@ -193,7 +296,32 @@ export function PayoutsScreen({
                             ) : null}
                         </div>
 
-                        {!paid && readiness && !readiness.ready ? (
+                        {isNeedsReview && record && (
+                            <div
+                                role="alert"
+                                className="rounded-lg border border-bad/60 bg-bad/10 p-3 text-xs text-bad"
+                            >
+                                <p className="font-semibold">
+                                    Needs review:{" "}
+                                    {(record.mismatchDetails ?? ["Operation mismatch"]).join(" ")}
+                                </p>
+                                {record.opHash && (
+                                    <p className="mt-1 font-mono">
+                                        Op:{" "}
+                                        <a
+                                            href={tzktLink(record.opHash)}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="underline"
+                                        >
+                                            {record.opHash}
+                                        </a>
+                                    </p>
+                                )}
+                            </div>
+                        )}
+
+                        {!record && readiness && !readiness.ready ? (
                             <p className="text-sm text-dim">{readiness.message}</p>
                         ) : transfers.length === 0 ? (
                             <p className="text-sm text-dim">
@@ -239,8 +367,8 @@ export function PayoutsScreen({
 
             <ConfirmDialog
                 open={confirmAward !== null}
-                title={`Sign ${activeAward?.label ?? ""} payout batch?`}
-                message={`Send ${activeTransfers.length} transfer(s) totaling ${activeTotalTez.toFixed(6).replace(/\.?0+$/, "")} tez in one batch transaction from your connected wallet?`}
+                title={`Prepare and sign ${activeAward?.label ?? ""} payout?`}
+                message={`Lock ${activeTransfers.length} transfer(s) totaling ${activeTotalTez.toFixed(6).replace(/\.?0+$/, "")} tez on the server and sign one batch transaction from your connected wallet?`}
                 confirmLabel="Review and sign"
                 busy={busy}
                 onCancel={() => setConfirmAward(null)}
@@ -248,6 +376,59 @@ export function PayoutsScreen({
                     if (confirmAward) return handleExecutePayout(confirmAward);
                 }}
             />
+
+            <ConfirmDialog
+                open={resolveAward !== null}
+                title={`Mark ${activeResolveAward?.label ?? ""} payout resolved?`}
+                message="Choose how to resolve this flagged payout and record a reason in the audit log."
+                confirmLabel="Mark resolved"
+                busy={busy}
+                confirmDisabled={!resolveReason.trim()}
+                onCancel={() => setResolveAward(null)}
+                onConfirm={() => {
+                    if (resolveAward) return handleResolve(resolveAward);
+                }}
+            >
+                <div className="space-y-3">
+                    <fieldset className="space-y-2">
+                        <legend className="label">Resolution</legend>
+                        <label className="flex items-center gap-2 text-sm text-fg">
+                            <input
+                                type="radio"
+                                name="resolve-outcome"
+                                value="paid"
+                                checked={resolveOutcome === "paid"}
+                                onChange={() => setResolveOutcome("paid")}
+                            />
+                            Mark as Paid (transfer went out or was fixed by hand)
+                        </label>
+                        <label className="flex items-center gap-2 text-sm text-fg">
+                            <input
+                                type="radio"
+                                name="resolve-outcome"
+                                value="clear"
+                                checked={resolveOutcome === "clear"}
+                                onChange={() => setResolveOutcome("clear")}
+                            />
+                            Clear record (nothing was sent; allow a fresh payout)
+                        </label>
+                    </fieldset>
+                    <div>
+                        <label htmlFor="resolve-reason" className="label block">
+                            Reason (required)
+                        </label>
+                        <input
+                            id="resolve-reason"
+                            type="text"
+                            required
+                            value={resolveReason}
+                            onChange={(e) => setResolveReason(e.target.value)}
+                            placeholder="Verified manual top-up opHash…"
+                            className="field mt-1"
+                        />
+                    </div>
+                </div>
+            </ConfirmDialog>
         </div>
     );
 }

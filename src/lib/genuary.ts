@@ -269,7 +269,7 @@ export const GENUARY = {
             },
             {
                 number: "2",
-                title: `Add the tag ${GENUARY_TAG}.`,
+                title: `Add two tags: ${GENUARY_TAG} and the day, like day-01.`,
                 body: "",
             },
             {
@@ -278,10 +278,10 @@ export const GENUARY = {
                 body: "",
             },
         ] as readonly GenuaryStep[],
-        exampleLabel: "Click to copy",
-        exampleTags: [GENUARY_TAG] as const,
+        exampleLabel: "Your two tags",
+        exampleTags: [GENUARY_TAG, "day-01"] as const,
         tipLabel: "Tip",
-        tip: "your piece counts for the UTC day you publish it. A day tag like day-01 is optional and helps people browse.",
+        tip: "use the day you publish, in UTC. If the day tag doesn't match, your piece still counts for the day it was published.",
         freeEntry: GENUARY_FREE_ENTRY_COPY,
     },
 
@@ -325,7 +325,7 @@ export const GENUARY = {
             {
                 id: "entry",
                 question: "What counts as an entry?",
-                answer: `Any generator published on ${BRAND.name} in January (UTC) with the ${GENUARY_TAG} tag. It counts once, for the UTC day it's published, as recorded on chain. A day tag like day-07 is optional and only helps people browse. Collaborations credit every confirmed creator. Generators on our blocklist don't count.`,
+                answer: `Any generator published on ${BRAND.name} in January (UTC) with the ${GENUARY_TAG} tag. Add the day tag too, like day-07, so entries are easy to browse. Which day a piece counts for is set by when it's published, as recorded on chain. Collaborations credit every confirmed creator. Generators on our blocklist don't count.`,
                 link: {
                     label: "Read the entry spec",
                     href: "/docs/genuary-tags",
@@ -398,6 +398,17 @@ export function formatDayTag(day: number): string {
         throw new RangeError(`Genuary day must be an integer between 1 and ${GENUARY_DAYS}`);
     }
     return `${GENUARY_DAY_PREFIX}${String(day).padStart(2, "0")}`;
+}
+
+/**
+ * Current day tag for the `/genuary` two-tag helper:
+ * `day-01` before Jan 1 UTC, today's UTC day during January, `day-31` after Jan 31.
+ */
+export function currentGenuaryDayTag(nowMs: number = Date.now()): string {
+    const clock = getGenuaryClockState(nowMs);
+    if (clock.phase === "before") return formatDayTag(1);
+    if (clock.phase === "after") return formatDayTag(GENUARY_DAYS);
+    return formatDayTag(clock.day);
 }
 
 /** Returns true when normalized TZIP-21 tags include `genuary27` (case-insensitive, 10-tag cap). */
