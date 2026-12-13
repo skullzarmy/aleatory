@@ -265,7 +265,7 @@ const LUA_HSET_CAS =
 function warnMalformedOnce(key: string, detail: string) {
     if (loggedMalformed.has(key)) return;
     loggedMalformed.add(key);
-    console.warn(`[genuary-store] ignoring malformed data for ${key}: ${detail}`);
+    console.warn("[genuary-store] ignoring malformed data for %s: %s", key, detail);
 }
 
 export function requiresPersistentStore(): boolean {
@@ -351,7 +351,7 @@ function getActiveRedis() {
 
 function wrapRedisError(op: string, key: string, err: unknown): never {
     if (err instanceof StoreUnavailableError) throw err;
-    console.error(`[genuary-store] ${op} failed for ${key}:`, err);
+    console.error("[genuary-store] %s failed for %s:", op, key, err);
     throw new StoreUnavailableError(STORE_UNAVAILABLE_MESSAGE, { cause: err });
 }
 
