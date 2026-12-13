@@ -13,7 +13,7 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: "Admin session required." }, { status: 403 });
         }
 
-        let body: { award?: unknown };
+        let body: { award?: unknown; replace?: unknown };
         try {
             body = (await request.json()) as typeof body;
         } catch {
@@ -26,7 +26,9 @@ export async function POST(request: Request) {
         }
 
         try {
-            const payout = await prepareAwardPayout(awardId, session.address);
+            const payout = await prepareAwardPayout(awardId, session.address, {
+                replace: body.replace === true,
+            });
             const exportBatch = buildPayoutExportBatch(awardId, payout);
             return NextResponse.json({
                 ok: true,

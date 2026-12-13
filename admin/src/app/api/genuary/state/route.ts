@@ -30,7 +30,7 @@ import {
     getIneligibleAdditions,
     getJurorEntries,
     getJurors,
-    getPayoutWalletAddress,
+    getPayoutWalletConfig,
     getPromptsPublishedAt,
     type GenuaryAwardId,
     type GenuaryAwardSchedule,
@@ -206,7 +206,9 @@ export async function GET() {
             payouts,
             forfeitList,
         );
-        const payoutWallet = getPayoutWalletAddress();
+        const payoutWalletConfig = getPayoutWalletConfig();
+        const payoutWallet = payoutWalletConfig.address;
+        const payoutWalletError = payoutWalletConfig.error;
 
         for (const award of awards) {
             const awardEntries = filterEligibleAwardEntries(
@@ -276,6 +278,7 @@ export async function GET() {
             windowStartIso,
             rehearsal,
             payoutWallet,
+            payoutWalletError,
             pendingGrandCarryoverTez,
             todayDay,
             nextAction,

@@ -340,14 +340,34 @@ export function buildDayEntrants({
     return { entrants, exclusions, matchingEntries };
 }
 
+function isForfeitActiveAtClose(forfeit, closedAtMs) {
+    if (!forfeit) return false;
+    if (!Number.isFinite(closedAtMs)) return true;
+    const forfeitedMs =
+        typeof forfeit.forfeitedAt === "string" && forfeit.forfeitedAt
+            ? Date.parse(forfeit.forfeitedAt)
+            : Number.NaN;
+    if (!Number.isFinite(forfeitedMs)) return true;
+    return forfeitedMs < closedAtMs;
+}
+
 /**
  * Counts prior daily draw wins per wallet and computes rolled-in tez from
  * empty preceding days and any forfeited prizes routed to `upToDay`.
+ * When `closedAt` is provided, a forfeit removes the prior win from the 2-win
+ * cap (and rolls in) only when `forfeitedAt` is earlier than `closedAt`.
  */
-export function summarizePriorResults(priorResults = [], upToDay, forfeits = []) {
+export function summarizePriorResults(
+    priorResults = [],
+    upToDay,
+    forfeits = [],
+    closedAt = null,
+) {
     const winsByWallet = new Map();
     const byDay = new Map();
     const forfeitByDay = new Map();
+    const closedAtMs =
+        typeof closedAt === "string" && closedAt ? Date.parse(closedAt) : Number.NaN;
 
     for (const f of forfeits ?? []) {
         if (f && typeof f.day === "number") forfeitByDay.set(f.day, f);
@@ -359,7 +379,8 @@ export function summarizePriorResults(priorResults = [], upToDay, forfeits = [])
         if (r.forfeit && !forfeitByDay.has(r.day)) {
             forfeitByDay.set(r.day, { day: r.day, ...r.forfeit });
         }
-        const forfeited = Boolean(r.forfeit || forfeitByDay.has(r.day));
+        const forfeitRecord = r.forfeit ?? forfeitByDay.get(r.day) ?? null;
+        const forfeited = isForfeitActiveAtClose(forfeitRecord, closedAtMs);
         if (typeof r.winner === "string" && r.winner && !forfeited) {
             winsByWallet.set(r.winner, (winsByWallet.get(r.winner) ?? 0) + 1);
         }
@@ -376,6 +397,7 @@ export function summarizePriorResults(priorResults = [], upToDay, forfeits = [])
 
     for (const f of forfeitByDay.values()) {
         if (
+            isForfeitActiveAtClose(f, closedAtMs) &&
             f.destination?.kind === "day" &&
             f.destination.day === upToDay &&
             typeof f.amountTez === "number" &&
@@ -425,7 +447,12 @@ export function computeDayDraw({
         blockedAddresses: blocked,
         windowStartIso,
     });
-    const { winsByWallet, rolloverInTez } = summarizePriorResults(priorResults, day, forfeits);
+    const { winsByWallet, rolloverInTez } = summarizePriorResults(
+        priorResults,
+        day,
+        forfeits,
+        closedAt,
+    );
 
     const eligible = [];
     const allExclusions = [...exclusions];

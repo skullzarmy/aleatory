@@ -35,6 +35,9 @@ export function PayoutsScreen({
 }) {
     const { sendBatchTransfers, address, connect } = useWallet();
     const [confirmAward, setConfirmAward] = useState<GenuaryAwardId | null>(null);
+    const [replaceAward, setReplaceAward] = useState<GenuaryAwardId | null>(null);
+    const [cancelAward, setCancelAward] = useState<GenuaryAwardId | null>(null);
+    const [cancelReason, setCancelReason] = useState("");
     const [resolveAward, setResolveAward] = useState<GenuaryAwardId | null>(null);
     const [resolveOutcome, setResolveOutcome] = useState<"paid" | "clear">("paid");
     const [resolveReason, setResolveReason] = useState("");
@@ -44,9 +47,14 @@ export function PayoutsScreen({
     const [errorDetails, setErrorDetails] = useState<string[]>([]);
     const [notice, setNotice] = useState<string | null>(null);
 
-    const configuredPayoutWallet = state.payoutWallet || state.session.address;
+    const payoutWalletError = state.payoutWalletError ?? null;
+    const configuredPayoutWallet = payoutWalletError
+        ? ""
+        : state.payoutWallet || state.session.address;
     const canDirectSign = Boolean(
-        configuredPayoutWallet && state.session.address === configuredPayoutWallet,
+        !payoutWalletError &&
+            configuredPayoutWallet &&
+            state.session.address === configuredPayoutWallet,
     );
 
     const checkConfirming = useCallback(
@@ -93,7 +101,7 @@ export function PayoutsScreen({
         return () => clearInterval(timer);
     }, [confirmingAwards.join(","), checkConfirming]);
 
-    async function handlePrepareExport(awardId: GenuaryAwardId) {
+    async function handlePrepareExport(awardId: GenuaryAwardId, replace = false) {
         setError(null);
         setErrorDetails([]);
         setNotice(null);
@@ -102,7 +110,7 @@ export function PayoutsScreen({
             const prepRes = await fetch("/api/genuary/payouts/prepare", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ award: awardId }),
+                body: JSON.stringify({ award: awardId, ...(replace ? { replace: true } : {}) }),
             });
             const prepBody = (await prepRes.json()) as {
                 error?: string;
@@ -122,6 +130,32 @@ export function PayoutsScreen({
             setError(err instanceof Error ? err.message : "Could not prepare payout batch.");
         } finally {
             setBusy(false);
+            setReplaceAward(null);
+        }
+    }
+
+    async function handleCancelBatch(awardId: GenuaryAwardId) {
+        setError(null);
+        setErrorDetails([]);
+        setNotice(null);
+        setBusy(true);
+        try {
+            const res = await fetch("/api/genuary/payouts/cancel", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ award: awardId, reason: cancelReason.trim() }),
+            });
+            const body = (await res.json()) as { error?: string };
+            if (!res.ok) {
+                setError(body.error ?? "Could not cancel payout batch.");
+                return;
+            }
+            setCancelReason("");
+            setNotice(`Cancelled open payout batch for ${awardId}.`);
+            await onRefresh();
+        } finally {
+            setBusy(false);
+            setCancelAward(null);
         }
     }
 
@@ -267,29 +301,43 @@ export function PayoutsScreen({
     const activeAward = state.awards.find((a) => a.id === confirmAward);
     const activeTransfers = confirmAward ? (state.plannedPayouts?.[confirmAward] ?? []) : [];
     const activeTotalTez = activeTransfers.reduce((s, t) => s + t.amountMutez, 0) / 1_000_000;
+    const activeReplaceAward = state.awards.find((a) => a.id === replaceAward);
+    const activeCancelAward = state.awards.find((a) => a.id === cancelAward);
     const activeResolveAward = state.awards.find((a) => a.id === resolveAward);
 
     return (
         <div className="space-y-6">
-            <section className="card space-y-2 text-sm">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <div>
-                        <p className="label">Configured payout wallet</p>
-                        <p className="mt-0.5 font-mono text-xs text-fg">{configuredPayoutWallet}</p>
-                    </div>
-                    <span className="rounded border border-line px-2 py-0.5 text-xs text-dim">
-                        {canDirectSign
-                            ? "Matches signed-in admin (one-step sign or export)"
-                            : "External payout wallet (export batch and confirm by hash)"}
-                    </span>
+            {payoutWalletError ? (
+                <div
+                    role="alert"
+                    className="card space-y-1 border-bad/60 bg-bad/10 text-sm text-bad"
+                >
+                    <p className="font-semibold">Payout wallet configuration error</p>
+                    <p>{payoutWalletError}</p>
                 </div>
-                {(state.pendingGrandCarryoverTez ?? 0) > 0 && (
-                    <p className="text-xs text-warn">
-                        Kept Day 31 rollover ({state.pendingGrandCarryoverTez} tez from declined
-                        grand prize) will carry into the next payout recorded by the console.
-                    </p>
-                )}
-            </section>
+            ) : (
+                <section className="card space-y-2 text-sm">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <div>
+                            <p className="label">Configured payout wallet</p>
+                            <p className="mt-0.5 font-mono text-xs text-fg">
+                                {configuredPayoutWallet}
+                            </p>
+                        </div>
+                        <span className="rounded border border-line px-2 py-0.5 text-xs text-dim">
+                            {canDirectSign
+                                ? "Matches signed-in admin (one-step sign or export)"
+                                : "External payout wallet (export batch and confirm by hash)"}
+                        </span>
+                    </div>
+                    {(state.pendingGrandCarryoverTez ?? 0) > 0 && (
+                        <p className="text-xs text-warn">
+                            Kept Day 31 rollover ({state.pendingGrandCarryoverTez} tez from declined
+                            grand prize) will carry into the next payout recorded by the console.
+                        </p>
+                    )}
+                </section>
+            )}
 
             {error && (
                 <div role="alert" className="card space-y-2 border-bad/60 text-sm text-bad">
@@ -321,9 +369,13 @@ export function PayoutsScreen({
                 const isConfirming = record?.status === "confirming";
                 const isNeedsReview = record?.status === "needs-review";
                 const isAwaiting = record?.status === "awaiting-signature";
-                const minsLeft = isAwaiting ? minutesRemaining(record?.expiresAt) : 0;
-                const awaitingExpired = isAwaiting && minsLeft <= 0;
+                const isExternalOpen =
+                    isAwaiting && Boolean(record?.externalSigning || !record?.expiresAt);
+                const minsLeft =
+                    isAwaiting && !isExternalOpen ? minutesRemaining(record?.expiresAt) : 0;
+                const awaitingExpired = isAwaiting && !isExternalOpen && minsLeft <= 0;
                 const canPrepare =
+                    !payoutWalletError &&
                     (!record || awaitingExpired) &&
                     Boolean(readiness?.ready) &&
                     transfers.length > 0;
@@ -392,7 +444,9 @@ export function PayoutsScreen({
                             ) : isAwaiting && !awaitingExpired ? (
                                 <div className="flex flex-wrap items-center gap-2">
                                     <span className="rounded border border-warn/60 bg-warn/10 px-2.5 py-1 text-xs font-semibold text-warn">
-                                        Awaiting signature (expires in {minsLeft} min)
+                                        {isExternalOpen
+                                            ? "Exported for signing (no expiry)"
+                                            : `Awaiting signature (expires in ${minsLeft} min)`}
                                     </span>
                                     <button
                                         type="button"
@@ -403,7 +457,7 @@ export function PayoutsScreen({
                                                 payoutWallet:
                                                     record?.payoutWallet || configuredPayoutWallet,
                                                 preparedAt: record?.preparedAt,
-                                                expiresAt: record?.expiresAt,
+                                                expiresAt: record?.expiresAt ?? null,
                                                 totalMutez: transfers.reduce(
                                                     (s, t) => s + t.amountMutez,
                                                     0,
@@ -415,6 +469,27 @@ export function PayoutsScreen({
                                         className="btn text-xs"
                                     >
                                         Download batch JSON
+                                    </button>
+                                    {isExternalOpen && !payoutWalletError && (
+                                        <button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => setReplaceAward(award.id)}
+                                            className="btn text-xs"
+                                        >
+                                            Prepare new batch
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => {
+                                            setCancelReason("");
+                                            setCancelAward(award.id);
+                                        }}
+                                        className="btn text-xs"
+                                    >
+                                        Cancel batch
                                     </button>
                                 </div>
                             ) : canPrepare ? (
@@ -556,6 +631,44 @@ export function PayoutsScreen({
                     if (confirmAward) return handleExecutePayout(confirmAward);
                 }}
             />
+
+            <ConfirmDialog
+                open={replaceAward !== null}
+                title={`Prepare a fresh ${activeReplaceAward?.label ?? ""} batch?`}
+                message="Only replace this exported batch if the previous export has not been signed or broadcast. Replacing it discards the previous lock."
+                confirmLabel="Prepare new batch"
+                busy={busy}
+                onCancel={() => setReplaceAward(null)}
+                onConfirm={() => {
+                    if (replaceAward) return handlePrepareExport(replaceAward, true);
+                }}
+            />
+
+            <ConfirmDialog
+                open={cancelAward !== null}
+                title={`Cancel open ${activeCancelAward?.label ?? ""} batch?`}
+                message="Cancel this awaiting-signature batch only if it has not been signed or broadcast. This is recorded in the audit log."
+                confirmLabel="Cancel batch"
+                busy={busy}
+                onCancel={() => setCancelAward(null)}
+                onConfirm={() => {
+                    if (cancelAward) return handleCancelBatch(cancelAward);
+                }}
+            >
+                <div>
+                    <label htmlFor="cancel-payout-reason" className="label block">
+                        Reason (optional)
+                    </label>
+                    <input
+                        id="cancel-payout-reason"
+                        type="text"
+                        value={cancelReason}
+                        onChange={(e) => setCancelReason(e.target.value)}
+                        placeholder="Rebuilding batch after forfeit update"
+                        className="field mt-1"
+                    />
+                </div>
+            </ConfirmDialog>
 
             <ConfirmDialog
                 open={resolveAward !== null}

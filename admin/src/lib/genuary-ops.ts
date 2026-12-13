@@ -40,6 +40,7 @@ import {
     getGenuaryNow,
     getGenuaryWindowStartIso,
     getPayoutWalletAddress,
+    getPayoutWalletConfig,
     mutateDayFreeEntries,
     mutatePayout,
     revalidatePublicGenuary,
@@ -232,6 +233,7 @@ export interface PayoutOpDeps {
     verifyOnChain?: typeof verifyPayoutOperationOnChain;
     revalidate?: () => Promise<void>;
     nowMs?: () => number;
+    replace?: boolean;
 }
 
 export interface PayoutExportBatch {
@@ -239,7 +241,7 @@ export interface PayoutExportBatch {
     readonly network: string;
     readonly payoutWallet: string;
     readonly preparedAt: string;
-    readonly expiresAt: string;
+    readonly expiresAt: string | null;
     readonly totalMutez: number;
     readonly totalTez: number;
     readonly transfers: PayoutTransfer[];
@@ -255,7 +257,7 @@ export function buildPayoutExportBatch(
         network: NETWORK,
         payoutWallet: payout.payoutWallet || payout.sender || payout.preparedBy || "",
         preparedAt: payout.preparedAt || new Date().toISOString(),
-        expiresAt: payout.expiresAt || "",
+        expiresAt: payout.expiresAt ?? null,
         totalMutez,
         totalTez: totalMutez / 1_000_000,
         transfers: payout.transfers,
@@ -263,10 +265,11 @@ export function buildPayoutExportBatch(
 }
 
 /**
- * Preflight: locks a payout batch as `"awaiting-signature"` with a 15-minute
- * expiry for the configured payout wallet (`GENUARY_PAYOUT_WALLET`, falling
- * back to `ALEATORY_ADMIN_ADDRESS`), returning the exact server-computed
- * transfers to sign or export.
+ * Preflight: locks a payout batch as `"awaiting-signature"` for the configured
+ * payout wallet (`GENUARY_PAYOUT_WALLET`, falling back to
+ * `ALEATORY_ADMIN_ADDRESS` only when unset). Same-wallet signing batches expire
+ * after 15 minutes; external payout wallet batches stay open without expiry
+ * until confirmed on chain, explicitly replaced, or cancelled by an admin.
  */
 export async function prepareAwardPayout(
     awardId: GenuaryAwardId,
@@ -275,6 +278,11 @@ export async function prepareAwardPayout(
 ): Promise<StoredPayout> {
     const schedule = findAwardSchedule(awardId);
     if (!schedule) throw new OperationError("Invalid award.", 400);
+
+    const walletConfig = getPayoutWalletConfig();
+    if (walletConfig.error) {
+        throw new OperationError(walletConfig.error, 400);
+    }
 
     const [results, picks, payouts, forfeitsMap, chain] = await Promise.all([
         getAllDrawResults(),
@@ -310,22 +318,34 @@ export async function prepareAwardPayout(
         throw new OperationError(`No transfers computed for ${schedule.label}.`, 409);
     }
 
-    const payoutWallet = getPayoutWalletAddress() || actor;
+    const payoutWallet = walletConfig.address || actor;
+    const externalSigning = payoutWallet !== actor;
     const nowMs = (deps.nowMs ?? (() => Date.now()))();
     const preparedAt = new Date(nowMs).toISOString();
-    const expiresAt = new Date(nowMs + PAYOUT_PREPARE_TTL_MS).toISOString();
+    const expiresAt = externalSigning
+        ? undefined
+        : new Date(nowMs + PAYOUT_PREPARE_TTL_MS).toISOString();
 
     const { before, after } = await mutatePayout(schedule.id, (current) => {
         if (current) {
             if (current.status === "awaiting-signature") {
-                const expMs = current.expiresAt ? Date.parse(current.expiresAt) : 0;
-                if (Number.isFinite(expMs) && expMs > nowMs) {
-                    throw new OperationError(
-                        `A payout batch is already awaiting signature for ${schedule.label}.`,
-                        409,
-                    );
+                const isExternal = Boolean(current.externalSigning || !current.expiresAt);
+                if (isExternal) {
+                    if (!deps.replace) {
+                        throw new OperationError(
+                            `An exported payout batch is already open for ${schedule.label}. Confirm its operation hash, cancel it, or explicitly prepare a fresh batch.`,
+                            409,
+                        );
+                    }
+                } else {
+                    const expMs = current.expiresAt ? Date.parse(current.expiresAt) : 0;
+                    if (Number.isFinite(expMs) && expMs > nowMs) {
+                        throw new OperationError(
+                            `A payout batch is already awaiting signature for ${schedule.label}.`,
+                            409,
+                        );
+                    }
                 }
-                // Expired awaiting-signature record can be replaced.
             } else if (current.status === "needs-review") {
                 throw new OperationError(
                     `${schedule.label} payout needs review before any further payout.`,
@@ -342,11 +362,12 @@ export async function prepareAwardPayout(
             status: "awaiting-signature",
             transfers: plannedTransfers,
             payoutWallet,
+            ...(externalSigning ? { externalSigning: true } : {}),
             sender: payoutWallet,
             ...(carryoverInTez > 0 ? { includesGrandCarryoverTez: carryoverInTez } : {}),
             preparedBy: actor,
             preparedAt,
-            expiresAt,
+            ...(expiresAt ? { expiresAt } : {}),
         };
         return { next, result: next };
     });
@@ -363,9 +384,40 @@ export async function prepareAwardPayout(
 }
 
 /**
- * Records an operation hash against a valid, non-expired `"awaiting-signature"`
- * record, transitions it to `"confirming"`, and verifies it on TzKT against
- * the configured payout wallet.
+ * Cancels an open `"awaiting-signature"` payout batch (for example, an
+ * exported batch that was not signed) so an admin can prepare a fresh one.
+ */
+export async function cancelPreparedPayout(
+    awardId: GenuaryAwardId,
+    reason: string,
+    actor: string,
+): Promise<void> {
+    const schedule = findAwardSchedule(awardId);
+    if (!schedule) throw new OperationError("Invalid award.", 400);
+
+    const payouts = await getAllPayouts();
+    const existing = payouts[schedule.id];
+    if (!existing || existing.status !== "awaiting-signature") {
+        throw new OperationError(
+            `No open awaiting-signature payout batch to cancel for ${schedule.label}.`,
+            409,
+        );
+    }
+
+    await deletePayout(schedule.id);
+    await appendAuditLog({
+        actor,
+        action: "payout.cancel",
+        target: schedule.label,
+        before: existing,
+        after: { cancelledReason: reason.trim() || "Cancelled before broadcast" },
+    });
+}
+
+/**
+ * Records an operation hash against a valid `"awaiting-signature"` record,
+ * transitions it to `"confirming"`, and verifies it on TzKT against the
+ * configured payout wallet. External payout wallet batches do not expire.
  */
 export async function recordPreparedPayout(
     awardId: GenuaryAwardId,
@@ -387,18 +439,23 @@ export async function recordPreparedPayout(
                 409,
             );
         }
-        const expMs = current.expiresAt ? Date.parse(current.expiresAt) : 0;
-        if (!Number.isFinite(expMs) || expMs <= nowMs) {
-            throw new OperationError(
-                `The prepared payout for ${schedule.label} has expired. Prepare a fresh batch before signing.`,
-                409,
-            );
+        const isExternal = Boolean(current.externalSigning || !current.expiresAt);
+        if (!isExternal) {
+            const expMs = current.expiresAt ? Date.parse(current.expiresAt) : 0;
+            if (!Number.isFinite(expMs) || expMs <= nowMs) {
+                throw new OperationError(
+                    `The prepared payout for ${schedule.label} has expired. Prepare a fresh batch before signing.`,
+                    409,
+                );
+            }
         }
+        const expectedSender =
+            current.payoutWallet || current.sender || getPayoutWalletAddress() || actor;
         const next: StoredPayout = {
             ...current,
             status: "confirming",
             opHash: opHash.trim(),
-            sender: current.payoutWallet || current.sender || getPayoutWalletAddress() || actor,
+            sender: expectedSender,
             paidAt: nowIso,
         };
         return { next, result: next };

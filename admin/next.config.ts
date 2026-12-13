@@ -44,6 +44,12 @@ function csp(): string {
 }
 
 const nextConfig: NextConfig = {
+    // Netlify exposes CONTEXT and REVIEW_ID only during the build; inline them
+    // so server routes and layouts read the same deploy context at request time.
+    env: {
+        GENUARY_DEPLOY_CONTEXT: process.env.CONTEXT ?? "",
+        GENUARY_REVIEW_ID: process.env.REVIEW_ID ?? "",
+    },
     agentRules: false,
     turbopack: {
         root: adminDir,

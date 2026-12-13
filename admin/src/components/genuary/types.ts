@@ -45,6 +45,7 @@ export interface GenuaryConsoleState {
     readonly windowStartIso: string;
     readonly rehearsal?: GenuaryRehearsalInfo;
     readonly payoutWallet?: string;
+    readonly payoutWalletError?: string | null;
     readonly pendingGrandCarryoverTez?: number;
     readonly todayDay: number | null;
     readonly nextAction?: string;

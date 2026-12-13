@@ -35,6 +35,7 @@ import {
     splitMutezEqually,
     stateLevelForCutoff,
     type DrawSeedBlock,
+    type FrozenDrawResult,
 } from "./genuary-draw-core.mjs";
 import {
     GENUARY_STORE_KEYS,
@@ -476,16 +477,16 @@ async function run() {
     await test("event store hides prompts until published, then reveals all 31 at any date, and logs public changes", async () => {
         resetGenuaryStoreForTesting();
         const prevDate = process.env.GENUARY_REHEARSAL_DATE;
-        const prevCtx = process.env.CONTEXT;
+        const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
         try {
             await setPrompt(1, { title: "Vertical lines", credit: "Vera" });
             await setPrompt(2, { title: "Secret day two" });
 
-            // Rehearsal date works in deploy-preview context.
-            process.env.CONTEXT = "deploy-preview";
+            // Rehearsal date works in deploy-preview context (inlined at build time).
+            process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";
             process.env.GENUARY_REHEARSAL_DATE = "2026-12-31T23:59:59Z";
             assert.equal(getGenuaryNow().toISOString(), "2026-12-31T23:59:59.000Z");
-            delete process.env.CONTEXT;
+            delete process.env.GENUARY_DEPLOY_CONTEXT;
 
             // Before publishing, getRevealedPrompts returns nothing at any date.
             assert.deepEqual(await getRevealedPrompts(new Date("2026-12-31T23:59:59Z")), {});
@@ -515,8 +516,8 @@ async function run() {
         } finally {
             if (prevDate === undefined) delete process.env.GENUARY_REHEARSAL_DATE;
             else process.env.GENUARY_REHEARSAL_DATE = prevDate;
-            if (prevCtx === undefined) delete process.env.CONTEXT;
-            else process.env.CONTEXT = prevCtx;
+            if (prevCtx === undefined) delete process.env.GENUARY_DEPLOY_CONTEXT;
+            else process.env.GENUARY_DEPLOY_CONTEXT = prevCtx;
             resetGenuaryStoreForTesting();
         }
     });
@@ -750,16 +751,16 @@ async function run() {
 
     await test("production and deploy-preview require Redis configuration at startup", () => {
         const prevNodeEnv = process.env.NODE_ENV;
-        const prevCtx = process.env.CONTEXT;
+        const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
         const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
         const prevTok = process.env.UPSTASH_REDIS_REST_TOKEN;
         try {
             delete process.env.UPSTASH_REDIS_REST_URL;
             delete process.env.UPSTASH_REDIS_REST_TOKEN;
-            process.env.CONTEXT = "deploy-preview";
+            process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";
             assert.throws(() => assertRedisConfigured(), /UPSTASH_REDIS_REST_URL/);
 
-            delete process.env.CONTEXT;
+            delete process.env.GENUARY_DEPLOY_CONTEXT;
             (process.env as Record<string, string | undefined>).NODE_ENV = "production";
             assert.throws(() => assertRedisConfigured(), /UPSTASH_REDIS_REST_URL/);
 
@@ -768,8 +769,8 @@ async function run() {
             assert.doesNotThrow(() => assertRedisConfigured());
         } finally {
             (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
-            if (prevCtx === undefined) delete process.env.CONTEXT;
-            else process.env.CONTEXT = prevCtx;
+            if (prevCtx === undefined) delete process.env.GENUARY_DEPLOY_CONTEXT;
+            else process.env.GENUARY_DEPLOY_CONTEXT = prevCtx;
             if (prevUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
             else process.env.UPSTASH_REDIS_REST_URL = prevUrl;
             if (prevTok === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -1294,15 +1295,27 @@ async function run() {
         assert.ok(elapsed < 250, `expected immediate return on cold cache, took ${elapsed}ms`);
     });
 
-    await test("store keys include network and context so two contexts share one database without touching each other", async () => {
+    await test("store keys read inlined GENUARY_DEPLOY_CONTEXT and GENUARY_REVIEW_ID so two contexts share one database without touching each other", async () => {
         const prevNet = process.env.NEXT_PUBLIC_TEZOS_NETWORK;
-        const prevCtx = process.env.CONTEXT;
-        const prevRev = process.env.REVIEW_ID;
+        const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
+        const prevRev = process.env.GENUARY_REVIEW_ID;
+        const prevRuntimeCtx = process.env.CONTEXT;
+        const prevNodeEnv = process.env.NODE_ENV;
         resetGenuaryStoreForTesting();
         try {
+            // Unset inlined context always uses local scope (even under NODE_ENV=production or stray CONTEXT).
+            delete process.env.GENUARY_DEPLOY_CONTEXT;
+            delete process.env.GENUARY_REVIEW_ID;
+            process.env.CONTEXT = "deploy-preview";
+            (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
+            assert.equal(getGenuaryStorePrefix(), "genuary27:shadownet:local:");
+            delete process.env.CONTEXT;
+            (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+
             process.env.NEXT_PUBLIC_TEZOS_NETWORK = "mainnet";
-            process.env.CONTEXT = "production";
-            delete process.env.REVIEW_ID;
+            process.env.GENUARY_DEPLOY_CONTEXT = "production";
+            delete process.env.GENUARY_REVIEW_ID;
             assert.equal(getGenuaryStorePrefix(), "genuary27:mainnet:production:");
             assert.equal(GENUARY_STORE_KEYS.prompts, "genuary27:mainnet:production:prompts");
 
@@ -1352,20 +1365,20 @@ async function run() {
                 resetRedisClientForTesting();
 
                 process.env.NEXT_PUBLIC_TEZOS_NETWORK = "mainnet";
-                process.env.CONTEXT = "production";
-                delete process.env.REVIEW_ID;
+                process.env.GENUARY_DEPLOY_CONTEXT = "production";
+                delete process.env.GENUARY_REVIEW_ID;
                 await setPrompt(1, { title: "Mainnet Prod Day 1" });
 
                 process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
-                process.env.CONTEXT = "deploy-preview";
-                process.env.REVIEW_ID = "256";
+                process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";
+                process.env.GENUARY_REVIEW_ID = "256";
                 assert.equal(getGenuaryStorePrefix(), "genuary27:shadownet:deploy-preview-256:");
                 assert.deepEqual(await getAllPrompts(), {});
                 await setPrompt(1, { title: "Preview 256 Day 1" });
 
                 process.env.NEXT_PUBLIC_TEZOS_NETWORK = "mainnet";
-                process.env.CONTEXT = "production";
-                delete process.env.REVIEW_ID;
+                process.env.GENUARY_DEPLOY_CONTEXT = "production";
+                delete process.env.GENUARY_REVIEW_ID;
                 assert.equal((await getAllPrompts())[1]?.title, "Mainnet Prod Day 1");
                 assert.ok(hashes.has("genuary27:mainnet:production:prompts"));
                 assert.ok(hashes.has("genuary27:shadownet:deploy-preview-256:prompts"));
@@ -1378,40 +1391,54 @@ async function run() {
                 resetRedisClientForTesting();
             }
         } finally {
+            (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
             if (prevNet === undefined) delete process.env.NEXT_PUBLIC_TEZOS_NETWORK;
             else process.env.NEXT_PUBLIC_TEZOS_NETWORK = prevNet;
-            if (prevCtx === undefined) delete process.env.CONTEXT;
-            else process.env.CONTEXT = prevCtx;
-            if (prevRev === undefined) delete process.env.REVIEW_ID;
-            else process.env.REVIEW_ID = prevRev;
+            if (prevCtx === undefined) delete process.env.GENUARY_DEPLOY_CONTEXT;
+            else process.env.GENUARY_DEPLOY_CONTEXT = prevCtx;
+            if (prevRev === undefined) delete process.env.GENUARY_REVIEW_ID;
+            else process.env.GENUARY_REVIEW_ID = prevRev;
+            if (prevRuntimeCtx === undefined) delete process.env.CONTEXT;
+            else process.env.CONTEXT = prevRuntimeCtx;
             resetGenuaryStoreForTesting();
         }
     });
 
-    await test("CONTEXT=production ignores GENUARY_REHEARSAL_START and GENUARY_REHEARSAL_DATE; preview activates them", () => {
-        const prevCtx = process.env.CONTEXT;
+    await test("inlined GENUARY_DEPLOY_CONTEXT=production or empty ignores rehearsal settings; preview activates them", () => {
+        const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
+        const prevRuntimeCtx = process.env.CONTEXT;
         const prevStart = process.env.GENUARY_REHEARSAL_START;
         const prevDate = process.env.GENUARY_REHEARSAL_DATE;
         try {
             process.env.GENUARY_REHEARSAL_START = "2026-12-01";
             process.env.GENUARY_REHEARSAL_DATE = "2026-12-10T12:00:00Z";
 
-            process.env.CONTEXT = "production";
+            // Empty inlined context uses real calendar even if runtime CONTEXT is set.
+            delete process.env.GENUARY_DEPLOY_CONTEXT;
+            process.env.CONTEXT = "deploy-preview";
+            assert.equal(getGenuaryWindowStartIso(), "2027-01-01T00:00:00.000Z");
+            assert.equal(getGenuaryRehearsalInfo().active, false);
+            assert.ok(Math.abs(getGenuaryNow().getTime() - Date.now()) < 5_000);
+            delete process.env.CONTEXT;
+
+            process.env.GENUARY_DEPLOY_CONTEXT = "production";
             assert.equal(getGenuaryWindowStartIso(), "2027-01-01T00:00:00.000Z");
             assert.equal(getGenuaryRehearsalInfo().active, false);
             assert.ok(Math.abs(getGenuaryNow().getTime() - Date.now()) < 5_000);
 
-            process.env.CONTEXT = "deploy-preview";
+            process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";
             assert.equal(getGenuaryWindowStartIso(), "2026-12-01T00:00:00.000Z");
             assert.equal(getGenuaryRehearsalInfo().active, true);
             assert.equal(getGenuaryNow().toISOString(), "2026-12-10T12:00:00.000Z");
 
-            process.env.CONTEXT = "branch-deploy";
+            process.env.GENUARY_DEPLOY_CONTEXT = "branch-deploy";
             assert.equal(getGenuaryWindowStartIso(), "2026-12-01T00:00:00.000Z");
             assert.equal(getGenuaryRehearsalInfo().active, true);
         } finally {
-            if (prevCtx === undefined) delete process.env.CONTEXT;
-            else process.env.CONTEXT = prevCtx;
+            if (prevCtx === undefined) delete process.env.GENUARY_DEPLOY_CONTEXT;
+            else process.env.GENUARY_DEPLOY_CONTEXT = prevCtx;
+            if (prevRuntimeCtx === undefined) delete process.env.CONTEXT;
+            else process.env.CONTEXT = prevRuntimeCtx;
             if (prevStart === undefined) delete process.env.GENUARY_REHEARSAL_START;
             else process.env.GENUARY_REHEARSAL_START = prevStart;
             if (prevDate === undefined) delete process.env.GENUARY_REHEARSAL_DATE;
@@ -1420,12 +1447,12 @@ async function run() {
     });
 
     await test("missing Upstash in production logs a warning without throwing and degrades Genuary reads cleanly", async () => {
-        const prevCtx = process.env.CONTEXT;
+        const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
         const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
         const prevTok = process.env.UPSTASH_REDIS_REST_TOKEN;
         resetGenuaryStoreForTesting();
         try {
-            process.env.CONTEXT = "production";
+            process.env.GENUARY_DEPLOY_CONTEXT = "production";
             delete process.env.UPSTASH_REDIS_REST_URL;
             delete process.env.UPSTASH_REDIS_REST_TOKEN;
             assert.equal(warnIfRedisUnconfigured(), true);
@@ -1437,8 +1464,8 @@ async function run() {
             assert.equal(degradedRead.degraded, true);
             assert.deepEqual(degradedRead.data, {});
         } finally {
-            if (prevCtx === undefined) delete process.env.CONTEXT;
-            else process.env.CONTEXT = prevCtx;
+            if (prevCtx === undefined) delete process.env.GENUARY_DEPLOY_CONTEXT;
+            else process.env.GENUARY_DEPLOY_CONTEXT = prevCtx;
             if (prevUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
             else process.env.UPSTASH_REDIS_REST_URL = prevUrl;
             if (prevTok === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -1447,58 +1474,183 @@ async function run() {
         }
     });
 
-    await test("dated juror exclusions: adding a juror after Day 1 closes leaves scripts/genuary-draw.mjs Day 1 unchanged", async () => {
+    await test("forfeit recorded after Day 7 closed leaves Day 7 2-win cap unchanged and removes it only for draws closing later", () => {
+        const dir = mkdtempSync(join(tmpdir(), "genuary-forfeit-cap-"));
+        try {
+            mkdirSync(join(dir, "free-entries"), { recursive: true });
+            mkdirSync(join(dir, "results"), { recursive: true });
+
+            const seedBlocks: Record<number, DrawSeedBlock> = {};
+            const results: FrozenDrawResult[] = [];
+            const day3Forfeit = {
+                day: 3,
+                originalWinner: W1,
+                amountTez: 31,
+                category: "unclaimed" as const,
+                reason: "Unclaimed after 14 days",
+                forfeitedAt: "2027-01-18T12:00:00Z",
+                actor: W4,
+                destination: { kind: "day" as const, day: 19 },
+            };
+
+            for (let d = 1; d <= 19; d++) {
+                const sb: DrawSeedBlock = {
+                    level: d * 1000 + 1,
+                    hash: `BLForfCap${String(d).padStart(2, "0")}11111111111111111111111111111111111111`,
+                    timestamp: `2027-01-${String(d + 1).padStart(2, "0")}T00:00:05Z`,
+                };
+                seedBlocks[d] = sb;
+                const closedAt = `2027-01-${String(d + 1).padStart(2, "0")}T01:00:00Z`;
+
+                // W1 wins Day 3 and Day 5; enters Day 7 with W2 (should be capped out on Day 7);
+                // after Day 3 is forfeited on Jan 18, W1 enters Day 19 alone (should win 62 tez).
+                // Each filler day uses its own Base58 wallet so filler days do not hit the 2-win cap.
+                const b58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+                let freeEntries: string[] = [];
+                if (d === 3 || d === 5 || d === 19) freeEntries = [W1];
+                else if (d === 7) freeEntries = [W1, W2];
+                else freeEntries = [`tz1Day${b58[d]}${"1".repeat(29)}`];
+
+                const draw = computeDayDraw({
+                    day: d,
+                    seedBlock: sb,
+                    freeEntries,
+                    priorResults: results,
+                    forfeits: d >= 19 ? [day3Forfeit] : [],
+                    closedAt,
+                });
+                const stored: FrozenDrawResult = d === 3 ? { ...draw, forfeit: day3Forfeit } : draw;
+                results.push(stored);
+
+                writeFileSync(
+                    join(dir, "free-entries", `day-${d}.json`),
+                    JSON.stringify({ day: d, addresses: freeEntries }),
+                );
+                writeFileSync(join(dir, "results", `day-${d}.json`), JSON.stringify(stored));
+            }
+
+            // Day 7 closed on Jan 8, before Day 3's Jan 18 forfeit: W1 must be capped out, W2 wins.
+            const day7 = results[6];
+            assert.equal(day7.winner, W2);
+            assert.ok(
+                day7.exclusions.some((ex) => ex.address === W1 && ex.reason === "max-wins"),
+                "W1 should be capped out on Day 7",
+            );
+
+            // Day 19 closed on Jan 20, after Day 3's Jan 18 forfeit: W1 is eligible again and wins 62 tez.
+            const day19 = results[18];
+            assert.equal(day19.winner, W1);
+            assert.equal(day19.prizeTez, 62);
+
+            writeFileSync(
+                join(dir, "chain.json"),
+                JSON.stringify({ factories: [], seedBlocks, publishedEntries: [] }),
+            );
+            writeFileSync(join(dir, "blocklist.json"), JSON.stringify([]));
+            writeFileSync(join(dir, "ineligible.json"), JSON.stringify([]));
+
+            const out = execFileSync(
+                "node",
+                ["scripts/genuary-draw.mjs", "--day", "19", "--offline", dir],
+                { encoding: "utf8" },
+            );
+            assert.ok(out.includes("Day 3: matches"), out);
+            assert.ok(out.includes("Day 5: matches"), out);
+            assert.ok(out.includes("Day 7: matches"), out);
+            assert.ok(out.includes("Day 19: matches"), out);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    await test("dated juror exclusions keep full multi-period history and preserve both juror and console entries", async () => {
         resetGenuaryStoreForTesting();
         const dir = mkdtempSync(join(tmpdir(), "genuary-dated-juror-"));
         try {
             mkdirSync(join(dir, "free-entries"), { recursive: true });
             mkdirSync(join(dir, "results"), { recursive: true });
 
-            const sb1: DrawSeedBlock = {
-                level: 1001,
-                hash: "BLDatedJuror01111111111111111111111111111111111111",
-                timestamp: "2027-01-02T00:00:05Z",
-            };
-            const d1 = computeDayDraw({
-                day: 1,
-                seedBlock: sb1,
-                freeEntries: [W3],
-                closedAt: "2027-01-02T01:00:00Z",
-            });
-            assert.equal(d1.winner, W3);
+            // Period 1 as juror: Jan 1 12:00Z -> Jan 4 00:00Z
+            await addJuror(W3, "2027-01-01T12:00:00Z");
+            await removeJuror(W3, "Break", "2027-01-04T00:00:00Z");
+            // Period 2 as juror: Jan 7 00:00Z -> active
+            await addJuror(W3, "2027-01-07T00:00:00Z");
+            // Console entry for the SAME wallet during Jan 4 12:00Z -> Jan 5 12:00Z
+            await addIneligibleWallet(W3, "Staff overlap", "2027-01-04T12:00:00Z");
+            await removeIneligibleWallet(W3, "Overlap ended", "2027-01-05T12:00:00Z");
 
-            await addJuror(W3, "2027-01-02T05:00:00Z");
-            const entriesBeforeRemove = await getJurorEntries();
-            assert.equal(entriesBeforeRemove[W3]?.addedAt, "2027-01-02T05:00:00Z");
-            const activeAtDay1 = await getEffectiveIneligibleSet("2027-01-02T01:00:00Z");
-            assert.equal(activeAtDay1.has(W3), false);
-            const activeAtDay2 = await getEffectiveIneligibleSet("2027-01-03T01:00:00Z");
-            assert.equal(activeAtDay2.has(W3), true);
-
-            await removeJuror(W3, "Stepped down", "2027-01-05T00:00:00Z");
-            assert.equal((await getJurors()).includes(W3), false);
-            const activeAtDay6 = await getEffectiveIneligibleSet("2027-01-07T01:00:00Z");
-            assert.equal(activeAtDay6.has(W3), false);
+            const jurorEntry = (await getJurorEntries())[W3];
+            assert.equal(jurorEntry?.periods?.length, 2);
 
             const ineligibleJson = await getEffectiveIneligibleEntries();
+            const w3Entries = ineligibleJson.filter((e) => e.address === W3);
+            assert.equal(w3Entries.filter((e) => e.source === "juror").length, 2);
+            assert.equal(w3Entries.filter((e) => e.source === "console").length, 1);
+
+            // Excluded during period 1 (Jan 2), console overlap (Jan 4 18:00Z), and period 2 (Jan 8);
+            // eligible during the gap (Jan 6).
+            assert.equal((await getEffectiveIneligibleSet("2027-01-02T01:00:00Z")).has(W3), true);
+            assert.equal((await getEffectiveIneligibleSet("2027-01-04T18:00:00Z")).has(W3), true);
+            assert.equal((await getEffectiveIneligibleSet("2027-01-06T01:00:00Z")).has(W3), false);
+            assert.equal((await getEffectiveIneligibleSet("2027-01-08T01:00:00Z")).has(W3), true);
+
+            // Simulate Days 1..8 closing and verify scripts/genuary-draw.mjs reproduces every period.
+            const seedBlocks: Record<number, DrawSeedBlock> = {};
+            const results: FrozenDrawResult[] = [];
+            for (let d = 1; d <= 8; d++) {
+                const sb: DrawSeedBlock = {
+                    level: d * 1000 + 1,
+                    hash: `BLMultiJur${String(d).padStart(2, "0")}1111111111111111111111111111111111111`,
+                    timestamp: `2027-01-${String(d + 1).padStart(2, "0")}T00:00:05Z`,
+                };
+                seedBlocks[d] = sb;
+                const closedAt = `2027-01-${String(d + 1).padStart(2, "0")}T01:00:00Z`;
+                const activeIneligible = await getEffectiveIneligibleSet(closedAt);
+                const freeEntries = [W3, W2];
+                const draw = computeDayDraw({
+                    day: d,
+                    seedBlock: sb,
+                    freeEntries: d === 5 ? [W3] : freeEntries,
+                    ineligibleAddresses: activeIneligible,
+                    priorResults: results,
+                    closedAt,
+                });
+                results.push(draw);
+                writeFileSync(
+                    join(dir, "free-entries", `day-${d}.json`),
+                    JSON.stringify({ day: d, addresses: d === 5 ? [W3] : freeEntries }),
+                );
+                writeFileSync(join(dir, "results", `day-${d}.json`), JSON.stringify(draw));
+            }
+
+            // Day 2 (closed Jan 3): W3 excluded (juror period 1) -> W2 wins.
+            assert.equal(results[1].winner, W2);
+            assert.ok(
+                results[1].exclusions.some((e) => e.address === W3 && e.reason === "Ineligible"),
+            );
+            // Day 5 (closed Jan 6): W3 eligible (between periods) -> W3 wins.
+            assert.equal(results[4].winner, W3);
+            // Day 7 (closed Jan 8): W3 excluded again (juror period 2).
+            assert.ok(
+                results[6].exclusions.some((e) => e.address === W3 && e.reason === "Ineligible"),
+            );
+
             writeFileSync(
                 join(dir, "chain.json"),
-                JSON.stringify({ factories: [], seedBlocks: { 1: sb1 }, publishedEntries: [] }),
+                JSON.stringify({ factories: [], seedBlocks, publishedEntries: [] }),
             );
             writeFileSync(join(dir, "blocklist.json"), JSON.stringify([]));
             writeFileSync(join(dir, "ineligible.json"), JSON.stringify(ineligibleJson));
-            writeFileSync(
-                join(dir, "free-entries", "day-1.json"),
-                JSON.stringify({ day: 1, addresses: [W3] }),
-            );
-            writeFileSync(join(dir, "results", "day-1.json"), JSON.stringify(d1));
 
             const out = execFileSync(
                 "node",
-                ["scripts/genuary-draw.mjs", "--day", "1", "--offline", dir],
+                ["scripts/genuary-draw.mjs", "--day", "8", "--offline", dir],
                 { encoding: "utf8" },
             );
-            assert.ok(out.includes("Day 1: matches"), out);
+            assert.ok(out.includes("Day 2: matches"), out);
+            assert.ok(out.includes("Day 5: matches"), out);
+            assert.ok(out.includes("Day 7: matches"), out);
+            assert.ok(out.includes("Day 8: matches"), out);
         } finally {
             resetGenuaryStoreForTesting();
             rmSync(dir, { recursive: true, force: true });

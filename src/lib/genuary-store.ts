@@ -51,15 +51,15 @@ function sanitizeScopePart(raw: string | undefined, fallback: string): string {
  */
 export function getGenuaryStoreScope(): { readonly network: string; readonly context: string } {
     const network = sanitizeScopePart(process.env.NEXT_PUBLIC_TEZOS_NETWORK, "shadownet");
-    const rawCtx = process.env.CONTEXT?.trim().toLowerCase();
-    const reviewId = process.env.REVIEW_ID?.trim();
+    const rawCtx = process.env.GENUARY_DEPLOY_CONTEXT?.trim().toLowerCase();
+    const reviewId = process.env.GENUARY_REVIEW_ID?.trim();
     let context: string;
     if (rawCtx === "deploy-preview" && reviewId) {
         context = sanitizeScopePart(`deploy-preview-${reviewId}`, "deploy-preview");
     } else if (rawCtx) {
         context = sanitizeScopePart(rawCtx, "local");
     } else {
-        context = process.env.NODE_ENV === "production" ? "production" : "local";
+        context = "local";
     }
     return { network, context };
 }
@@ -157,6 +157,7 @@ export interface StoredPayout {
     readonly status?: PayoutStatus;
     readonly transfers: PayoutTransfer[];
     readonly payoutWallet?: string;
+    readonly externalSigning?: boolean;
     readonly includesGrandCarryoverTez?: number;
     readonly preparedBy?: string;
     readonly preparedAt?: string;
@@ -170,10 +171,18 @@ export interface StoredPayout {
     readonly resolvedAt?: string;
 }
 
+export interface ExclusionPeriod {
+    readonly addedAt: string;
+    readonly removedAt?: string;
+    readonly removedReason?: string;
+    readonly reason?: string;
+}
+
 export interface StoredJurorEntry {
     readonly addedAt: string;
     readonly removedAt?: string;
     readonly removedReason?: string;
+    readonly periods?: readonly ExclusionPeriod[];
 }
 
 export type StoredForfeit = DrawForfeitRecord;
@@ -199,6 +208,7 @@ export interface StoredIneligibleEntry {
     readonly addedAt: string;
     readonly removedAt?: string;
     readonly removedReason?: string;
+    readonly periods?: readonly ExclusionPeriod[];
 }
 
 export interface EffectiveIneligibleEntry {
@@ -270,7 +280,7 @@ function warnMalformedOnce(key: string, detail: string) {
 
 export function requiresPersistentStore(): boolean {
     if (process.env.NEXT_PHASE === "phase-production-build") return false;
-    const ctx = process.env.CONTEXT?.trim();
+    const ctx = process.env.GENUARY_DEPLOY_CONTEXT?.trim().toLowerCase();
     if (ctx === "production" || ctx === "deploy-preview" || ctx === "branch-deploy") return true;
     return process.env.NODE_ENV === "production";
 }
@@ -740,7 +750,7 @@ export async function safePublicRead<T>(
  * In production (or unset context), the real event calendar and clock apply.
  */
 export function isRehearsalAllowed(): boolean {
-    const ctx = process.env.CONTEXT?.trim().toLowerCase();
+    const ctx = process.env.GENUARY_DEPLOY_CONTEXT?.trim().toLowerCase();
     return ctx === "deploy-preview" || ctx === "branch-deploy";
 }
 
@@ -1269,6 +1279,48 @@ export async function getEffectiveBlocklist(atIso?: string | null): Promise<Read
     return new Set(filterActiveEntriesAt(entries, atIso ?? null));
 }
 
+function parseExclusionPeriods(
+    v: Record<string, unknown>,
+    defaultReason?: string,
+): ExclusionPeriod[] {
+    if (Array.isArray(v.periods) && v.periods.length > 0) {
+        const parsed: ExclusionPeriod[] = [];
+        for (const item of v.periods) {
+            if (!isRecord(item) || typeof item.addedAt !== "string" || !item.addedAt) continue;
+            parsed.push({
+                addedAt: item.addedAt,
+                ...(typeof item.removedAt === "string" && item.removedAt
+                    ? { removedAt: item.removedAt }
+                    : {}),
+                ...(typeof item.removedReason === "string" && item.removedReason
+                    ? { removedReason: item.removedReason }
+                    : {}),
+                ...(typeof item.reason === "string" && item.reason
+                    ? { reason: item.reason }
+                    : defaultReason
+                      ? { reason: defaultReason }
+                      : {}),
+            });
+        }
+        if (parsed.length > 0) return parsed;
+    }
+    if (typeof v.addedAt === "string" && v.addedAt) {
+        return [
+            {
+                addedAt: v.addedAt,
+                ...(typeof v.removedAt === "string" && v.removedAt
+                    ? { removedAt: v.removedAt }
+                    : {}),
+                ...(typeof v.removedReason === "string" && v.removedReason
+                    ? { removedReason: v.removedReason }
+                    : {}),
+                ...(defaultReason ? { reason: defaultReason } : {}),
+            },
+        ];
+    }
+    return [];
+}
+
 export async function getIneligibleAdditions(): Promise<Record<string, StoredIneligibleEntry>> {
     const raw = await hgetAll(GENUARY_STORE_KEYS.ineligible);
     const out: Record<string, StoredIneligibleEntry> = {};
@@ -1281,13 +1333,14 @@ export async function getIneligibleAdditions(): Promise<Record<string, StoredIne
         ) {
             continue;
         }
+        const periods = parseExclusionPeriods(v, v.reason);
+        const latest = periods[periods.length - 1];
         out[addr] = {
-            reason: v.reason,
-            addedAt: v.addedAt,
-            ...(typeof v.removedAt === "string" && v.removedAt ? { removedAt: v.removedAt } : {}),
-            ...(typeof v.removedReason === "string" && v.removedReason
-                ? { removedReason: v.removedReason }
-                : {}),
+            reason: latest?.reason ?? v.reason,
+            addedAt: latest?.addedAt ?? v.addedAt,
+            ...(latest?.removedAt ? { removedAt: latest.removedAt } : {}),
+            ...(latest?.removedReason ? { removedReason: latest.removedReason } : {}),
+            periods,
         };
     }
     return out;
@@ -1299,13 +1352,26 @@ export async function addIneligibleWallet(
     addedAtIso?: string,
 ): Promise<void> {
     if (!isTezosWalletAddress(address)) throw new Error("Invalid Tezos wallet address");
+    const cleanReason = reason.trim();
+    const ts = addedAtIso ?? getGenuaryNow().toISOString();
+    const existing = (await getIneligibleAdditions())[address];
+    const prior = existing?.periods ? [...existing.periods] : [];
+    const last = prior[prior.length - 1];
+    let periods: ExclusionPeriod[];
+    if (last && !last.removedAt) {
+        periods = [...prior.slice(0, -1), { ...last, reason: cleanReason }];
+    } else {
+        periods = [...prior, { addedAt: ts, reason: cleanReason }];
+    }
+    const latest = periods[periods.length - 1];
     await hsetField(GENUARY_STORE_KEYS.ineligible, address, {
-        reason: reason.trim(),
-        addedAt: addedAtIso ?? getGenuaryNow().toISOString(),
+        reason: latest.reason ?? cleanReason,
+        addedAt: latest.addedAt,
+        periods,
     });
 }
 
-/** Keeps historical record by setting `removedAt` and `removedReason`. */
+/** Keeps historical record by setting `removedAt` and `removedReason` on the active period. */
 export async function removeIneligibleWallet(
     address: string,
     removedReason = "Removed",
@@ -1313,38 +1379,102 @@ export async function removeIneligibleWallet(
 ): Promise<void> {
     const existing = (await getIneligibleAdditions())[address];
     if (!existing) return;
+    const ts = removedAtIso ?? getGenuaryNow().toISOString();
+    const cleanRemovedReason = removedReason.trim() || "Removed";
+    const prior = existing.periods
+        ? [...existing.periods]
+        : [
+              {
+                  addedAt: existing.addedAt,
+                  reason: existing.reason,
+                  ...(existing.removedAt ? { removedAt: existing.removedAt } : {}),
+                  ...(existing.removedReason ? { removedReason: existing.removedReason } : {}),
+              },
+          ];
+    let closedIdx = -1;
+    for (let i = prior.length - 1; i >= 0; i--) {
+        if (!prior[i].removedAt) {
+            closedIdx = i;
+            break;
+        }
+    }
+    if (closedIdx >= 0) {
+        prior[closedIdx] = {
+            ...prior[closedIdx],
+            removedAt: ts,
+            removedReason: cleanRemovedReason,
+        };
+    }
+    const latest = prior[prior.length - 1];
     await hsetField(GENUARY_STORE_KEYS.ineligible, address, {
-        ...existing,
-        removedAt: removedAtIso ?? getGenuaryNow().toISOString(),
-        removedReason: removedReason.trim() || "Removed",
+        reason: latest?.reason ?? existing.reason,
+        addedAt: latest?.addedAt ?? existing.addedAt,
+        removedAt: latest?.removedAt ?? ts,
+        removedReason: latest?.removedReason ?? cleanRemovedReason,
+        periods: prior,
     });
 }
 
-/** Effective ineligible list (full history) = manual console entries union dated jurors. */
+/**
+ * Effective ineligible list (full history) = every period from manual console
+ * entries plus every period from dated jurors. Both sources are preserved when
+ * a wallet appears in both, so it stays excluded whenever either period covers
+ * a day's close.
+ */
 export async function getEffectiveIneligibleEntries(): Promise<EffectiveIneligibleEntry[]> {
     const [manual, jurorEntries] = await Promise.all([getIneligibleAdditions(), getJurorEntries()]);
-    const map = new Map<string, EffectiveIneligibleEntry>();
+    const entries: EffectiveIneligibleEntry[] = [];
     for (const [j, entry] of Object.entries(jurorEntries)) {
-        map.set(j, {
-            address: j,
-            reason: "Juror",
-            addedAt: entry.addedAt,
-            ...(entry.removedAt ? { removedAt: entry.removedAt } : {}),
-            ...(entry.removedReason ? { removedReason: entry.removedReason } : {}),
-            source: "juror",
-        });
+        const periods =
+            entry.periods && entry.periods.length > 0
+                ? entry.periods
+                : [
+                      {
+                          addedAt: entry.addedAt,
+                          ...(entry.removedAt ? { removedAt: entry.removedAt } : {}),
+                          ...(entry.removedReason ? { removedReason: entry.removedReason } : {}),
+                      },
+                  ];
+        for (const p of periods) {
+            entries.push({
+                address: j,
+                reason: "Juror",
+                addedAt: p.addedAt,
+                ...(p.removedAt ? { removedAt: p.removedAt } : {}),
+                ...(p.removedReason ? { removedReason: p.removedReason } : {}),
+                source: "juror",
+            });
+        }
     }
     for (const [addr, entry] of Object.entries(manual)) {
-        map.set(addr, {
-            address: addr,
-            reason: entry.reason,
-            addedAt: entry.addedAt,
-            ...(entry.removedAt ? { removedAt: entry.removedAt } : {}),
-            ...(entry.removedReason ? { removedReason: entry.removedReason } : {}),
-            source: "console",
-        });
+        const periods =
+            entry.periods && entry.periods.length > 0
+                ? entry.periods
+                : [
+                      {
+                          addedAt: entry.addedAt,
+                          reason: entry.reason,
+                          ...(entry.removedAt ? { removedAt: entry.removedAt } : {}),
+                          ...(entry.removedReason ? { removedReason: entry.removedReason } : {}),
+                      },
+                  ];
+        for (const p of periods) {
+            entries.push({
+                address: addr,
+                reason: p.reason || entry.reason,
+                addedAt: p.addedAt,
+                ...(p.removedAt ? { removedAt: p.removedAt } : {}),
+                ...(p.removedReason ? { removedReason: p.removedReason } : {}),
+                source: "console",
+            });
+        }
     }
-    return [...map.values()].sort((a, b) => compareAddresses(a.address, b.address));
+    return entries.sort(
+        (a, b) =>
+            compareAddresses(a.address, b.address) ||
+            a.source.localeCompare(b.source) ||
+            (a.addedAt ?? "").localeCompare(b.addedAt ?? ""),
+    );
 }
 
 export async function getEffectiveIneligibleSet(
@@ -1358,13 +1488,15 @@ export async function getJurorEntries(): Promise<Record<string, StoredJurorEntry
     const raw = await hgetAll(GENUARY_STORE_KEYS.jurors);
     const out: Record<string, StoredJurorEntry> = {};
     for (const [addr, v] of Object.entries(raw)) {
-        if (!isTezosWalletAddress(addr) || !isRecord(v) || typeof v.addedAt !== "string") continue;
+        if (!isTezosWalletAddress(addr) || !isRecord(v)) continue;
+        const periods = parseExclusionPeriods(v);
+        if (periods.length === 0) continue;
+        const latest = periods[periods.length - 1];
         out[addr] = {
-            addedAt: v.addedAt,
-            ...(typeof v.removedAt === "string" && v.removedAt ? { removedAt: v.removedAt } : {}),
-            ...(typeof v.removedReason === "string" && v.removedReason
-                ? { removedReason: v.removedReason }
-                : {}),
+            addedAt: latest.addedAt,
+            ...(latest.removedAt ? { removedAt: latest.removedAt } : {}),
+            ...(latest.removedReason ? { removedReason: latest.removedReason } : {}),
+            periods,
         };
     }
     return out;
@@ -1380,8 +1512,17 @@ export async function getJurors(): Promise<string[]> {
 
 export async function addJuror(address: string, addedAtIso?: string): Promise<void> {
     if (!isTezosWalletAddress(address)) throw new Error("Invalid Tezos wallet address");
+    const ts = addedAtIso ?? getGenuaryNow().toISOString();
+    const existing = (await getJurorEntries())[address];
+    const prior = existing?.periods ? [...existing.periods] : [];
+    const last = prior[prior.length - 1];
+    if (last && !last.removedAt) {
+        return;
+    }
+    const periods: ExclusionPeriod[] = [...prior, { addedAt: ts }];
     await hsetField(GENUARY_STORE_KEYS.jurors, address, {
-        addedAt: addedAtIso ?? getGenuaryNow().toISOString(),
+        addedAt: ts,
+        periods,
     });
 }
 
@@ -1392,10 +1533,37 @@ export async function removeJuror(
 ): Promise<void> {
     const existing = (await getJurorEntries())[address];
     if (!existing) return;
+    const ts = removedAtIso ?? getGenuaryNow().toISOString();
+    const cleanReason = removedReason.trim() || "Removed as juror";
+    const prior = existing.periods
+        ? [...existing.periods]
+        : [
+              {
+                  addedAt: existing.addedAt,
+                  ...(existing.removedAt ? { removedAt: existing.removedAt } : {}),
+                  ...(existing.removedReason ? { removedReason: existing.removedReason } : {}),
+              },
+          ];
+    let closedIdx = -1;
+    for (let i = prior.length - 1; i >= 0; i--) {
+        if (!prior[i].removedAt) {
+            closedIdx = i;
+            break;
+        }
+    }
+    if (closedIdx >= 0) {
+        prior[closedIdx] = {
+            ...prior[closedIdx],
+            removedAt: ts,
+            removedReason: cleanReason,
+        };
+    }
+    const latest = prior[prior.length - 1];
     await hsetField(GENUARY_STORE_KEYS.jurors, address, {
-        ...existing,
-        removedAt: removedAtIso ?? getGenuaryNow().toISOString(),
-        removedReason: removedReason.trim() || "Removed as juror",
+        addedAt: latest?.addedAt ?? existing.addedAt,
+        removedAt: latest?.removedAt ?? ts,
+        removedReason: latest?.removedReason ?? cleanReason,
+        periods: prior,
     });
 }
 

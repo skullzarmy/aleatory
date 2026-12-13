@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 function isRehearsalContext(): boolean {
-    const ctx = process.env.CONTEXT?.trim().toLowerCase();
+    const ctx = process.env.GENUARY_DEPLOY_CONTEXT?.trim().toLowerCase();
     return ctx === "deploy-preview" || ctx === "branch-deploy";
 }
 

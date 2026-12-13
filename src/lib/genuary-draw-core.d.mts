@@ -188,6 +188,7 @@ export declare function summarizePriorResults(
     priorResults: readonly FrozenDrawResult[],
     upToDay: number,
     forfeits?: readonly DrawForfeitRecord[],
+    closedAt?: string | null,
 ): { winsByWallet: Map<string, number>; rolloverInTez: number };
 
 export declare function computeDayDraw(input: {

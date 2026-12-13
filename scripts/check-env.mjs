@@ -28,6 +28,8 @@ const PLATFORM = new Set([
     "DEPLOY_URL",
     "CONTEXT",
     "REVIEW_ID",
+    "GENUARY_DEPLOY_CONTEXT",
+    "GENUARY_REVIEW_ID",
     "NEXT_PHASE",
     "NEXT_RUNTIME",
     "CI",

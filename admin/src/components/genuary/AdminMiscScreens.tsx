@@ -169,6 +169,10 @@ export function DrawAuditScreen({
                                 <p className="mt-1 font-mono text-fg">
                                     Winner: {c.frozen.winner ?? "none (rollover)"}
                                 </p>
+                                <p className="mt-0.5 font-mono text-dim">
+                                    Seed block: level {c.frozen.seedBlock.level} (
+                                    {c.frozen.seedBlock.timestamp})
+                                </p>
                                 <p className="mt-0.5 break-all font-mono text-dim">
                                     Digest: {c.frozen.digest}
                                 </p>
@@ -180,6 +184,12 @@ export function DrawAuditScreen({
                                 <p className="label">Live recomputation</p>
                                 <p className="mt-1 font-mono text-fg">
                                     Winner: {c.live ? (c.live.winner ?? "none (rollover)") : "n/a"}
+                                </p>
+                                <p className="mt-0.5 font-mono text-dim">
+                                    Seed block:{" "}
+                                    {c.live
+                                        ? `level ${c.live.seedBlock.level} (${c.live.seedBlock.timestamp})`
+                                        : "n/a"}
                                 </p>
                                 <p className="mt-0.5 break-all font-mono text-dim">
                                     Digest: {c.live?.digest ?? "n/a"}

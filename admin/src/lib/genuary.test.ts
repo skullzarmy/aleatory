@@ -27,6 +27,7 @@ import {
     OperationError,
     PAYOUT_PREPARE_TTL_MS,
     buildPayoutExportBatch,
+    cancelPreparedPayout,
     executeAtomicCloseDay,
     forfeitDayPrize,
     prepareAwardPayout,
@@ -47,6 +48,7 @@ import {
     getAllForfeits,
     getAllFreeEntries,
     getAllPayouts,
+    getEffectiveIneligibleEntries,
     getEffectiveIneligibleSet,
     getGenuaryNow,
     getGenuaryRehearsalInfo,
@@ -54,10 +56,14 @@ import {
     getGenuaryWindowStartIso,
     getJurorEntries,
     getJurors,
+    getPayoutWalletAddress,
+    getPayoutWalletConfig,
+    markIneligibleRemoved,
     mutateDayFreeEntries,
     removeJuror,
     resetAdminStoreForTesting,
     saveDrawResult,
+    saveIneligibleAddition,
     savePick,
 } from "./genuary-store";
 
@@ -105,14 +111,14 @@ async function run() {
 
     await test("ADMIN_SESSION_SECRET is required in production and deploy-preview", () => {
         const prevNode = process.env.NODE_ENV;
-        const prevCtx = process.env.CONTEXT;
+        const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
         const prevSecret = process.env.ADMIN_SESSION_SECRET;
         try {
             delete process.env.ADMIN_SESSION_SECRET;
-            process.env.CONTEXT = "production";
+            process.env.GENUARY_DEPLOY_CONTEXT = "production";
             assert.throws(() => assertAdminSessionSecret(), /ADMIN_SESSION_SECRET/);
 
-            delete process.env.CONTEXT;
+            delete process.env.GENUARY_DEPLOY_CONTEXT;
             (process.env as Record<string, string | undefined>).NODE_ENV = "production";
             assert.throws(() => assertAdminSessionSecret(), /ADMIN_SESSION_SECRET/);
 
@@ -120,8 +126,8 @@ async function run() {
             assert.doesNotThrow(() => assertAdminSessionSecret());
         } finally {
             (process.env as Record<string, string | undefined>).NODE_ENV = prevNode;
-            if (prevCtx === undefined) delete process.env.CONTEXT;
-            else process.env.CONTEXT = prevCtx;
+            if (prevCtx === undefined) delete process.env.GENUARY_DEPLOY_CONTEXT;
+            else process.env.GENUARY_DEPLOY_CONTEXT = prevCtx;
             if (prevSecret === undefined) delete process.env.ADMIN_SESSION_SECRET;
             else process.env.ADMIN_SESSION_SECRET = prevSecret;
         }
@@ -599,19 +605,30 @@ async function run() {
         assert.equal(valid.ok, true);
     });
 
-    await test("admin store keys include network and context and production ignores rehearsal settings", () => {
+    await test("admin store reads inlined GENUARY_DEPLOY_CONTEXT and GENUARY_REVIEW_ID; empty and production ignore rehearsal settings", () => {
         const prevNet = process.env.NEXT_PUBLIC_TEZOS_NETWORK;
-        const prevCtx = process.env.CONTEXT;
-        const prevRev = process.env.REVIEW_ID;
+        const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
+        const prevRev = process.env.GENUARY_REVIEW_ID;
+        const prevRuntimeCtx = process.env.CONTEXT;
         const prevStart = process.env.GENUARY_REHEARSAL_START;
         const prevDate = process.env.GENUARY_REHEARSAL_DATE;
         try {
-            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "mainnet";
-            process.env.CONTEXT = "production";
-            delete process.env.REVIEW_ID;
             process.env.GENUARY_REHEARSAL_START = "2026-12-01";
             process.env.GENUARY_REHEARSAL_DATE = "2026-12-10T12:00:00Z";
 
+            // Empty inlined context uses local scope and real calendar even if runtime CONTEXT is set.
+            delete process.env.GENUARY_DEPLOY_CONTEXT;
+            delete process.env.GENUARY_REVIEW_ID;
+            process.env.CONTEXT = "deploy-preview";
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
+            assert.equal(getGenuaryStorePrefix(), "genuary27:shadownet:local:");
+            assert.equal(getGenuaryWindowStartIso(), "2027-01-01T00:00:00.000Z");
+            assert.equal(getGenuaryRehearsalInfo().active, false);
+            delete process.env.CONTEXT;
+
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "mainnet";
+            process.env.GENUARY_DEPLOY_CONTEXT = "production";
+            delete process.env.GENUARY_REVIEW_ID;
             assert.equal(getGenuaryStorePrefix(), "genuary27:mainnet:production:");
             assert.equal(GENUARY_STORE_KEYS.results, "genuary27:mainnet:production:results");
             assert.equal(getGenuaryWindowStartIso(), "2027-01-01T00:00:00.000Z");
@@ -619,8 +636,8 @@ async function run() {
             assert.ok(Math.abs(getGenuaryNow().getTime() - Date.now()) < 5_000);
 
             process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
-            process.env.CONTEXT = "deploy-preview";
-            process.env.REVIEW_ID = "256";
+            process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";
+            process.env.GENUARY_REVIEW_ID = "256";
             assert.equal(getGenuaryStorePrefix(), "genuary27:shadownet:deploy-preview-256:");
             assert.equal(getGenuaryWindowStartIso(), "2026-12-01T00:00:00.000Z");
             assert.equal(getGenuaryRehearsalInfo().active, true);
@@ -628,10 +645,12 @@ async function run() {
         } finally {
             if (prevNet === undefined) delete process.env.NEXT_PUBLIC_TEZOS_NETWORK;
             else process.env.NEXT_PUBLIC_TEZOS_NETWORK = prevNet;
-            if (prevCtx === undefined) delete process.env.CONTEXT;
-            else process.env.CONTEXT = prevCtx;
-            if (prevRev === undefined) delete process.env.REVIEW_ID;
-            else process.env.REVIEW_ID = prevRev;
+            if (prevCtx === undefined) delete process.env.GENUARY_DEPLOY_CONTEXT;
+            else process.env.GENUARY_DEPLOY_CONTEXT = prevCtx;
+            if (prevRev === undefined) delete process.env.GENUARY_REVIEW_ID;
+            else process.env.GENUARY_REVIEW_ID = prevRev;
+            if (prevRuntimeCtx === undefined) delete process.env.CONTEXT;
+            else process.env.CONTEXT = prevRuntimeCtx;
             if (prevStart === undefined) delete process.env.GENUARY_REHEARSAL_START;
             else process.env.GENUARY_REHEARSAL_START = prevStart;
             if (prevDate === undefined) delete process.env.GENUARY_REHEARSAL_DATE;
@@ -639,9 +658,10 @@ async function run() {
         }
     });
 
-    await test("configurable GENUARY_PAYOUT_WALLET builds export batch and verifies sender against payout wallet", async () => {
+    await test("external GENUARY_PAYOUT_WALLET stays open past 15 minutes, supports cancel/replace, and rejects invalid wallet config", async () => {
         resetAdminStoreForTesting();
         const prevPayout = process.env.GENUARY_PAYOUT_WALLET;
+        const prevAdmin = process.env.ALEATORY_ADMIN_ADDRESS;
         const payoutWallet = W3;
         const adminWallet = W1;
         const emptyChain = async () => ({
@@ -651,7 +671,15 @@ async function run() {
         });
         const noopReval = async () => {};
         try {
-            process.env.GENUARY_PAYOUT_WALLET = payoutWallet;
+            process.env.ALEATORY_ADMIN_ADDRESS = adminWallet;
+
+            // Invalid GENUARY_PAYOUT_WALLET reports configuration error and never falls back to admin.
+            process.env.GENUARY_PAYOUT_WALLET = "tz1NotAValidWalletTypo";
+            const badCfg = getPayoutWalletConfig();
+            assert.equal(badCfg.address, "");
+            assert.ok(badCfg.error && badCfg.error.includes("GENUARY_PAYOUT_WALLET"));
+            assert.equal(getPayoutWalletAddress(), "");
+
             for (let d = 1; d <= 7; d++) {
                 await saveDrawResult(
                     d,
@@ -674,21 +702,66 @@ async function run() {
                 publishedAt: "2027-01-11T12:00:00Z",
             });
 
+            await assert.rejects(
+                () =>
+                    prepareAwardPayout("week-1", adminWallet, {
+                        scanChain: emptyChain,
+                        revalidate: noopReval,
+                        nowMs: () => 1_800_000_000_000,
+                    }),
+                /GENUARY_PAYOUT_WALLET/,
+            );
+
+            // Valid external payout wallet: no 15-minute expiry.
+            process.env.GENUARY_PAYOUT_WALLET = payoutWallet;
             const prepared = await prepareAwardPayout("week-1", adminWallet, {
                 scanChain: emptyChain,
                 revalidate: noopReval,
                 nowMs: () => 1_800_000_000_000,
             });
             assert.equal(prepared.payoutWallet, payoutWallet);
+            assert.equal(prepared.externalSigning, true);
+            assert.equal(prepared.expiresAt, undefined);
             const batch = buildPayoutExportBatch("week-1", prepared);
             assert.equal(batch.payoutWallet, payoutWallet);
+            assert.equal(batch.expiresAt, null);
             assert.equal(batch.transfers.length, prepared.transfers.length);
 
+            // Accidental duplicate prepare refused without replace; explicit replace succeeds; cancel clears it.
+            await assert.rejects(
+                () =>
+                    prepareAwardPayout("week-1", adminWallet, {
+                        scanChain: emptyChain,
+                        revalidate: noopReval,
+                        nowMs: () => 1_800_000_005_000,
+                    }),
+                /already open/,
+            );
+            const replaced = await prepareAwardPayout("week-1", adminWallet, {
+                scanChain: emptyChain,
+                revalidate: noopReval,
+                nowMs: () => 1_800_000_010_000,
+                replace: true,
+            });
+            assert.equal(replaced.externalSigning, true);
+
+            await cancelPreparedPayout("week-1", "Rebuild after check", adminWallet);
+            assert.equal((await getAllPayouts())["week-1"], undefined);
+
+            const reopened = await prepareAwardPayout("week-1", adminWallet, {
+                scanChain: emptyChain,
+                revalidate: noopReval,
+                nowMs: () => 1_800_000_020_000,
+            });
+            assert.equal(reopened.externalSigning, true);
+
+            // Recording the op hash 3 hours later (well past 15 min) succeeds and verifies against payoutWallet.
             let observedExpectedSender = "";
+            const threeHoursLater = 1_800_000_020_000 + 3 * 60 * 60 * 1000;
             const paid = await recordPreparedPayout("week-1", "ooExternalWalletOp", adminWallet, {
                 scanChain: emptyChain,
                 revalidate: noopReval,
-                nowMs: () => 1_800_000_001_000,
+                nowMs: () => threeHoursLater,
                 verifyOnChain: async (args) => {
                     observedExpectedSender = args.expectedSender;
                     return { status: "confirmed" };
@@ -699,6 +772,8 @@ async function run() {
         } finally {
             if (prevPayout === undefined) delete process.env.GENUARY_PAYOUT_WALLET;
             else process.env.GENUARY_PAYOUT_WALLET = prevPayout;
+            if (prevAdmin === undefined) delete process.env.ALEATORY_ADMIN_ADDRESS;
+            else process.env.ALEATORY_ADMIN_ADDRESS = prevAdmin;
             resetAdminStoreForTesting();
         }
     });
@@ -878,7 +953,7 @@ async function run() {
         }
     });
 
-    await test("dated juror exclusions record start and end timestamps and exclude only active window", async () => {
+    await test("dated juror exclusions keep full multi-period history and preserve console entries for the same wallet", async () => {
         resetAdminStoreForTesting();
         try {
             await addJuror(W2, "2027-01-03T12:00:00Z");
@@ -893,6 +968,29 @@ async function run() {
             assert.equal((await getJurorEntries())[W2]?.removedReason, "Finished term");
             assert.equal((await getEffectiveIneligibleSet("2027-01-04T01:00:00Z")).has(W2), true);
             assert.equal((await getEffectiveIneligibleSet("2027-01-11T01:00:00Z")).has(W2), false);
+
+            // Re-adding juror appends period 2 without erasing period 1.
+            await addJuror(W2, "2027-01-15T00:00:00Z");
+            assert.equal((await getJurorEntries())[W2]?.periods?.length, 2);
+            assert.equal((await getEffectiveIneligibleSet("2027-01-04T01:00:00Z")).has(W2), true);
+            assert.equal((await getEffectiveIneligibleSet("2027-01-11T01:00:00Z")).has(W2), false);
+            assert.equal((await getEffectiveIneligibleSet("2027-01-16T01:00:00Z")).has(W2), true);
+
+            // Console entry for the same wallet coexists alongside juror periods.
+            await saveIneligibleAddition(W2, "Committee member", "2027-01-11T00:00:00Z");
+            await markIneligibleRemoved(W2, "Left committee", "2027-01-13T00:00:00Z");
+            const effective = await getEffectiveIneligibleEntries();
+            assert.equal(
+                effective.filter((e) => e.address === W2 && e.source === "juror").length,
+                2,
+            );
+            assert.equal(
+                effective.filter((e) => e.address === W2 && e.source === "console").length,
+                1,
+            );
+            assert.equal((await getEffectiveIneligibleSet("2027-01-12T00:00:00Z")).has(W2), true);
+            assert.equal((await getEffectiveIneligibleSet("2027-01-14T00:00:00Z")).has(W2), false);
+            assert.equal((await getEffectiveIneligibleSet("2027-01-16T01:00:00Z")).has(W2), true);
         } finally {
             resetAdminStoreForTesting();
         }
