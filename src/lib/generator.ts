@@ -668,7 +668,9 @@ export async function fetchAllGenerators(opts?: {
                 const rawSealed =
                     typeof c.storage?.art?.code_sealed === "boolean"
                         ? c.storage.art.code_sealed
-                        : undefined;
+                        : c.storage?.art
+                          ? true
+                          : undefined;
                 if (rawSealed !== undefined) knownSealed.set(c.address, rawSealed);
                 const isSealed = opts?.sealed ? (rawSealed ?? knownSealed.get(c.address)) : true;
                 if (isSealed === undefined) {

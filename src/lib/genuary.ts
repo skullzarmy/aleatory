@@ -2,6 +2,7 @@
  * Genuary 2027 event configuration, funnel copy, countdown, and tag matching helpers.
  */
 import { cleanTags } from "@provider/metadata";
+import { isBlockedGenerator } from "./blocklist";
 import { BRAND } from "./config";
 import { COST_PER_BYTE, ORIGINATION_OVERHEAD_BYTES } from "./plan";
 import { formatTez } from "./utils";
@@ -80,6 +81,8 @@ export const GENUARY = {
     dateRange: "Jan 1–31",
     startLabel: "Jan 1, 2027 · 00:00 UTC",
     bannerDismissKey: GENUARY_BANNER_DISMISS_KEY,
+    /** Daily prompts keyed by day number (1..31), populated as prompts are announced. */
+    prompts: {} as Readonly<Record<number, string>>,
 
     /** Public specs, partner handles, and follow URLs. */
     links: {
@@ -193,7 +196,7 @@ export const GENUARY = {
             },
             {
                 number: "2",
-                title: `Add two tags: ${GENUARY_TAG} and the day, like day-01.`,
+                title: `Add the tag ${GENUARY_TAG}.`,
                 body: "",
             },
             {
@@ -202,10 +205,10 @@ export const GENUARY = {
                 body: "",
             },
         ] as readonly GenuaryStep[],
-        exampleLabel: "Click a tag to copy",
-        exampleTags: [GENUARY_TAG, "day-01"] as const,
+        exampleLabel: "Click to copy",
+        exampleTags: [GENUARY_TAG] as const,
         tipLabel: "Tip",
-        tip: "add both tags before you publish.",
+        tip: "your piece counts for the UTC day you publish it. A day tag like day-01 is optional and helps people browse.",
     },
 
     grid: {
@@ -238,7 +241,7 @@ export const GENUARY = {
             {
                 id: "late",
                 question: "Can I enter a day late?",
-                answer: "Daily draws count generators sealed and tagged before that day's cutoff (Jan N+1 00:00 UTC), so a day-01 generator sealed after Day 1's cutoff misses Day 1's draw and shows as a late entry. Full rules for weekly picks and the grand prize will be posted with the announcement on Dec 28.",
+                answer: "Each piece counts for the UTC day it's published. Something published on January 3 (UTC) counts for Day 3, whatever its day tag says. Days run 00:00 to 23:59 UTC. Full rules for weekly picks and the grand prize will be posted with the announcement on Dec 28.",
             },
             {
                 id: "collect",
@@ -248,9 +251,9 @@ export const GENUARY = {
             {
                 id: "entry",
                 question: "What counts as an entry?",
-                answer: `One generator with both ${GENUARY_TAG} and a day tag (day-01 through day-31), sealed on or after Jan 1 00:00 UTC. We count entries from the blockchain at the end of each day (00:00 UTC), so a generator counts for the first day it qualifies, once. Matching is case-insensitive and trimmed, a generator with several day tags counts for its lowest day, and collaborations credit every confirmed creator.`,
+                answer: `Any generator published on ${BRAND.name} in January (UTC) with the ${GENUARY_TAG} tag. It counts once, for the UTC day it's published, as recorded on chain. A day tag like day-07 is optional and only helps people browse. Collaborations credit every confirmed creator. Generators on our blocklist don't count.`,
                 link: {
-                    label: "Read the tag spec",
+                    label: "Read the entry spec",
                     href: "/docs/genuary-tags",
                     external: false,
                 },
@@ -266,7 +269,7 @@ export const GENUARY = {
     openByDesign: {
         heading: "Open by design",
         body: "Entries and the daily draw come straight from the blockchain. The rules and the draw script are public, so anyone can check every result.",
-        tagSpecLabel: "Tag spec",
+        tagSpecLabel: "Entry spec",
         drawMethodLabel: "Draw method",
     },
 
@@ -323,10 +326,105 @@ export function formatDayTag(day: number): string {
     return `${GENUARY_DAY_PREFIX}${String(day).padStart(2, "0")}`;
 }
 
+/** Returns true when normalized TZIP-21 tags include `genuary27` (case-insensitive, 10-tag cap). */
+export function hasGenuaryTag(rawTags: unknown): boolean {
+    return cleanTags(rawTags).some((t) => t.toLowerCase() === GENUARY_TAG);
+}
+
 /**
- * Extracts the Genuary day (1..31) from a generator's raw TZIP-21 tags.
- * Applies `cleanTags` first so trimming and limits match metadata publishing.
- * Returns the lowest matching day when several day tags are present.
+ * Returns the Genuary day (1..31) for a generator's code seal timestamp in UTC.
+ * Window: [2027-01-01T00:00:00Z, 2027-02-01T00:00:00Z). Returns null outside it.
+ */
+export function genuaryEntryDay(sealedAtIso: string | null | undefined): number | null {
+    if (!sealedAtIso) return null;
+    const ms = Date.parse(sealedAtIso);
+    if (!Number.isFinite(ms)) return null;
+    if (ms < START_MS || ms >= END_MS) return null;
+    return new Date(ms).getUTCDate();
+}
+
+export type GenuaryEntryResult =
+    | { readonly eligible: true; readonly day: number; readonly browseDay: number | null }
+    | {
+          readonly eligible: false;
+          readonly reason: "Blocklisted" | "Outside window" | "Missing tag at cutoff";
+          readonly day: number | null;
+      };
+
+/**
+ * Evaluates a generator for Genuary 2027 eligibility from chain state:
+ * blocklist check, UTC seal day inside Jan 2027, and `genuary27` present at cutoff.
+ */
+export function evaluateGenuaryEntry(input: {
+    address: string;
+    sealedAtIso: string | null | undefined;
+    tagsAtCutoff: unknown;
+    blocked?: ReadonlySet<string>;
+}): GenuaryEntryResult {
+    const day = genuaryEntryDay(input.sealedAtIso);
+    if (day === null) {
+        return { eligible: false, reason: "Outside window", day: null };
+    }
+    const blocked = input.blocked
+        ? input.blocked.has(input.address)
+        : isBlockedGenerator(input.address);
+    if (blocked) {
+        return { eligible: false, reason: "Blocklisted", day };
+    }
+    if (!hasGenuaryTag(input.tagsAtCutoff)) {
+        return { eligible: false, reason: "Missing tag at cutoff", day };
+    }
+    return { eligible: true, day, browseDay: parseGenuaryDay(input.tagsAtCutoff) };
+}
+
+/**
+ * Applies the Studio "This is a Genuary 2027 entry" checkbox to a tag list.
+ * Adds `genuary27` and today's UTC day tag when 2+ slots are free, `genuary27`
+ * alone when 1 slot is free, and reports an error when all 10 slots are taken.
+ */
+export function applyGenuaryPrefill(
+    existingTags: readonly string[],
+    checked: boolean,
+    now: Date = new Date(),
+    maxTags = 10,
+): { readonly tags: string[]; readonly error: string | null } {
+    const current = [...existingTags];
+    if (!checked) {
+        return {
+            tags: current.filter((t) => t.trim().toLowerCase() !== GENUARY_TAG),
+            error: null,
+        };
+    }
+
+    const lower = new Set(current.map((t) => t.trim().toLowerCase()));
+    const day = Math.min(GENUARY_DAYS, Math.max(1, now.getUTCDate()));
+    const dayTag = formatDayTag(day);
+
+    if (lower.has(GENUARY_TAG)) {
+        if (!lower.has(dayTag) && current.length < maxTags) {
+            return { tags: [...current, dayTag], error: null };
+        }
+        return { tags: current, error: null };
+    }
+
+    const freeSlots = maxTags - current.length;
+    if (freeSlots <= 0) {
+        return {
+            tags: current,
+            error: "Genuary needs 1 tag slot. Remove a tag to add genuary27.",
+        };
+    }
+
+    if (freeSlots === 1 || lower.has(dayTag)) {
+        return { tags: [...current, GENUARY_TAG], error: null };
+    }
+
+    return { tags: [...current, GENUARY_TAG, dayTag], error: null };
+}
+
+/**
+ * Extracts an optional Genuary day tag (`day-01`..`day-31`) from TZIP-21 tags for UI browsing.
+ * Does not determine which day a generator counts for; use `genuaryEntryDay` for entry day.
  */
 export function parseGenuaryDay(rawTags: unknown): number | null {
     const tags = cleanTags(rawTags).map((t) => t.toLowerCase());

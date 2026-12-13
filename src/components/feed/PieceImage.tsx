@@ -1,4 +1,9 @@
+import Image from "next/image";
 import { cn } from "@/lib/utils";
+
+function isOptimizableLocalSrc(src: string): boolean {
+    return src.startsWith("/api/img/") || src.startsWith("/home/") || src.startsWith("/bridge/");
+}
 
 /**
  * A piece's picture, wherever pieces are listed.
@@ -45,14 +50,31 @@ export function PieceImage({
 
     return (
         <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-                src={src}
-                alt=""
-                loading={priority ? "eager" : "lazy"}
-                fetchPriority={priority ? "high" : "auto"}
-                className={cn("h-full w-full object-cover", pending && "opacity-50 saturate-50")}
-            />
+            {isOptimizableLocalSrc(src) ? (
+                <Image
+                    src={src}
+                    alt=""
+                    fill
+                    sizes={
+                        compact ? "96px" : "(max-width: 639px) 50vw, (max-width: 1023px) 33vw, 25vw"
+                    }
+                    priority={priority}
+                    fetchPriority={priority ? "high" : "auto"}
+                    className={cn("object-cover", pending && "opacity-50 saturate-50")}
+                />
+            ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                    src={src}
+                    alt=""
+                    loading={priority ? "eager" : "lazy"}
+                    fetchPriority={priority ? "high" : "auto"}
+                    className={cn(
+                        "h-full w-full object-cover",
+                        pending && "opacity-50 saturate-50",
+                    )}
+                />
+            )}
             {pending &&
                 (compact ? (
                     <span className="absolute inset-x-0 bottom-0 bg-background/85 px-1 py-0.5 text-center text-[9px] font-medium uppercase tracking-wide text-muted-foreground backdrop-blur">

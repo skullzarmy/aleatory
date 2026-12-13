@@ -1,85 +1,92 @@
 import type { Metadata } from "next";
-import { fetchLiveCatalog, type GeneratorSummary } from "@/lib/generator";
-import { EmptyFeed } from "@/components/feed/EmptyFeed";
-import { LiveRefresh } from "@/components/LiveRefresh";
-import { LastGood } from "@/components/LastGood";
-import { ReadFailed } from "@/components/ReadFailed";
-import { SiteJsonLd } from "@/components/JsonLd";
-import { GeneratorFeed } from "@/components/generator/GeneratorFeed";
+import { permanentRedirect } from "next/navigation";
 import { BRAND } from "@/lib/config";
-import { parseSortKey } from "@/lib/generator-sort";
+import { HOME_COPY } from "@/lib/home-copy";
+import { exploreRedirectUrl } from "@/lib/home";
+import { fetchHomeData } from "@/lib/home-data";
+import { HomeJsonLd } from "@/components/JsonLd";
+import { GenuaryStrip } from "@/components/home/GenuaryStrip";
+import { HomeHero } from "@/components/home/HomeHero";
+import { HomeDoors } from "@/components/home/HomeDoors";
+import { HomePlaza } from "@/components/home/HomePlaza";
+import { HomeHowItWorks } from "@/components/home/HomeHowItWorks";
+import { HomeTrustRow } from "@/components/home/HomeTrustRow";
 
-const HOME_DESCRIPTION =
-    "Browse every generator live on Aleatory, fully on-chain generative art on Tezos, and mint a one-of-a-kind piece from the artist's code.";
+const CANONICAL_HOME = `${BRAND.url.replace(/\/+$/, "")}/`;
 
 export const metadata: Metadata = {
-    // The root layout's title is a template; `absolute` opts the home page out of it.
-    title: { absolute: `${BRAND.name} — ${BRAND.tagline}` },
-    description: HOME_DESCRIPTION,
-    alternates: { canonical: "/" },
+    title: { absolute: HOME_COPY.meta.title },
+    description: HOME_COPY.meta.description,
+    alternates: { canonical: CANONICAL_HOME },
     openGraph: {
         type: "website",
-        url: BRAND.url,
-        title: `${BRAND.name} — ${BRAND.tagline}`,
-        description: HOME_DESCRIPTION,
+        url: CANONICAL_HOME,
+        title: HOME_COPY.meta.title,
+        description: HOME_COPY.meta.description,
+        images: [
+            {
+                url: "/opengraph-image",
+                width: 1200,
+                height: 630,
+                alt: HOME_COPY.meta.ogAlt,
+            },
+        ],
+    },
+    twitter: {
+        card: "summary_large_image",
+        title: HOME_COPY.meta.title,
+        description: HOME_COPY.meta.description,
+        images: [
+            {
+                url: "/opengraph-image",
+                alt: HOME_COPY.meta.ogAlt,
+            },
+        ],
     },
 };
-/**
- * Rendered per request, not prerendered on a timer. With `revalidate` this page
- * was a CDN document, and `router.refresh()` re-fetched that same document:
- * the timer below fired all day against a copy that was minutes old, so a
- * generator published now did not appear until somebody reloaded by hand.
- */
+
 export const dynamic = "force-dynamic";
 
 type Query = { sort?: string; soldOut?: string; covers?: string };
 
 export default async function HomePage(props: { searchParams?: Promise<Query> }) {
-    let rawSort: string | undefined;
-    let hideSoldOut = false;
-    let requireCover = true;
+    let query: Query | undefined;
     try {
-        const query = await props.searchParams;
-        rawSort = query?.sort;
-        hideSoldOut = query?.soldOut === "hide";
-        requireCover = query?.covers !== "all";
+        query = await props.searchParams;
     } catch {
-        // Query read failed
+        // Query unavailable
     }
 
-    const sortKey = parseSortKey(rawSort);
-
-    let catalog: { generators: GeneratorSummary[]; unconfigured: boolean };
-    try {
-        catalog = await fetchLiveCatalog();
-    } catch {
-        return <ReadFailed />;
+    const redirectTarget = exploreRedirectUrl(query);
+    if (redirectTarget) {
+        permanentRedirect(redirectTarget);
     }
-    const generators = catalog.generators;
 
-    if (catalog.unconfigured || generators.length === 0) {
-        return (
-            <LastGood>
-                <div className="mx-auto max-w-7xl px-4 py-8">
-                    <LiveRefresh seconds={60} />
-                    <EmptyFeed reason={catalog.unconfigured ? "unconfigured" : "no-generators"} />
-                </div>
-            </LastGood>
-        );
-    }
+    const {
+        heroArtwork,
+        plazaGenerators,
+        plazaLdItems,
+        recentCovers,
+        mintsToday,
+        howItWorksSample,
+    } = await fetchHomeData();
 
     return (
-        <LastGood>
-            <div className="mx-auto max-w-7xl px-4 py-8">
-                <LiveRefresh seconds={60} />
-                <SiteJsonLd />
-                <GeneratorFeed
-                    initial={generators}
-                    initialSort={sortKey}
-                    initialHideSoldOut={hideSoldOut}
-                    initialRequireCover={requireCover}
-                />
-            </div>
-        </LastGood>
+        <div>
+            {/* Skip link directly to the Collect and Make doors for keyboard navigation. */}
+            <a
+                href="#doors"
+                className="sr-only rounded-md bg-background px-4 py-2 text-sm font-medium text-foreground underline focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50"
+            >
+                {HOME_COPY.skipToDoors}
+            </a>
+            <HomeJsonLd plazaItems={plazaLdItems} />
+            <GenuaryStrip />
+            <HomeHero artwork={heroArtwork} />
+            <HomeDoors recentCovers={recentCovers} />
+            <HomePlaza generators={plazaGenerators} mintsToday={mintsToday} />
+            <HomeHowItWorks sample={howItWorksSample} />
+            <HomeTrustRow />
+        </div>
     );
 }

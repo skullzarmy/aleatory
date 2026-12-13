@@ -78,6 +78,17 @@ export default {
                     soft: "hsl(var(--genuary-soft))",
                     "soft-foreground": "hsl(var(--genuary-soft-foreground))",
                 },
+                line: {
+                    collect: "var(--line-collect)",
+                    "collect-tint": "var(--line-collect-tint)",
+                    "collect-fg": "var(--line-collect-fg)",
+                    make: "var(--line-make)",
+                    "make-tint": "var(--line-make-tint)",
+                    "make-fg": "var(--line-make-fg)",
+                    active: "var(--line-active)",
+                    "active-fg": "var(--line-active-fg)",
+                    "active-tint": "var(--line-active-tint)",
+                },
             },
             borderRadius: {
                 lg: "var(--radius)",

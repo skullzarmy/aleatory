@@ -17,6 +17,11 @@ export const BRAND = {
     tezcityHandle: "@aleatory.art",
 } as const;
 
+/** Home page configuration. Leave `heroGenerator` empty to run Aleatory's own showcase generator. */
+export const HOME = {
+    heroGenerator: "",
+} as const;
+
 export type Network = "shadownet" | "mainnet";
 
 export const NETWORK: Network = (process.env.NEXT_PUBLIC_TEZOS_NETWORK as Network) || "shadownet";

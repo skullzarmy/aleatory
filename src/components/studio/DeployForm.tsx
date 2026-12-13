@@ -24,6 +24,7 @@ import { detectParams } from "@/lib/detect";
 import { AccountName } from "@/components/account/AccountName";
 import { CoverPicker } from "./CoverPicker";
 import { TagInput } from "./TagInput";
+import { GenuaryEntryReminder, GenuaryEntryToggle } from "./GenuaryEntryToggle";
 import { SplitTable, isSplitAddress, type SplitRow } from "./SplitTable";
 import { ArtistList } from "./ArtistList";
 import { MissingArtists } from "./MissingArtists";
@@ -876,6 +877,7 @@ export function DeployForm({ providers, draft }: { providers: Provider[]; draft?
                     >
                         <TagInput tags={tags} onChange={setTags} />
                     </Field>
+                    <GenuaryEntryToggle tags={tags} onChange={setTags} />
 
                     <Field
                         label="Name a piece from a trait (optional)"
@@ -1284,6 +1286,8 @@ export function DeployForm({ providers, draft }: { providers: Provider[]; draft?
                     <p className="mt-2 text-xs">Change the address above, or deploy anyway.</p>
                 </div>
             )}
+
+            <GenuaryEntryReminder tags={tags} />
 
             <aside className="rounded-md border border-alea-600/30 bg-alea-600/5 p-3.5 text-xs text-muted-foreground">
                 <p className="font-medium text-foreground">Start development on Shadownet</p>

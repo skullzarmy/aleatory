@@ -21,7 +21,8 @@ export function HowToEnter() {
         }
     }
 
-    const bothValue = GENUARY.howToEnter.exampleTags.join(", ");
+    const exampleTags = GENUARY.howToEnter.exampleTags;
+    const bothValue = exampleTags.join(", ");
 
     return (
         <section
@@ -113,27 +114,36 @@ export function HowToEnter() {
                     <p className="text-sm font-medium text-foreground">
                         {GENUARY.howToEnter.exampleLabel}
                     </p>
-                    <button
-                        type="button"
-                        onClick={() => void copyValue("both", bothValue)}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-border px-3 py-1.5 font-mono text-xs font-medium text-foreground transition-colors hover:bg-accent"
-                    >
-                        {copiedKey === "both" ? (
-                            <>
-                                <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
-                                Copied both
-                            </>
-                        ) : (
-                            <>
-                                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                                Copy both
-                            </>
-                        )}
-                    </button>
+                    {exampleTags.length > 1 && (
+                        <button
+                            type="button"
+                            onClick={() => void copyValue("both", bothValue)}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-border px-3 py-1.5 font-mono text-xs font-medium text-foreground transition-colors hover:bg-accent"
+                        >
+                            {copiedKey === "both" ? (
+                                <>
+                                    <Check
+                                        className="h-3.5 w-3.5 text-success"
+                                        aria-hidden="true"
+                                    />
+                                    Copied both
+                                </>
+                            ) : (
+                                <>
+                                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Copy both
+                                </>
+                            )}
+                        </button>
+                    )}
                 </div>
 
-                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {GENUARY.howToEnter.exampleTags.map((tag) => {
+                <div
+                    className={`mt-4 grid grid-cols-1 gap-3 ${
+                        exampleTags.length > 1 ? "sm:grid-cols-2" : "sm:max-w-sm"
+                    }`}
+                >
+                    {exampleTags.map((tag) => {
                         const isCopied = copiedKey === tag;
                         return (
                             <button

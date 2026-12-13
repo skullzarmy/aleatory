@@ -221,7 +221,7 @@ export const TEZOS_GUIDE = {
                 heading: "For collectors",
                 summary: "Browse live generators or see pieces listed by collectors.",
                 links: [
-                    { label: "Browse generators", href: "/" },
+                    { label: "Browse generators", href: "/explore" },
                     { label: "Open market", href: "/market" },
                 ] as const,
             },
@@ -287,7 +287,7 @@ export const TEZOS_GUIDE = {
 
     closingCtas: {
         studio: { label: "Open Studio", href: "/studio" },
-        browse: { label: "Look at the work", href: "/" },
+        browse: { label: "Look at the work", href: "/explore" },
         tezonia: { label: "Wander Tezonia", href: "https://tezonia.thetezos.com/" },
         about: { label: `How ${BRAND.name} works`, href: "/about" },
     },

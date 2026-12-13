@@ -4,14 +4,14 @@ import { DocPage } from "@/components/docs/DocPage";
 
 export const metadata: Metadata = {
     alternates: { canonical: "/docs/genuary-tags" },
-    title: "Genuary 2027 Tag Specification",
+    title: "Genuary 2027 Entry Specification",
     description:
-        "Public tag format, cutoff-block rules, and entrant crediting for Genuary 2027 on Aleatory.",
+        "How entries are counted for Genuary 2027 on Aleatory: event tag, UTC seal day, cutoff blocks, and entrant crediting.",
     openGraph: {
         type: "website",
-        title: "Genuary 2027 Tag Specification",
+        title: "Genuary 2027 Entry Specification",
         description:
-            "Public tag format, cutoff-block rules, and entrant crediting for Genuary 2027 on Aleatory.",
+            "How entries are counted for Genuary 2027 on Aleatory: event tag, UTC seal day, cutoff blocks, and entrant crediting.",
     },
 };
 

@@ -30,7 +30,7 @@ export default function StudioPage() {
                 </div>
                 <Link
                     href="/studio/new"
-                    className="rounded-md bg-alea-600 px-4 py-2 text-sm font-medium text-white hover:bg-alea-700"
+                    className="btn-line-primary rounded-md px-4 py-2 text-sm font-medium"
                 >
                     New generator
                 </Link>

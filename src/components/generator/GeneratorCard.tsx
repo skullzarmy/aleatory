@@ -1,10 +1,15 @@
 import { memo } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { AutoList } from "@/components/feed/AutoGrid";
 import { CreatorNames } from "@/components/account/CreatorNames";
 import { TimeAgo } from "@/components/TimeAgo";
 import { formatTez, shortAddress } from "@/lib/utils";
 import type { GeneratorSummary } from "@/lib/generator";
+
+function isOptimizableLocalSrc(src: string): boolean {
+    return src.startsWith("/api/img/") || src.startsWith("/home/") || src.startsWith("/bridge/");
+}
 
 export const GeneratorCard = memo(function GeneratorCard({
     generator: c,
@@ -40,15 +45,28 @@ export const GeneratorCard = memo(function GeneratorCard({
                     </span>
                 )}
                 {c.coverUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                        src={c.coverUrl}
-                        alt=""
-                        loading={priority ? "eager" : "lazy"}
-                        fetchPriority={priority ? "high" : "auto"}
-                        onError={() => onCoverError?.(c.address)}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-                    />
+                    isOptimizableLocalSrc(c.coverUrl) ? (
+                        <Image
+                            src={c.coverUrl}
+                            alt=""
+                            fill
+                            sizes="(max-width: 639px) 50vw, (max-width: 1023px) 33vw, 25vw"
+                            priority={priority}
+                            fetchPriority={priority ? "high" : "auto"}
+                            onError={onCoverError ? () => onCoverError(c.address) : undefined}
+                            className="object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                        />
+                    ) : (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                            src={c.coverUrl}
+                            alt=""
+                            loading={priority ? "eager" : "lazy"}
+                            fetchPriority={priority ? "high" : "auto"}
+                            onError={onCoverError ? () => onCoverError(c.address) : undefined}
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                        />
+                    )
                 ) : (
                     <span className="flex h-full items-center justify-center px-3 text-center text-xs text-muted-foreground">
                         {c.minted === 0 ? "Nothing minted yet" : "First image on its way"}

@@ -57,6 +57,13 @@ body {
         --genuary-foreground: 0 0% 100%;
         --genuary-soft: 12 85% 94%;
         --genuary-soft-foreground: 12 84% 33%;
+        /* Transit-line wayfinding tokens. Contrast ratios are asserted in home.test.ts. */
+        --line-collect: #b45309;
+        --line-collect-tint: #fef3c7;
+        --line-collect-fg: #ffffff;
+        --line-make: #0f766e;
+        --line-make-tint: #ccfbf1;
+        --line-make-fg: #ffffff;
     }
 
     .dark {
@@ -90,6 +97,30 @@ body {
         --genuary-foreground: 230 10% 10%;
         --genuary-soft: 12 52% 17%;
         --genuary-soft-foreground: 12 100% 82%;
+        --line-collect: #fbbf24;
+        --line-collect-tint: #451a03;
+        --line-collect-fg: #09090b;
+        --line-make: #2dd4bf;
+        --line-make-tint: #042f2e;
+        --line-make-fg: #09090b;
+    }
+
+    body[data-line="collect"] {
+        --line-active: var(--line-collect);
+        --line-active-fg: var(--line-collect-fg);
+        --line-active-tint: var(--line-collect-tint);
+    }
+
+    body[data-line="make"] {
+        --line-active: var(--line-make);
+        --line-active-fg: var(--line-make-fg);
+        --line-active-tint: var(--line-make-tint);
+    }
+
+    body[data-line="genuary"] {
+        --line-active: hsl(var(--genuary));
+        --line-active-fg: hsl(var(--genuary-foreground));
+        --line-active-tint: hsl(var(--genuary-soft));
     }
 }
 
@@ -414,6 +445,117 @@ body {
     @keyframes shimmer {
         100% {
             transform: translateX(100%);
+        }
+    }
+
+    /* Primary action button that adopts the active transit line hue when set on body[data-line]. */
+    .btn-line-primary {
+        background-color: #3c67dd;
+        color: #ffffff;
+        transition: opacity 150ms ease;
+    }
+
+    .btn-line-primary:hover {
+        background-color: #2750c1;
+    }
+
+    body[data-line] .btn-line-primary {
+        background-color: var(--line-active);
+        color: var(--line-active-fg);
+    }
+
+    body[data-line] .btn-line-primary:hover {
+        opacity: 0.9;
+    }
+
+    /* Door card hover lift uses shadow only so reduced motion sees no movement. */
+    .home-door-card {
+        transition: box-shadow 200ms ease;
+    }
+
+    .home-door-card:hover {
+        box-shadow: 0 12px 28px -12px rgb(0 0 0 / 0.22);
+    }
+
+    .dark .home-door-card:hover {
+        box-shadow: 0 14px 32px -12px rgb(0 0 0 / 0.55);
+    }
+
+    /* Horizontal scroll-snap plaza strip on compact viewports. */
+    .plaza-rail {
+        overscroll-behavior-x: contain;
+        scroll-snap-type: x mandatory;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .plaza-rail {
+            scroll-behavior: smooth;
+        }
+    }
+
+    /* Infinite gallery mosaic rows on the Collect door preview.
+       Static by default; continuous drift opts in only without reduced motion. */
+    .collect-grid-mask {
+        -webkit-mask-image: linear-gradient(
+            to right,
+            transparent 0%,
+            black 7%,
+            black 93%,
+            transparent 100%
+        );
+        mask-image: linear-gradient(
+            to right,
+            transparent 0%,
+            black 7%,
+            black 93%,
+            transparent 100%
+        );
+    }
+
+    .collect-grid-track-left,
+    .collect-grid-track-right {
+        display: flex;
+        width: max-content;
+        will-change: transform;
+    }
+
+    .collect-grid-track-right {
+        transform: translate3d(-28px, 0, 0);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .collect-grid-track-left {
+            animation: collect-marquee-left 42s linear infinite;
+        }
+
+        .collect-grid-track-right {
+            animation: collect-marquee-right 50s linear infinite;
+        }
+
+        .collect-grid-paused .collect-grid-track-left,
+        .collect-grid-paused .collect-grid-track-right,
+        .collect-grid-stage:hover .collect-grid-track-left,
+        .collect-grid-stage:hover .collect-grid-track-right {
+            animation-play-state: paused;
+        }
+    }
+
+    @keyframes collect-marquee-left {
+        from {
+            transform: translate3d(0, 0, 0);
+        }
+        to {
+            transform: translate3d(-50%, 0, 0);
+        }
+    }
+
+    @keyframes collect-marquee-right {
+        from {
+            transform: translate3d(-50%, 0, 0);
+        }
+        to {
+            transform: translate3d(0, 0, 0);
         }
     }
 }

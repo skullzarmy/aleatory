@@ -7,6 +7,7 @@ import type { ParamSpec } from "@/lib/params";
 import { executeChecks, INITIAL_CHECKS, type Check } from "@/lib/checks";
 import { ipfsImageUrl } from "@/utils/ipfs";
 import { CheckMark } from "./Checks";
+import { GenuaryEntryReminder } from "./GenuaryEntryToggle";
 
 export function PreflightModal({
     open,
@@ -202,6 +203,8 @@ export function PreflightModal({
                             </div>
                         </div>
                     )}
+
+                    <GenuaryEntryReminder tags={draft.tags} />
 
                     <aside className="rounded-lg border border-alea-600/30 bg-alea-600/5 p-3 text-xs text-muted-foreground">
                         <p className="font-medium text-foreground">Test on Shadownet first</p>

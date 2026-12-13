@@ -1,15 +1,10 @@
 import { BRAND } from "@/lib/config";
+import { HOME_COPY } from "@/lib/home-copy";
+import type { PlazaLdItem } from "@/lib/home-data";
 
 /**
- * Structured data, for the readers that are not people: a piece as a
- * `VisualArtwork` with a creator, an image and a date.
- *
- * A script tag rather than `metadata`, which has no field for it. `<` is
- * escaped, because the values come from chain state and a generator named
- * `</script>` would otherwise close this one.
- *
- * `Collection` and `collectionSize` are schema.org's vocabulary, not ours, so
- * they keep that spelling whatever we call the thing on screen.
+ * Structured data (JSON-LD) rendered server-side. `<` is escaped because
+ * on-chain metadata values could otherwise close the script tag.
  */
 function Ld({ data }: { data: Record<string, unknown> }) {
     return (
@@ -20,6 +15,14 @@ function Ld({ data }: { data: Record<string, unknown> }) {
             }}
         />
     );
+}
+
+const BASE_URL = BRAND.url.replace(/\/+$/, "");
+
+function absoluteUrl(pathOrUrl: string | undefined): string | undefined {
+    if (!pathOrUrl) return undefined;
+    if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")) return pathOrUrl;
+    return `${BASE_URL}${pathOrUrl.startsWith("/") ? pathOrUrl : `/${pathOrUrl}`}`;
 }
 
 export function PieceJsonLd({
@@ -40,6 +43,7 @@ export function PieceJsonLd({
     url: string;
     generatorName?: string;
 }) {
+    const absImage = absoluteUrl(imageUrl);
     return (
         <Ld
             data={{
@@ -48,13 +52,15 @@ export function PieceJsonLd({
                 name,
                 url,
                 ...(description ? { description } : {}),
-                ...(imageUrl ? { image: imageUrl } : {}),
+                ...(absImage ? { image: absImage } : {}),
                 ...(mintedAt ? { dateCreated: mintedAt } : {}),
                 ...(creators?.length
                     ? {
                           creator: creators.map((c) => ({
                               "@type": "Person",
+                              name: c,
                               identifier: c,
+                              url: `${BASE_URL}/wallet/${c}`,
                           })),
                       }
                     : {}),
@@ -62,11 +68,16 @@ export function PieceJsonLd({
                     ? { isPartOf: { "@type": "Collection", name: generatorName } }
                     : {}),
                 artform: "Generative art",
-                artMedium: "Code",
+                artMedium: "Generative art (on-chain code)",
                 isAccessibleForFree: true,
             }}
         />
     );
+}
+
+export interface CreatorLd {
+    readonly address: string;
+    readonly name: string;
 }
 
 export function GeneratorJsonLd({
@@ -74,35 +85,51 @@ export function GeneratorJsonLd({
     description,
     imageUrl,
     creators,
+    creatorProfiles,
+    dateCreated,
     url,
     size,
 }: {
     name: string;
     description?: string;
     imageUrl?: string;
-    /** Who made it. schema.org takes a list, which a collaboration needs. */
     creators?: string[];
+    creatorProfiles?: readonly CreatorLd[];
+    dateCreated?: string;
     url: string;
     size?: number;
 }) {
+    const absImage = absoluteUrl(imageUrl);
+    const creatorList = creatorProfiles?.length
+        ? creatorProfiles.map((c) => ({
+              "@type": "Person",
+              name: c.name,
+              identifier: c.address,
+              url: `${BASE_URL}/wallet/${c.address}`,
+          }))
+        : creators?.length
+          ? creators.map((c) => ({
+                "@type": "Person",
+                name: c,
+                identifier: c,
+                url: `${BASE_URL}/wallet/${c}`,
+            }))
+          : undefined;
+
     return (
         <Ld
             data={{
                 "@context": "https://schema.org",
-                "@type": "Collection",
+                "@type": "VisualArtwork",
                 name,
                 url,
+                artform: "Generative art",
+                artMedium: "Generative art (on-chain code)",
                 ...(description ? { description } : {}),
-                ...(imageUrl ? { image: imageUrl } : {}),
-                ...(creators?.length
-                    ? {
-                          creator: creators.map((c) => ({
-                              "@type": "Person",
-                              identifier: c,
-                          })),
-                      }
-                    : {}),
-                ...(size ? { collectionSize: size } : {}),
+                ...(absImage ? { image: absImage } : {}),
+                ...(dateCreated ? { dateCreated } : {}),
+                ...(creatorList ? { creator: creatorList } : {}),
+                ...(size ? { artEdition: size } : {}),
             }}
         />
     );
@@ -115,8 +142,66 @@ export function SiteJsonLd() {
                 "@context": "https://schema.org",
                 "@type": "WebSite",
                 name: BRAND.name,
-                url: BRAND.url,
+                url: BASE_URL,
                 description: BRAND.description,
+            }}
+        />
+    );
+}
+
+/**
+ * Home page structured data: Organization, WebSite, and ItemList of the live plaza generators.
+ */
+export function HomeJsonLd({ plazaItems }: { plazaItems: readonly PlazaLdItem[] }) {
+    const graph: Record<string, unknown>[] = [
+        {
+            "@type": "Organization",
+            name: BRAND.name,
+            url: BASE_URL,
+            logo: `${BASE_URL}/web-app-manifest-512x512.png`,
+            sameAs: [BRAND.repo, BRAND.x, BRAND.bluesky, BRAND.discord, BRAND.tezcity],
+        },
+        {
+            "@type": "WebSite",
+            name: BRAND.name,
+            url: BASE_URL,
+            description: HOME_COPY.meta.description,
+        },
+    ];
+
+    if (plazaItems.length > 0) {
+        graph.push({
+            "@type": "ItemList",
+            name: HOME_COPY.plaza.heading,
+            itemListElement: plazaItems.map((item, idx) => {
+                const absImage = absoluteUrl(item.coverUrl);
+                return {
+                    "@type": "ListItem",
+                    position: idx + 1,
+                    item: {
+                        "@type": "VisualArtwork",
+                        name: item.name,
+                        url: `${BASE_URL}/generator/${item.address}`,
+                        artMedium: "Generative art (on-chain code)",
+                        ...(absImage ? { image: absImage } : {}),
+                        creator: {
+                            "@type": "Person",
+                            name: item.creatorName,
+                            ...(item.creatorAddress
+                                ? { url: `${BASE_URL}/wallet/${item.creatorAddress}` }
+                                : {}),
+                        },
+                    },
+                };
+            }),
+        });
+    }
+
+    return (
+        <Ld
+            data={{
+                "@context": "https://schema.org",
+                "@graph": graph,
             }}
         />
     );
