@@ -14,9 +14,17 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BLOCKED_GENERATORS } from "./blocklist";
+import { resetRedisClientForTesting } from "./cache";
+import {
+    getCachedGenuaryEntriesNonBlocking,
+    readCreatorsAtCutoff,
+    readMetadataAtCutoff,
+} from "./genuary-chain";
 import {
     compareAddresses,
     computeAwardPayoutTransfers,
@@ -25,17 +33,38 @@ import {
     computeJuryTally,
     genuaryEntryDayCore,
     splitMutezEqually,
+    stateLevelForCutoff,
     type DrawSeedBlock,
 } from "./genuary-draw-core.mjs";
 import {
+    GENUARY_STORE_KEYS,
+    StoreUnavailableError,
     addBlockedGenerator,
+    addIneligibleWallet,
+    addJuror,
     appendAuditLog,
+    assertRedisConfigured,
+    getAllBallots,
+    getAllDrawResults,
+    getAllFreeEntries,
+    getAllPrompts,
+    getAuditLog,
+    getDayFreeEntries,
     getEffectiveBlocklist,
+    getEffectiveBlocklistEntries,
+    getEffectiveIneligibleEntries,
     getGenuaryNow,
+    getJurors,
     getPublicChangesLog,
     getRevealedPrompts,
+    migrateLegacyGenuaryStore,
+    mutateDayFreeEntries,
     resetGenuaryStoreForTesting,
+    safePublicRead,
+    seedLegacyMemoryKeyForTesting,
+    setBallot,
     setPrompt,
+    setSimulatedStoreFailureForTesting,
 } from "./genuary-store";
 import { computeParticipation, isTezosDomainName } from "./genuary-streaks";
 
@@ -470,6 +499,632 @@ async function run() {
             else process.env.GENUARY_REHEARSAL_DATE = prevDate;
             resetGenuaryStoreForTesting();
         }
+    });
+
+    await test("concurrent free-entry adds on one day both land via atomic CAS retry", async () => {
+        resetGenuaryStoreForTesting();
+        try {
+            let yieldCount = 0;
+            await Promise.all([
+                mutateDayFreeEntries(1, async (cur) => {
+                    // Interleave so both readers observe the initial empty field before writing.
+                    if (yieldCount++ < 2) await new Promise((r) => setTimeout(r, 15));
+                    return {
+                        next: {
+                            ...cur,
+                            entries: [
+                                ...cur.entries,
+                                {
+                                    address: W1,
+                                    workUrl: "https://example.com/a",
+                                    receivedAt: "2027-01-01T10:00:00Z",
+                                },
+                            ],
+                        },
+                        result: W1,
+                    };
+                }),
+                mutateDayFreeEntries(1, async (cur) => {
+                    if (yieldCount++ < 2) await new Promise((r) => setTimeout(r, 15));
+                    return {
+                        next: {
+                            ...cur,
+                            entries: [
+                                ...cur.entries,
+                                {
+                                    address: W2,
+                                    workUrl: "https://example.com/b",
+                                    receivedAt: "2027-01-01T11:00:00Z",
+                                },
+                            ],
+                        },
+                        result: W2,
+                    };
+                }),
+            ]);
+
+            const day1 = await getDayFreeEntries(1);
+            assert.deepEqual(day1.entries.map((e) => e.address).sort(), [W1, W2].sort());
+        } finally {
+            resetGenuaryStoreForTesting();
+        }
+    });
+
+    await test("simulated Redis read failure throws StoreUnavailableError, preserves stored data, and public read serves last good state", async () => {
+        resetGenuaryStoreForTesting();
+        try {
+            await setPrompt(1, { title: "Saved before outage", credit: "Aleatory" });
+            const warm = await safePublicRead("test:prompts", () => getAllPrompts(), {});
+            assert.equal(warm.degraded, false);
+            assert.equal(warm.data[1]?.title, "Saved before outage");
+
+            setSimulatedStoreFailureForTesting(new Error("ECONNREFUSED"));
+            await assert.rejects(() => getAllPrompts(), StoreUnavailableError);
+            await assert.rejects(
+                () => setPrompt(2, { title: "Should not overwrite" }),
+                StoreUnavailableError,
+            );
+
+            // Public read catches StoreUnavailableError and returns last good state.
+            const duringOutage = await safePublicRead("test:prompts", () => getAllPrompts(), {});
+            assert.equal(duringOutage.degraded, true);
+            assert.equal(duringOutage.data[1]?.title, "Saved before outage");
+
+            // After recovery, stored data is completely intact.
+            setSimulatedStoreFailureForTesting(null);
+            const after = await getAllPrompts();
+            assert.equal(after[1]?.title, "Saved before outage");
+            assert.equal(after[2], undefined);
+        } finally {
+            setSimulatedStoreFailureForTesting(null);
+            resetGenuaryStoreForTesting();
+        }
+    });
+
+    await test("production and deploy-preview require Redis configuration at startup", () => {
+        const prevNodeEnv = process.env.NODE_ENV;
+        const prevCtx = process.env.CONTEXT;
+        const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
+        const prevTok = process.env.UPSTASH_REDIS_REST_TOKEN;
+        try {
+            delete process.env.UPSTASH_REDIS_REST_URL;
+            delete process.env.UPSTASH_REDIS_REST_TOKEN;
+            process.env.CONTEXT = "deploy-preview";
+            assert.throws(() => assertRedisConfigured(), /UPSTASH_REDIS_REST_URL/);
+
+            delete process.env.CONTEXT;
+            (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+            assert.throws(() => assertRedisConfigured(), /UPSTASH_REDIS_REST_URL/);
+
+            process.env.UPSTASH_REDIS_REST_URL = "https://example.upstash.io";
+            process.env.UPSTASH_REDIS_REST_TOKEN = "token";
+            assert.doesNotThrow(() => assertRedisConfigured());
+        } finally {
+            (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+            if (prevCtx === undefined) delete process.env.CONTEXT;
+            else process.env.CONTEXT = prevCtx;
+            if (prevUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+            else process.env.UPSTASH_REDIS_REST_URL = prevUrl;
+            if (prevTok === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+            else process.env.UPSTASH_REDIS_REST_TOKEN = prevTok;
+        }
+    });
+
+    await test("legacy single-key JSON store migrates cleanly to hashes, set, and list", async () => {
+        resetGenuaryStoreForTesting();
+        try {
+            seedLegacyMemoryKeyForTesting(GENUARY_STORE_KEYS.prompts, {
+                1: { title: "Migrated prompt", credit: "Vera" },
+            });
+            seedLegacyMemoryKeyForTesting(GENUARY_STORE_KEYS.legacyBallots, {
+                "week-1": {
+                    [W1]: {
+                        ranking: [G1],
+                        conflicts: [],
+                        signature: "edsig...",
+                        signedAt: "2027-01-09T00:00:00Z",
+                    },
+                },
+            });
+            seedLegacyMemoryKeyForTesting(GENUARY_STORE_KEYS.jurors, [W1, W2]);
+            seedLegacyMemoryKeyForTesting(GENUARY_STORE_KEYS.audit, [
+                {
+                    at: "2027-01-02T00:00:00Z",
+                    actor: W1,
+                    action: "day.close",
+                    target: "Day 1",
+                    before: null,
+                    after: { freeEntryCount: 0, winner: W2 },
+                },
+            ]);
+
+            await migrateLegacyGenuaryStore();
+            const prompts = await getAllPrompts();
+            assert.equal(prompts[1]?.title, "Migrated prompt");
+            const ballots = await getAllBallots();
+            assert.deepEqual(ballots["week-1"]?.[W1]?.ranking, [G1]);
+            assert.deepEqual(await getJurors(), [W1, W2].sort());
+            const audit = await getAuditLog();
+            assert.equal(audit.length, 1);
+            assert.equal(audit[0].action, "day.close");
+        } finally {
+            resetGenuaryStoreForTesting();
+        }
+    });
+
+    await test("site (@upstash/redis) and admin REST client read each other's hash, set, and list writes", async () => {
+        // Minimal Upstash REST mock supporting HGET/HSET/HGETALL/HDEL/SADD/SMEMBERS/LPUSH/LRANGE/TYPE/EVAL.
+        const strings = new Map<string, string>();
+        const hashes = new Map<string, Map<string, string>>();
+        const sets = new Map<string, Set<string>>();
+        const lists = new Map<string, string[]>();
+
+        function execCmd(args: unknown[]): unknown {
+            const op = String(args[0] ?? "").toUpperCase();
+            if (op === "TYPE") {
+                const k = String(args[1]);
+                if (strings.has(k)) return "string";
+                if (hashes.has(k)) return "hash";
+                if (sets.has(k)) return "set";
+                if (lists.has(k)) return "list";
+                return "none";
+            }
+            if (op === "HSET") {
+                const k = String(args[1]);
+                const map = hashes.get(k) ?? new Map<string, string>();
+                let added = 0;
+                for (let i = 2; i + 1 < args.length; i += 2) {
+                    const f = String(args[i]);
+                    const v = String(args[i + 1]);
+                    if (!map.has(f)) added++;
+                    map.set(f, v);
+                }
+                hashes.set(k, map);
+                return added;
+            }
+            if (op === "HGET") {
+                return hashes.get(String(args[1]))?.get(String(args[2])) ?? null;
+            }
+            if (op === "HDEL") {
+                return hashes.get(String(args[1]))?.delete(String(args[2])) ? 1 : 0;
+            }
+            if (op === "HGETALL") {
+                const map = hashes.get(String(args[1]));
+                if (!map) return [];
+                const flat: string[] = [];
+                for (const [f, v] of map.entries()) flat.push(f, v);
+                return flat;
+            }
+            if (op === "SADD") {
+                const k = String(args[1]);
+                const set = sets.get(k) ?? new Set<string>();
+                for (let i = 2; i < args.length; i++) set.add(String(args[i]));
+                sets.set(k, set);
+                return 1;
+            }
+            if (op === "SMEMBERS") {
+                return [...(sets.get(String(args[1])) ?? new Set<string>())];
+            }
+            if (op === "LPUSH") {
+                const k = String(args[1]);
+                const list = lists.get(k) ?? [];
+                for (let i = 2; i < args.length; i++) list.unshift(String(args[i]));
+                lists.set(k, list);
+                return list.length;
+            }
+            if (op === "LRANGE") {
+                return [...(lists.get(String(args[1])) ?? [])];
+            }
+            if (op === "EVAL") {
+                const script = String(args[1]);
+                const key = String(args[3]);
+                const field = String(args[4]);
+                if (script.includes("RAW:")) {
+                    const cur = hashes.get(key)?.get(field);
+                    return cur === undefined ? "" : `RAW:${cur}`;
+                }
+                const expected = String(args[5]);
+                const nextVal = String(args[6]);
+                const cur = hashes.get(key)?.get(field) ?? "";
+                if (cur === expected) {
+                    const map = hashes.get(key) ?? new Map<string, string>();
+                    map.set(field, nextVal);
+                    hashes.set(key, map);
+                    return 1;
+                }
+                return 0;
+            }
+            return null;
+        }
+
+        const srv = createServer((req, res) => {
+            const chunks: Buffer[] = [];
+            req.on("data", (c) => chunks.push(c));
+            req.on("end", () => {
+                const raw = Buffer.concat(chunks).toString("utf8");
+                const parsed = raw ? JSON.parse(raw) : [];
+                res.setHeader("Content-Type", "application/json");
+                if (req.url === "/pipeline" && Array.isArray(parsed)) {
+                    res.end(JSON.stringify(parsed.map((c: unknown[]) => ({ result: execCmd(c) }))));
+                } else {
+                    res.end(JSON.stringify({ result: execCmd(parsed) }));
+                }
+            });
+        });
+
+        await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
+        const port = (srv.address() as { port: number }).port;
+        const url = `http://127.0.0.1:${port}`;
+        const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
+        const prevTok = process.env.UPSTASH_REDIS_REST_TOKEN;
+        try {
+            process.env.UPSTASH_REDIS_REST_URL = url;
+            process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";
+            resetRedisClientForTesting();
+            resetGenuaryStoreForTesting();
+
+            const adminPost = async (cmd: string[]) => {
+                const r = await fetch(url, {
+                    method: "POST",
+                    headers: {
+                        Authorization: "Bearer test-token",
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify(cmd),
+                });
+                return ((await r.json()) as { result: unknown }).result;
+            };
+
+            // Admin REST writes prompt, juror, and audit entry -> Site (@upstash/redis) reads them.
+            await adminPost([
+                "HSET",
+                GENUARY_STORE_KEYS.prompts,
+                "3",
+                JSON.stringify({ title: "Written by admin", credit: "Studio" }),
+            ]);
+            await adminPost(["SADD", GENUARY_STORE_KEYS.jurors, W3]);
+            await adminPost([
+                "LPUSH",
+                GENUARY_STORE_KEYS.audit,
+                JSON.stringify({
+                    at: "2027-01-03T01:00:00Z",
+                    actor: W1,
+                    action: "day.reopen",
+                    target: "Day 3",
+                    before: null,
+                    after: { reason: "Late entry verified" },
+                }),
+            ]);
+
+            const promptsFromSite = await getAllPrompts();
+            assert.equal(promptsFromSite[3]?.title, "Written by admin");
+            assert.deepEqual(await getJurors(), [W3]);
+            const changesFromSite = await getPublicChangesLog();
+            assert.equal(changesFromSite[0]?.action, "day.reopen");
+
+            // Site writes ballot and free entry -> Admin REST reads exact JSON strings.
+            await setBallot("week-1", W3, {
+                ranking: [G1],
+                conflicts: [],
+                signature: "edsigtest",
+                publicKey: "edpktest",
+                signedAt: "2027-01-09T00:00:00Z",
+            });
+            await mutateDayFreeEntries(3, (cur) => ({
+                next: {
+                    ...cur,
+                    entries: [
+                        ...cur.entries,
+                        {
+                            address: W4,
+                            workUrl: "https://example.com/site",
+                            receivedAt: "2027-01-03T09:00:00Z",
+                        },
+                    ],
+                },
+                result: true,
+            }));
+
+            const adminBallotRaw = (await adminPost([
+                "HGET",
+                `${GENUARY_STORE_KEYS.ballotsPrefix}week-1`,
+                W3,
+            ])) as string;
+            assert.deepEqual(JSON.parse(adminBallotRaw).ranking, [G1]);
+            const adminFreeRaw = (await adminPost([
+                "HGET",
+                GENUARY_STORE_KEYS.freeEntries,
+                "3",
+            ])) as string;
+            assert.equal(JSON.parse(adminFreeRaw).entries[0].address, W4);
+        } finally {
+            if (prevUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
+            else process.env.UPSTASH_REDIS_REST_URL = prevUrl;
+            if (prevTok === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
+            else process.env.UPSTASH_REDIS_REST_TOKEN = prevTok;
+            resetRedisClientForTesting();
+            resetGenuaryStoreForTesting();
+            srv.close();
+        }
+    });
+
+    await test("cutoff state reads level cutoffLevel - 1: excludes tag/collab added in cutoff block and includes block before it", async () => {
+        const cutoffLevel = 5000;
+        assert.equal(stateLevelForCutoff(cutoffLevel), 4999);
+
+        const toHex = (obj: unknown) => Buffer.from(JSON.stringify(obj), "utf8").toString("hex");
+
+        // Tag added at level 5000 (the cutoff block itself) -> level.le=4999 returns prior version without genuary27.
+        const updatesByLevel = [
+            { level: 4998, value: toHex({ name: "Late Tag", tags: ["art"] }) },
+            { level: 5000, value: toHex({ name: "Late Tag", tags: ["art", "genuary27"] }) },
+        ];
+        // Tag added at level 4999 (the block before cutoff) -> level.le=4999 returns it.
+        const timelyUpdates = [
+            { level: 4998, value: toHex({ name: "On Time", tags: ["art"] }) },
+            { level: 4999, value: toHex({ name: "On Time", tags: ["art", "genuary27"] }) },
+        ];
+        // Collaborator W2 confirmed at level 5000 (cutoff block) -> level=4999 has only W1.
+        const collabByLevel: Record<number, { confirmed: string[] }> = {
+            4999: { confirmed: [W1] },
+            5000: { confirmed: [W1, W2] },
+        };
+
+        const mockTzkt = async <T>(path: string): Promise<T | null> => {
+            const leMatch = /level\.le=(\d+)/.exec(path);
+            if (leMatch && path.includes("/bigmaps/metadata/keys/content/updates")) {
+                const maxLevel = Number(leMatch[1]);
+                const src = path.includes(G1) ? updatesByLevel : timelyUpdates;
+                const filtered = src.filter((u) => u.level <= maxLevel);
+                const latest = filtered[filtered.length - 1];
+                return (latest ? [{ value: latest.value }] : []) as T;
+            }
+            const lvlMatch = /level=(\d+)/.exec(path);
+            if (lvlMatch && path.includes("path=collab")) {
+                return (collabByLevel[Number(lvlMatch[1])] ?? null) as T;
+            }
+            if (path.includes("path=administrator")) {
+                return W1 as T;
+            }
+            return null;
+        };
+
+        const lateMeta = await readMetadataAtCutoff(G1, cutoffLevel, mockTzkt);
+        assert.deepEqual(lateMeta.tags, ["art"]);
+
+        const timelyMeta = await readMetadataAtCutoff(G2, cutoffLevel, mockTzkt);
+        assert.deepEqual(timelyMeta.tags, ["art", "genuary27"]);
+
+        const creators = await readCreatorsAtCutoff(G1, cutoffLevel, mockTzkt);
+        assert.deepEqual(creators, [W1]);
+    });
+
+    await test("ineligible wallets are excluded from draws, jurors are auto-ineligible, and ineligible creators are excluded from tally", async () => {
+        resetGenuaryStoreForTesting();
+        try {
+            await addJuror(W3);
+            await addIneligibleWallet(W4, "Aleatory staff");
+
+            const effective = await getEffectiveIneligibleEntries();
+            assert.ok(effective.some((e) => e.address === W3 && e.source === "juror"));
+            assert.ok(
+                effective.some(
+                    (e) =>
+                        e.address === W4 && e.source === "console" && e.reason === "Aleatory staff",
+                ),
+            );
+
+            const draw = computeDayDraw({
+                day: 1,
+                seedBlock: SEED_BLOCK,
+                publishedEntries: [
+                    {
+                        address: G1,
+                        sealedAt: "2027-01-01T05:00:00Z",
+                        tagsAtCutoff: ["genuary27"],
+                        creators: [W1],
+                    },
+                    {
+                        address: G2,
+                        sealedAt: "2027-01-01T06:00:00Z",
+                        tagsAtCutoff: ["genuary27"],
+                        creators: [W3],
+                    },
+                ],
+                freeEntries: [W4],
+                ineligibleAddresses: new Set([W3, W4]),
+            });
+            assert.deepEqual(draw.eligible, [W1]);
+            assert.ok(
+                draw.exclusions.some((ex) => ex.address === W3 && ex.reason === "Ineligible"),
+            );
+            assert.ok(
+                draw.exclusions.some((ex) => ex.address === W4 && ex.reason === "Ineligible"),
+            );
+
+            // Tally excludes entries whose creators include an ineligible wallet.
+            const tally = computeJuryTally({
+                entries: [
+                    { address: G1, name: "Eligible", creators: [W1] },
+                    { address: G2, name: "Has Ineligible Creator", creators: [W2, W4] },
+                ],
+                ballots: [{ ranking: [G2, G1], conflicts: [] }],
+                ineligibleAddresses: new Set([W4]),
+            });
+            assert.deepEqual(
+                tally.rows.map((r) => r.address),
+                [G1],
+            );
+
+            // Effective blocklist merges code blocklist + console additions and matches admin mirror.
+            await addBlockedGenerator(G4, "Spam");
+            const bl = await getEffectiveBlocklistEntries();
+            for (const codeAddr of BLOCKED_GENERATORS) {
+                assert.ok(
+                    bl.some(
+                        (e) =>
+                            e.address === codeAddr &&
+                            e.source === "code" &&
+                            e.reason === "Aleatory blocklist",
+                    ),
+                );
+            }
+            assert.ok(
+                bl.some((e) => e.address === G4 && e.source === "console" && e.reason === "Spam"),
+            );
+            const adminBlSrc = readFileSync("admin/src/lib/blocklist.ts", "utf8");
+            for (const codeAddr of BLOCKED_GENERATORS) {
+                assert.ok(
+                    adminBlSrc.includes(codeAddr),
+                    `admin/src/lib/blocklist.ts missing ${codeAddr}`,
+                );
+            }
+        } finally {
+            resetGenuaryStoreForTesting();
+        }
+    });
+
+    await test("scripts/genuary-draw.mjs --offline recomputes Days 1..3 in order with rollover and 2-win cap and reports matches or DIFFERS", () => {
+        const dir = mkdtempSync(join(tmpdir(), "genuary-offline-"));
+        try {
+            mkdirSync(join(dir, "free-entries"), { recursive: true });
+            mkdirSync(join(dir, "results"), { recursive: true });
+
+            const sb1: DrawSeedBlock = {
+                level: 1001,
+                hash: "BLDay01Seed111111111111111111111111111111111111111",
+                timestamp: "2027-01-02T00:00:05Z",
+            };
+            const sb2: DrawSeedBlock = {
+                level: 2001,
+                hash: "BLDay02Seed111111111111111111111111111111111111111",
+                timestamp: "2027-01-03T00:00:05Z",
+            };
+            const sb3: DrawSeedBlock = {
+                level: 3001,
+                hash: "BLDay03Seed111111111111111111111111111111111111111",
+                timestamp: "2027-01-04T00:00:05Z",
+            };
+
+            const factories = ["KT1Factory111111111111111111111111111"];
+            const publishedEntries = [
+                {
+                    address: G1,
+                    name: "Day 1 Solo",
+                    sealedAt: "2027-01-01T10:00:00Z",
+                    tagsAtCutoff: ["genuary27"],
+                    creators: [W1],
+                },
+                {
+                    address: G2,
+                    name: "Day 2 Blocked",
+                    sealedAt: "2027-01-02T10:00:00Z",
+                    tagsAtCutoff: ["genuary27"],
+                    creators: [W2],
+                },
+                {
+                    address: G3,
+                    name: "Day 3 Solo",
+                    sealedAt: "2027-01-03T10:00:00Z",
+                    tagsAtCutoff: ["genuary27"],
+                    creators: [W1],
+                },
+            ];
+
+            const d1 = computeDayDraw({
+                day: 1,
+                seedBlock: sb1,
+                factories,
+                publishedEntries,
+                blockedAddresses: new Set([G2]),
+                ineligibleAddresses: new Set([W4]),
+            });
+            const d2 = computeDayDraw({
+                day: 2,
+                seedBlock: sb2,
+                factories,
+                publishedEntries,
+                blockedAddresses: new Set([G2]),
+                ineligibleAddresses: new Set([W4]),
+                priorResults: [d1],
+            });
+            assert.equal(d2.winner, null);
+            assert.deepEqual(d2.rolledTo, { kind: "day", day: 3, amountTez: 31 });
+
+            const d3 = computeDayDraw({
+                day: 3,
+                seedBlock: sb3,
+                factories,
+                publishedEntries,
+                freeEntries: [W4],
+                blockedAddresses: new Set([G2]),
+                ineligibleAddresses: new Set([W4]),
+                priorResults: [d1, d2],
+            });
+            assert.equal(d3.winner, W1);
+            assert.equal(d3.prizeTez, 62);
+
+            writeFileSync(
+                join(dir, "chain.json"),
+                JSON.stringify({
+                    factories,
+                    seedBlocks: { 1: sb1, 2: sb2, 3: sb3 },
+                    publishedEntries,
+                }),
+            );
+            writeFileSync(
+                join(dir, "blocklist.json"),
+                JSON.stringify([{ address: G2, reason: "Broken", source: "console" }]),
+            );
+            writeFileSync(
+                join(dir, "ineligible.json"),
+                JSON.stringify([{ address: W4, reason: "Staff", source: "console" }]),
+            );
+            writeFileSync(
+                join(dir, "free-entries", "day-3.json"),
+                JSON.stringify({ day: 3, addresses: [W4] }),
+            );
+            writeFileSync(join(dir, "results", "day-1.json"), JSON.stringify(d1));
+            writeFileSync(join(dir, "results", "day-2.json"), JSON.stringify(d2));
+            writeFileSync(join(dir, "results", "day-3.json"), JSON.stringify(d3));
+
+            const out = execFileSync(
+                "node",
+                ["scripts/genuary-draw.mjs", "--day", "3", "--offline", dir],
+                { encoding: "utf8" },
+            );
+            assert.ok(out.includes("Day 1: matches"), out);
+            assert.ok(out.includes("Day 2: matches"), out);
+            assert.ok(out.includes("Day 3: matches"), out);
+
+            // Tamper with Day 2's published result -> script reports DIFFERS and exits non-zero.
+            writeFileSync(
+                join(dir, "results", "day-2.json"),
+                JSON.stringify({ ...d2, winner: W2 }),
+            );
+            let failed = false;
+            try {
+                execFileSync("node", ["scripts/genuary-draw.mjs", "--day", "3", "--offline", dir], {
+                    encoding: "utf8",
+                });
+            } catch (e) {
+                failed = true;
+                const stdout = String((e as { stdout?: Buffer }).stdout ?? "");
+                assert.ok(stdout.includes("Day 2: DIFFERS"), stdout);
+            }
+            assert.ok(failed, "expected non-zero exit when published result differs");
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    await test("getCachedGenuaryEntriesNonBlocking returns null on cold cache without waiting for a chain scan", async () => {
+        resetRedisClientForTesting();
+        const t0 = Date.now();
+        const snap = await getCachedGenuaryEntriesNonBlocking();
+        const elapsed = Date.now() - t0;
+        assert.equal(snap, null);
+        assert.ok(elapsed < 250, `expected immediate return on cold cache, took ${elapsed}ms`);
     });
 
     console.log(

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { fetchGenuaryEntries } from "@/lib/genuary-chain";
-import { getAllDrawResults, getGenuaryNow } from "@/lib/genuary-store";
+import { getAllDrawResults, getGenuaryNow, safePublicRead } from "@/lib/genuary-store";
 import { computeParticipation, resolveTezosInput } from "@/lib/genuary-streaks";
 
 export const dynamic = "force-dynamic";
@@ -17,9 +17,9 @@ export async function GET(request: Request) {
         );
     }
 
-    const [snapshot, results, now] = await Promise.all([
+    const [snapshot, { data: results }, now] = await Promise.all([
         fetchGenuaryEntries().catch(() => ({ factories: [], entries: [], excluded: [] })),
-        getAllDrawResults(),
+        safePublicRead("participation:results", () => getAllDrawResults(), {}),
         Promise.resolve(getGenuaryNow()),
     ]);
 

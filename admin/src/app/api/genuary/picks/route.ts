@@ -1,83 +1,143 @@
 import { NextResponse } from "next/server";
+import { withStoreGuard } from "@/lib/api-errors";
 import { getSessionFromCookies } from "@/lib/auth";
+import { scanChainEntries } from "@/lib/genuary-chain";
+import { filterEligibleAwardEntries, findAwardSchedule } from "@/lib/genuary-rules";
 import {
-    GENUARY_AWARDS,
     appendAuditLog,
     getAllPicks,
+    getEffectiveBlocklistSet,
+    getEffectiveIneligibleSet,
+    getGenuaryNow,
     revalidatePublicGenuary,
     savePick,
-    type GenuaryAwardId,
 } from "@/lib/genuary-store";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-    const session = await getSessionFromCookies();
-    if (!session || session.role !== "admin") {
-        return NextResponse.json({ error: "Admin session required." }, { status: 403 });
-    }
+    return withStoreGuard(async () => {
+        const session = await getSessionFromCookies();
+        if (!session || session.role !== "admin") {
+            return NextResponse.json({ error: "Admin session required." }, { status: 403 });
+        }
 
-    let body: {
-        award?: unknown;
-        generator?: unknown;
-        wallet?: unknown;
-        announcement?: unknown;
-        splitWinners?: unknown;
-    };
-    try {
-        body = (await request.json()) as typeof body;
-    } catch {
-        return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
-    }
+        let body: {
+            award?: unknown;
+            generator?: unknown;
+            announcement?: unknown;
+            splitGenerators?: unknown;
+            splitWinners?: unknown;
+        };
+        try {
+            body = (await request.json()) as typeof body;
+        } catch {
+            return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
+        }
 
-    const awardId = typeof body.award === "string" ? (body.award as GenuaryAwardId) : null;
-    const schedule = GENUARY_AWARDS.find((a) => a.id === awardId);
-    if (!schedule) {
-        return NextResponse.json({ error: "Invalid award." }, { status: 400 });
-    }
-    const generator = typeof body.generator === "string" ? body.generator.trim() : "";
-    const wallet = typeof body.wallet === "string" ? body.wallet.trim() : "";
-    const announcement = typeof body.announcement === "string" ? body.announcement.trim() : "";
+        const schedule = findAwardSchedule(typeof body.award === "string" ? body.award : null);
+        if (!schedule) {
+            return NextResponse.json({ error: "Invalid award." }, { status: 400 });
+        }
 
-    if (!generator || !wallet) {
-        return NextResponse.json(
-            { error: "Generator and creator wallet are required." },
-            { status: 400 },
+        // Picks can be published only after voting closes.
+        const now = getGenuaryNow();
+        if (now.getTime() < Date.parse(schedule.votingEndIso)) {
+            return NextResponse.json(
+                {
+                    error: `Voting for ${schedule.label} has not closed yet (closes ${schedule.votingEndIso}).`,
+                },
+                { status: 409 },
+            );
+        }
+
+        const generator = typeof body.generator === "string" ? body.generator.trim() : "";
+        const announcement = typeof body.announcement === "string" ? body.announcement.trim() : "";
+        if (!generator) {
+            return NextResponse.json({ error: "Generator address is required." }, { status: 400 });
+        }
+        if (!announcement) {
+            return NextResponse.json({ error: "Aleatory's note is required." }, { status: 400 });
+        }
+
+        // Validate generator(s) against award's eligible entries and derive wallet/creators from chain.
+        const [chain, blocked, ineligible] = await Promise.all([
+            scanChainEntries(),
+            getEffectiveBlocklistSet(),
+            getEffectiveIneligibleSet(),
+        ]);
+        const eligibleEntries = filterEligibleAwardEntries(
+            chain.eligibleEntries,
+            schedule,
+            blocked,
+            ineligible,
         );
-    }
-    if (!announcement) {
-        return NextResponse.json({ error: "Aleatory's note is required." }, { status: 400 });
-    }
+        const byAddr = new Map(eligibleEntries.map((e) => [e.address, e]));
 
-    const splitWinners = Array.isArray(body.splitWinners)
-        ? body.splitWinners.filter(
-              (w): w is { generator: string; wallet: string } =>
-                  typeof w === "object" &&
-                  w !== null &&
-                  typeof (w as { generator?: unknown }).generator === "string" &&
-                  typeof (w as { wallet?: unknown }).wallet === "string",
-          )
-        : undefined;
+        const primaryEntry = byAddr.get(generator);
+        if (!primaryEntry || primaryEntry.creators.length === 0) {
+            return NextResponse.json(
+                { error: `Generator ${generator} is not an eligible entry for ${schedule.label}.` },
+                { status: 400 },
+            );
+        }
 
-    const beforeAll = await getAllPicks();
-    const before = beforeAll[schedule.id] ?? null;
-    const pick = {
-        generator,
-        wallet,
-        announcement,
-        publishedAt: new Date().toISOString(),
-        ...(splitWinners && splitWinners.length > 1 ? { splitWinners } : {}),
-    };
-    await savePick(schedule.id, pick);
+        const rawSplitAddrs: string[] = [];
+        if (Array.isArray(body.splitGenerators)) {
+            for (const g of body.splitGenerators) {
+                if (typeof g === "string" && g.trim()) rawSplitAddrs.push(g.trim());
+            }
+        } else if (Array.isArray(body.splitWinners)) {
+            for (const w of body.splitWinners) {
+                if (
+                    typeof w === "object" &&
+                    w !== null &&
+                    typeof (w as { generator?: unknown }).generator === "string"
+                ) {
+                    rawSplitAddrs.push((w as { generator: string }).generator.trim());
+                }
+            }
+        }
 
-    await appendAuditLog({
-        actor: session.address,
-        action: "pick.publish",
-        target: schedule.label,
-        before,
-        after: pick,
+        let splitWinners: { generator: string; wallet: string }[] | undefined;
+        if (rawSplitAddrs.length > 1) {
+            const resolved: { generator: string; wallet: string }[] = [];
+            for (const addr of [...new Set(rawSplitAddrs)]) {
+                const entry = byAddr.get(addr);
+                if (!entry || entry.creators.length === 0) {
+                    return NextResponse.json(
+                        {
+                            error: `Split winner ${addr} is not an eligible entry for ${schedule.label}.`,
+                        },
+                        { status: 400 },
+                    );
+                }
+                resolved.push({ generator: entry.address, wallet: entry.creators[0] });
+            }
+            if (resolved.length > 1) splitWinners = resolved;
+        }
+
+        const beforeAll = await getAllPicks();
+        const before = beforeAll[schedule.id] ?? null;
+        const pick = {
+            generator: primaryEntry.address,
+            wallet: primaryEntry.creators[0],
+            creators: [...primaryEntry.creators],
+            announcement,
+            publishedAt: now.toISOString(),
+            ...(splitWinners ? { splitWinners } : {}),
+        };
+        await savePick(schedule.id, pick);
+
+        await appendAuditLog({
+            actor: session.address,
+            action: "pick.publish",
+            target: schedule.label,
+            before,
+            after: pick,
+        });
+        await revalidatePublicGenuary();
+
+        return NextResponse.json({ ok: true, pick });
     });
-    await revalidatePublicGenuary();
-
-    return NextResponse.json({ ok: true, pick });
 }

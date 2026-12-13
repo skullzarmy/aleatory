@@ -123,8 +123,6 @@ export function BlocklistScreen({
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
 
-    const items = Object.entries(state.blocklist ?? {});
-
     async function handleBlock(e: FormEvent) {
         e.preventDefault();
         setError(null);
@@ -225,31 +223,36 @@ export function BlocklistScreen({
 
             <section className="card space-y-3">
                 <h3 className="text-base font-semibold text-fg">
-                    Store blocklist ({items.length})
+                    Effective blocklist ({(state.effectiveBlocklist ?? []).length})
                 </h3>
-                {items.length === 0 ? (
-                    <p className="text-sm text-dim">No dynamic blocklist additions.</p>
+                {(state.effectiveBlocklist ?? []).length === 0 ? (
+                    <p className="text-sm text-dim">No blocked generators.</p>
                 ) : (
                     <ul className="divide-y divide-line/60">
-                        {items.map(([addr, info]) => (
+                        {(state.effectiveBlocklist ?? []).map((item) => (
                             <li
-                                key={addr}
+                                key={item.address}
                                 className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
                             >
                                 <div>
-                                    <p className="font-mono text-xs text-fg">{addr}</p>
+                                    <p className="font-mono text-xs text-fg">{item.address}</p>
                                     <p className="text-xs text-dim">
-                                        {info.reason} · {info.addedAt}
+                                        {item.reason} ·{" "}
+                                        {item.source === "code"
+                                            ? "Code blocklist"
+                                            : (item.addedAt ?? "Console")}
                                     </p>
                                 </div>
-                                <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => setUnblockAddr(addr)}
-                                    className="btn text-xs"
-                                >
-                                    Unblock
-                                </button>
+                                {item.source === "console" && (
+                                    <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => setUnblockAddr(item.address)}
+                                        className="btn text-xs"
+                                    >
+                                        Unblock
+                                    </button>
+                                )}
                             </li>
                         ))}
                     </ul>
@@ -265,6 +268,178 @@ export function BlocklistScreen({
                 onCancel={() => setUnblockAddr(null)}
                 onConfirm={() => {
                     if (unblockAddr) return handleUnblock(unblockAddr);
+                }}
+            />
+        </div>
+    );
+}
+
+export function IneligibleScreen({
+    state,
+    onRefresh,
+}: {
+    state: GenuaryConsoleState;
+    onRefresh: () => Promise<void>;
+}) {
+    const [address, setAddress] = useState("");
+    const [reason, setReason] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [notice, setNotice] = useState<string | null>(null);
+    const [removeAddr, setRemoveAddr] = useState<string | null>(null);
+
+    const list = state.effectiveIneligible ?? [];
+
+    async function handleAdd(e: FormEvent) {
+        e.preventDefault();
+        setError(null);
+        setNotice(null);
+        setBusy(true);
+        try {
+            const res = await fetch("/api/genuary/ineligible", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ address, reason }),
+            });
+            const body = (await res.json()) as { error?: string };
+            if (!res.ok) {
+                setError(body.error ?? "Could not add ineligible wallet.");
+                return;
+            }
+            setAddress("");
+            setReason("");
+            setNotice("Wallet marked ineligible for prizes.");
+            await onRefresh();
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function handleRemove(target: string) {
+        setError(null);
+        setNotice(null);
+        setBusy(true);
+        try {
+            const res = await fetch("/api/genuary/ineligible", {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ address: target }),
+            });
+            const body = (await res.json()) as { error?: string };
+            if (!res.ok) {
+                setError(body.error ?? "Could not remove wallet.");
+                return;
+            }
+            setNotice(`Removed ${target} from ineligible list.`);
+            await onRefresh();
+        } finally {
+            setBusy(false);
+            setRemoveAddr(null);
+        }
+    }
+
+    return (
+        <div className="space-y-6">
+            <section className="card space-y-4">
+                <h2 className="text-lg font-semibold text-fg">Ineligible wallets</h2>
+                <p className="text-xs text-dim">
+                    Excluded from daily draws, ballots, tallies, and picks. Jurors are included
+                    automatically.
+                </p>
+                <form onSubmit={(e) => void handleAdd(e)} className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                        <label htmlFor="inel-addr" className="label block">
+                            Wallet address
+                        </label>
+                        <input
+                            id="inel-addr"
+                            type="text"
+                            required
+                            value={address}
+                            onChange={(e) => setAddress(e.target.value)}
+                            placeholder="tz1…"
+                            className="field mt-1 font-mono"
+                        />
+                    </div>
+                    <div>
+                        <label htmlFor="inel-reason" className="label block">
+                            Reason
+                        </label>
+                        <input
+                            id="inel-reason"
+                            type="text"
+                            required
+                            value={reason}
+                            onChange={(e) => setReason(e.target.value)}
+                            placeholder="Aleatory staff, committee member, household, etc."
+                            className="field mt-1"
+                        />
+                    </div>
+                    <div className="sm:col-span-2">
+                        <button type="submit" disabled={busy} className="btn btn-go">
+                            Add ineligible wallet
+                        </button>
+                    </div>
+                </form>
+                {error && (
+                    <p role="alert" className="text-sm text-bad">
+                        {error}
+                    </p>
+                )}
+                {notice && (
+                    <p role="status" className="text-sm text-ok">
+                        {notice}
+                    </p>
+                )}
+            </section>
+
+            <section className="card space-y-3">
+                <h3 className="text-base font-semibold text-fg">
+                    Effective ineligible list ({list.length})
+                </h3>
+                {list.length === 0 ? (
+                    <p className="text-sm text-dim">No ineligible wallets recorded.</p>
+                ) : (
+                    <ul className="divide-y divide-line/60">
+                        {list.map((item) => (
+                            <li
+                                key={item.address}
+                                className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
+                            >
+                                <div>
+                                    <p className="font-mono text-xs text-fg">{item.address}</p>
+                                    <p className="text-xs text-dim">
+                                        {item.reason} ·{" "}
+                                        {item.source === "juror"
+                                            ? "Juror (automatic)"
+                                            : (item.addedAt ?? "Console")}
+                                    </p>
+                                </div>
+                                {item.source === "console" && (
+                                    <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => setRemoveAddr(item.address)}
+                                        className="btn text-xs"
+                                    >
+                                        Remove
+                                    </button>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </section>
+
+            <ConfirmDialog
+                open={removeAddr !== null}
+                title="Remove ineligible wallet?"
+                message={`Remove ${removeAddr ?? ""} from the ineligible list?`}
+                confirmLabel="Remove"
+                busy={busy}
+                onCancel={() => setRemoveAddr(null)}
+                onConfirm={() => {
+                    if (removeAddr) return handleRemove(removeAddr);
                 }}
             />
         </div>

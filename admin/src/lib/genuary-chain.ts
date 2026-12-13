@@ -1,7 +1,8 @@
 /**
  * Server-side TzKT reader for the admin console's Genuary 2027 operations:
  * fetches router factories, offset-paginated generators, seal times, cutoff
- * blocks, historical metadata/collaborators, and runs live draw recomputations.
+ * blocks (and finality checks), historical metadata/collaborators at
+ * `cutoffLevel - 1`, live draw recomputations, and on-chain payout verification.
  */
 import { ADDRESSES, tzktApi } from "./config";
 import {
@@ -9,15 +10,31 @@ import {
     dayCutoffIso,
     genuaryEntryDayCore,
     hasGenuaryTagCore,
+    stateLevelForCutoff,
     type DrawSeedBlock,
     type FrozenDrawResult,
+    type PayoutTransfer,
     type PublishedEntryInput,
 } from "@/lib/genuary-draw-core.mjs";
-import { getAllDrawResults, getAllFreeEntries, getBlocklistAdditions } from "./genuary-store";
+import {
+    getAllDrawResults,
+    getAllFreeEntries,
+    getEffectiveBlocklistSet,
+    getEffectiveIneligibleSet,
+} from "./genuary-store";
 
 const GENUARY_START_MS = Date.parse("2027-01-01T00:00:00Z");
 const GENUARY_END_MS = Date.parse("2027-02-01T00:00:00Z");
 const CACHE_TTL_MS = 60_000;
+
+export interface AdminGenuaryEntry {
+    readonly address: string;
+    readonly name: string;
+    readonly sealedAt: string;
+    readonly day: number;
+    readonly tags: string[];
+    readonly creators: string[];
+}
 
 export interface ChainScanSnapshot {
     readonly factories: string[];
@@ -32,15 +49,6 @@ const cutoffCache = new Map<number, { value: DrawSeedBlock | null; expiresAt: nu
 export function invalidateAdminChainCache(): void {
     cachedScan = null;
     inflightScan = null;
-}
-
-export interface AdminGenuaryEntry {
-    readonly address: string;
-    readonly name: string;
-    readonly sealedAt: string;
-    readonly day: number;
-    readonly tags: string[];
-    readonly creators: string[];
 }
 
 function bytesToString(hex: string): string {
@@ -86,9 +94,11 @@ export async function fetchFactories(): Promise<string[]> {
     return [...new Set(out)];
 }
 
-export async function fetchCutoffBlock(day: number): Promise<DrawSeedBlock | null> {
-    const hit = cutoffCache.get(day);
-    if (hit && hit.expiresAt > Date.now()) return hit.value;
+export async function fetchCutoffBlock(day: number, force = false): Promise<DrawSeedBlock | null> {
+    if (!force) {
+        const hit = cutoffCache.get(day);
+        if (hit && hit.expiresAt > Date.now()) return hit.value;
+    }
     const cutoff = dayCutoffIso(day);
     const qs = new URLSearchParams({
         "timestamp.ge": cutoff,
@@ -101,6 +111,46 @@ export async function fetchCutoffBlock(day: number): Promise<DrawSeedBlock | nul
     const value = b && typeof b.hash === "string" && typeof b.level === "number" ? b : null;
     cutoffCache.set(day, { value, expiresAt: Date.now() + (value ? 3_600_000 : CACHE_TTL_MS) });
     return value;
+}
+
+export async function fetchHeadLevel(): Promise<number | null> {
+    const head = await tzkt<{ level?: unknown }>("/v1/head");
+    return typeof head?.level === "number" ? head.level : null;
+}
+
+/**
+ * Verifies the cutoff block for `day` exists and has settled with at least 2
+ * blocks after it (and TzKT's head is at least 2 blocks past the cutoff block).
+ */
+export async function checkCutoffFinality(
+    day: number,
+): Promise<
+    | { settled: true; seedBlock: DrawSeedBlock; headLevel: number }
+    | { settled: false; reason: string }
+> {
+    const seedBlock = await fetchCutoffBlock(day, true);
+    if (!seedBlock) {
+        return {
+            settled: false,
+            reason: "Waiting for the cutoff block to settle. Try again in a minute.",
+        };
+    }
+    const [headLevel, afterBlocks] = await Promise.all([
+        fetchHeadLevel(),
+        tzkt<number[]>(`/v1/blocks?level.gt=${seedBlock.level}&limit=2&select=level`),
+    ]);
+    if (
+        headLevel === null ||
+        headLevel < seedBlock.level + 2 ||
+        !Array.isArray(afterBlocks) ||
+        afterBlocks.length < 2
+    ) {
+        return {
+            settled: false,
+            reason: "Waiting for the cutoff block to settle. Try again in a minute.",
+        };
+    }
+    return { settled: true, seedBlock, headLevel };
 }
 
 interface TzktRow {
@@ -134,16 +184,21 @@ async function fetchSealTime(c: TzktRow): Promise<string | null> {
     return c.firstActivityTime ?? null;
 }
 
+/**
+ * Reads metadata and confirmed creators as of `cutoffLevel - 1` (the last
+ * block before 00:00:00 UTC) so edits inside the cutoff block are excluded.
+ */
 async function fetchEntryDetails(
     c: TzktRow,
     sealedAt: string,
     cutoffLevel: number | null,
 ): Promise<PublishedEntryInput> {
-    const levelParam = cutoffLevel !== null ? `level=${cutoffLevel}&` : "";
+    const stateLevel = cutoffLevel !== null ? stateLevelForCutoff(cutoffLevel) : null;
+    const levelParam = stateLevel !== null ? `level=${stateLevel}&` : "";
     const [metaRes, collab, admin] = await Promise.all([
-        cutoffLevel !== null
+        stateLevel !== null
             ? tzkt<Array<{ value?: unknown }>>(
-                  `/v1/contracts/${c.address}/bigmaps/metadata/keys/content/updates?level.le=${cutoffLevel}&sort.desc=id&limit=1&select=value`,
+                  `/v1/contracts/${c.address}/bigmaps/metadata/keys/content/updates?level.le=${stateLevel}&sort.desc=id&limit=1&select=value`,
               )
             : tzkt<{ value?: unknown }>(`/v1/contracts/${c.address}/bigmaps/metadata/keys/content`),
         tzkt<{ confirmed?: unknown }>(
@@ -181,11 +236,8 @@ async function fetchEntryDetails(
     return { address: c.address, name, sealedAt, tagsAtCutoff: tags, creators };
 }
 
-async function runScanChainEntries(): Promise<ChainScanSnapshot> {
-    const [factories, blockAdditions] = await Promise.all([
-        fetchFactories(),
-        getBlocklistAdditions(),
-    ]);
+async function runScanChainEntries(forceCutoff = false): Promise<ChainScanSnapshot> {
+    const [factories, blocked] = await Promise.all([fetchFactories(), getEffectiveBlocklistSet()]);
     if (factories.length === 0) {
         return { factories: [], publishedEntries: [], eligibleEntries: [] };
     }
@@ -196,7 +248,6 @@ async function runScanChainEntries(): Promise<ChainScanSnapshot> {
         if (!c.address || byAddr.has(c.address)) continue;
         const firstMs = c.firstActivityTime ? Date.parse(c.firstActivityTime) : 0;
         const lastMs = c.lastActivityTime ? Date.parse(c.lastActivityTime) : 0;
-        // Contracts active only before Jan 1 or originated from Feb 1 cannot be sealed in Jan 2027.
         if (firstMs >= GENUARY_END_MS) continue;
         if (lastMs > 0 && lastMs < GENUARY_START_MS) continue;
         byAddr.set(c.address, c);
@@ -220,7 +271,7 @@ async function runScanChainEntries(): Promise<ChainScanSnapshot> {
     const cutoffLevels = new Map<number, number | null>();
     await Promise.all(
         [...new Set(sealedInJan.map((s) => s.day))].map(async (d) => {
-            const blk = await fetchCutoffBlock(d);
+            const blk = await fetchCutoffBlock(d, forceCutoff);
             cutoffLevels.set(d, blk?.level ?? null);
         }),
     );
@@ -231,7 +282,6 @@ async function runScanChainEntries(): Promise<ChainScanSnapshot> {
         ),
     );
 
-    const blocked = new Set(Object.keys(blockAdditions));
     const eligibleEntries: AdminGenuaryEntry[] = [];
     for (const e of publishedEntries) {
         const day = genuaryEntryDayCore(e.sealedAt);
@@ -260,7 +310,7 @@ export async function scanChainEntries(force = false): Promise<ChainScanSnapshot
     if (!force && inflightScan) {
         return inflightScan;
     }
-    const p = runScanChainEntries()
+    const p = runScanChainEntries(force)
         .then((value) => {
             cachedScan = { value, expiresAt: Date.now() + CACHE_TTL_MS };
             inflightScan = null;
@@ -278,17 +328,19 @@ export async function recomputeDayDrawAdmin(
     day: number,
     closedAt: string | null = null,
     preScanned?: ChainScanSnapshot,
+    seedBlockOverride?: DrawSeedBlock,
 ): Promise<{ result: FrozenDrawResult | null; error?: string }> {
-    const seedBlock = await fetchCutoffBlock(day);
+    const seedBlock = seedBlockOverride ?? (await fetchCutoffBlock(day));
     if (!seedBlock) {
         return { result: null, error: `Cutoff block for Day ${day} does not exist yet.` };
     }
-    const [{ factories, publishedEntries }, freeAll, resultsAll, blockAdditions] =
+    const [{ factories, publishedEntries }, freeAll, resultsAll, blocked, ineligible] =
         await Promise.all([
             preScanned ? Promise.resolve(preScanned) : scanChainEntries(),
             getAllFreeEntries(),
             getAllDrawResults(),
-            getBlocklistAdditions(),
+            getEffectiveBlocklistSet(),
+            getEffectiveIneligibleSet(),
         ]);
 
     const result = computeDayDraw({
@@ -297,9 +349,72 @@ export async function recomputeDayDrawAdmin(
         factories,
         publishedEntries,
         freeEntries: freeAll[day]?.entries ?? [],
-        blockedAddresses: new Set(Object.keys(blockAdditions)),
+        blockedAddresses: blocked,
+        ineligibleAddresses: ineligible,
         priorResults: Object.values(resultsAll).filter((r) => r.day < day),
         closedAt: closedAt ?? freeAll[day]?.closedAt ?? null,
     });
     return { result };
+}
+
+interface TzktTransactionOp {
+    status?: string;
+    sender?: { address?: string };
+    target?: { address?: string };
+    amount?: number;
+}
+
+/**
+ * Verifies a signed payout batch operation on chain via TzKT:
+ * - all transactions in the operation are `applied`
+ * - sender matches the admin wallet that initiated the payout
+ * - the multiset of `(recipient, amountMutez)` matches the planned transfers exactly
+ */
+export async function verifyPayoutOperationOnChain(input: {
+    opHash: string;
+    expectedSender: string;
+    expectedTransfers: readonly PayoutTransfer[];
+    fetcher?: <T>(path: string) => Promise<T | null>;
+}): Promise<
+    { status: "pending" } | { status: "confirmed" } | { status: "mismatch"; details: string[] }
+> {
+    const runFetch = input.fetcher ?? tzkt;
+    const ops = await runFetch<TzktTransactionOp[]>(
+        `/v1/operations/transactions/${encodeURIComponent(input.opHash)}`,
+    );
+    if (!ops || !Array.isArray(ops) || ops.length === 0) {
+        return { status: "pending" };
+    }
+
+    const details: string[] = [];
+    for (const op of ops) {
+        if (op.status !== "applied") {
+            details.push(`Transaction status is "${op.status ?? "unknown"}" (expected applied).`);
+        }
+        const sender = op.sender?.address ?? "";
+        if (sender !== input.expectedSender) {
+            details.push(`Sender ${sender || "(unknown)"} does not match ${input.expectedSender}.`);
+        }
+    }
+
+    const actualPairs = ops
+        .map((op) => `${op.target?.address ?? ""}:${Number(op.amount ?? 0)}`)
+        .sort();
+    const expectedPairs = input.expectedTransfers
+        .map((t) => `${t.recipient}:${t.amountMutez}`)
+        .sort();
+
+    if (
+        actualPairs.length !== expectedPairs.length ||
+        actualPairs.some((v, idx) => v !== expectedPairs[idx])
+    ) {
+        details.push(
+            `Transfers on chain (${actualPairs.length}) do not match planned payout (${expectedPairs.length}).`,
+        );
+    }
+
+    if (details.length > 0) {
+        return { status: "mismatch", details };
+    }
+    return { status: "confirmed" };
 }

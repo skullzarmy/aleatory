@@ -38,7 +38,7 @@ export interface DrawEntrant {
 export interface DrawExclusion {
     readonly kind: "generator" | "wallet";
     readonly address: string;
-    readonly reason: "Blocklisted" | "max-wins";
+    readonly reason: "Blocklisted" | "Ineligible" | "max-wins";
 }
 
 export interface DrawMatchingEntry {
@@ -115,6 +115,11 @@ export interface PayoutTransfer {
 
 export declare function isTezosWalletAddress(value: unknown): boolean;
 export declare function compareAddresses(a: string, b: string): number;
+export declare function stateLevelForCutoff(cutoffLevel: number): number;
+export declare function compareDrawResults(
+    computed: FrozenDrawResult | null | undefined,
+    published: FrozenDrawResult | null | undefined,
+): { matches: boolean; diffs: string[] };
 export declare function dayCutoffIso(day: number): string;
 export declare function genuaryEntryDayCore(sealedAtIso: string | null | undefined): number | null;
 export declare function cleanTagsCore(raw: unknown): string[];
@@ -148,6 +153,7 @@ export declare function computeDayDraw(input: {
     publishedEntries?: readonly PublishedEntryInput[];
     freeEntries?: readonly (FreeEntryInput | string)[];
     blockedAddresses?: ReadonlySet<string> | readonly string[];
+    ineligibleAddresses?: ReadonlySet<string> | readonly string[];
     priorResults?: readonly FrozenDrawResult[];
     closedAt?: string | null;
 }): FrozenDrawResult;
@@ -155,6 +161,7 @@ export declare function computeDayDraw(input: {
 export declare function computeJuryTally(input: {
     ballots?: readonly JuryBallotInput[];
     entries?: readonly JuryEntryInput[];
+    ineligibleAddresses?: ReadonlySet<string> | readonly string[];
 }): JuryTallyResult;
 
 export declare function splitMutezEqually(

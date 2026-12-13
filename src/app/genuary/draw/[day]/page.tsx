@@ -11,6 +11,7 @@ import {
     getGenuaryNow,
     getRevealedPrompts,
     revealedThroughDay,
+    safePublicRead,
 } from "@/lib/genuary-store";
 
 export const dynamic = "force-dynamic";
@@ -41,9 +42,9 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
 
     const now = getGenuaryNow();
     const maxRevealed = revealedThroughDay(now);
-    const [revealedPrompts, result] = await Promise.all([
-        getRevealedPrompts(now),
-        getDrawResult(day),
+    const [{ data: revealedPrompts }, { data: result }] = await Promise.all([
+        safePublicRead("draw:prompts", () => getRevealedPrompts(now), {}),
+        safePublicRead(`draw:result:${day}`, () => getDrawResult(day), null),
     ]);
 
     const prompt = day <= maxRevealed ? revealedPrompts[day] : undefined;

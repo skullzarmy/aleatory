@@ -30,6 +30,7 @@ import {
     getGenuaryNow,
     getRevealedPrompts,
     revealedThroughDay,
+    safePublicRead,
 } from "@/lib/genuary-store";
 import { shortAddress } from "@/lib/utils";
 
@@ -105,16 +106,21 @@ export default async function GenuaryPage({
         );
     }
 
-    const [{ day: rawDay }, revealedPrompts, snapshot, results, picks, payouts] = await Promise.all(
-        [
-            searchParams,
-            getRevealedPrompts(now),
-            fetchGenuaryEntries().catch(() => ({ factories: [], entries: [], excluded: [] })),
-            getAllDrawResults(),
-            getAllPicks(),
-            getAllPayouts(),
-        ],
-    );
+    const [
+        { day: rawDay },
+        { data: revealedPrompts },
+        snapshot,
+        { data: results },
+        { data: picks },
+        { data: payouts },
+    ] = await Promise.all([
+        searchParams,
+        safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
+        fetchGenuaryEntries().catch(() => ({ factories: [], entries: [], excluded: [] })),
+        safePublicRead("hub:results", () => getAllDrawResults(), {}),
+        safePublicRead("hub:picks", () => getAllPicks(), {}),
+        safePublicRead("hub:payouts", () => getAllPayouts(), {}),
+    ]);
 
     const maxRevealed = revealedThroughDay(now);
     const todayDay = clock.phase === "live" ? clock.day : null;
@@ -234,17 +240,18 @@ export default async function GenuaryPage({
                                         <span className="text-xs font-semibold uppercase tracking-wider text-genuary">
                                             Daily draw winner
                                         </span>
-                                        {selectedDailyPayout?.opHash && (
-                                            <a
-                                                href={tzktLink(selectedDailyPayout.opHash)}
-                                                target="_blank"
-                                                rel="noreferrer"
-                                                className="inline-flex items-center gap-1 rounded border border-success/40 bg-success/10 px-2 py-0.5 text-xs font-semibold text-foreground hover:underline"
-                                            >
-                                                Paid
-                                                <ArrowUpRight className="h-3 w-3" aria-hidden />
-                                            </a>
-                                        )}
+                                        {selectedDailyPayout?.status === "paid" &&
+                                            selectedDailyPayout.opHash && (
+                                                <a
+                                                    href={tzktLink(selectedDailyPayout.opHash)}
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                    className="inline-flex items-center gap-1 rounded border border-success/40 bg-success/10 px-2 py-0.5 text-xs font-semibold text-foreground hover:underline"
+                                                >
+                                                    Paid
+                                                    <ArrowUpRight className="h-3 w-3" aria-hidden />
+                                                </a>
+                                            )}
                                     </div>
                                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-foreground">
                                         <AccountLink address={selectedResult.winner} withAvatar />
@@ -370,7 +377,7 @@ export default async function GenuaryPage({
                                         <h3 className="text-sm font-semibold uppercase tracking-wider text-genuary">
                                             {award.label}
                                         </h3>
-                                        {payout?.opHash && (
+                                        {payout?.status === "paid" && payout.opHash && (
                                             <a
                                                 href={tzktLink(payout.opHash)}
                                                 target="_blank"

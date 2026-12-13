@@ -6,6 +6,7 @@ import {
     AuditLogScreen,
     BlocklistScreen,
     DrawAuditScreen,
+    IneligibleScreen,
     JurorsScreen,
     PromptsScreen,
     TodayScreen,
@@ -24,6 +25,7 @@ type AdminTab =
     | "tally"
     | "payouts"
     | "blocklist"
+    | "ineligible"
     | "prompts"
     | "jurors"
     | "audit";
@@ -36,6 +38,7 @@ const ADMIN_TABS: readonly { id: AdminTab; label: string }[] = [
     { id: "tally", label: "Jury tally" },
     { id: "payouts", label: "Payouts" },
     { id: "blocklist", label: "Blocklist" },
+    { id: "ineligible", label: "Ineligible wallets" },
     { id: "prompts", label: "Prompts" },
     { id: "jurors", label: "Jurors" },
     { id: "audit", label: "Audit log" },
@@ -58,7 +61,8 @@ export function GenuaryConsole() {
                 return;
             }
             if (!res.ok) {
-                setAuthError("Could not load Genuary console state.");
+                const body = (await res.json().catch(() => ({}))) as { error?: string };
+                setAuthError(body.error ?? "Could not load Genuary console state.");
                 return;
             }
             const data = (await res.json()) as GenuaryConsoleState;
@@ -215,6 +219,9 @@ export function GenuaryConsole() {
                         {tab === "payouts" && <PayoutsScreen state={state} onRefresh={loadState} />}
                         {tab === "blocklist" && (
                             <BlocklistScreen state={state} onRefresh={loadState} />
+                        )}
+                        {tab === "ineligible" && (
+                            <IneligibleScreen state={state} onRefresh={loadState} />
                         )}
                         {tab === "prompts" && <PromptsScreen state={state} onRefresh={loadState} />}
                         {tab === "jurors" && <JurorsScreen state={state} onRefresh={loadState} />}

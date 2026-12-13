@@ -21,7 +21,17 @@ const READS = [
 ];
 
 /** Set by the runtime or the host, never by an operator editing a file. */
-const PLATFORM = new Set(["NODE_ENV", "PORT", "URL", "DEPLOY_URL", "CONTEXT", "REVIEW_ID"]);
+const PLATFORM = new Set([
+    "NODE_ENV",
+    "PORT",
+    "URL",
+    "DEPLOY_URL",
+    "CONTEXT",
+    "REVIEW_ID",
+    "NEXT_PHASE",
+    "NEXT_RUNTIME",
+    "CI",
+]);
 
 const used = new Map();
 for (const file of code) {

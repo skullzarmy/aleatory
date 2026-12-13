@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 
 /**
  * Accessible native modal confirmation dialog using `<dialog>` and `showModal()`.
@@ -14,6 +14,8 @@ export function ConfirmDialog({
     confirmLabel,
     cancelLabel = "Cancel",
     busy = false,
+    confirmDisabled = false,
+    children,
     onConfirm,
     onCancel,
 }: {
@@ -23,6 +25,8 @@ export function ConfirmDialog({
     confirmLabel: string;
     cancelLabel?: string;
     busy?: boolean;
+    confirmDisabled?: boolean;
+    children?: ReactNode;
     onConfirm: () => void | Promise<void>;
     onCancel: () => void;
 }) {
@@ -54,13 +58,14 @@ export function ConfirmDialog({
                 {title}
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-dim">{message}</p>
+            {children ? <div className="mt-4">{children}</div> : null}
             <div className="mt-6 flex flex-wrap justify-end gap-2">
                 <button type="button" autoFocus disabled={busy} onClick={onCancel} className="btn">
                     {cancelLabel}
                 </button>
                 <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || confirmDisabled}
                     onClick={() => void onConfirm()}
                     className="btn btn-go"
                 >

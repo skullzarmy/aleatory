@@ -35,6 +35,68 @@ export function compareAddresses(a, b) {
     return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/**
+ * The last block before the 00:00:00 UTC cutoff block.
+ * Because `cutoffLevel` is the first block at or after 00:00:00 UTC, tags and
+ * collaborator confirmations in `cutoffLevel` itself occurred after the day closed.
+ */
+export function stateLevelForCutoff(cutoffLevel) {
+    if (!Number.isInteger(cutoffLevel) || cutoffLevel <= 0) {
+        throw new RangeError("cutoffLevel must be a positive integer");
+    }
+    return cutoffLevel - 1;
+}
+
+/**
+ * Compares a freshly computed draw result against a published frozen result.
+ */
+export function compareDrawResults(computed, published) {
+    const diffs = [];
+    if (!computed) {
+        return { matches: false, diffs: ["Computed result is missing"] };
+    }
+    if (!published) {
+        return { matches: false, diffs: ["Published result is missing"] };
+    }
+    if (computed.seedBlock?.hash !== published.seedBlock?.hash) {
+        diffs.push(
+            `seedBlock.hash differs (computed ${computed.seedBlock?.hash} vs published ${published.seedBlock?.hash})`,
+        );
+    }
+    if (computed.digest !== published.digest) {
+        diffs.push(`digest differs (computed ${computed.digest} vs published ${published.digest})`);
+    }
+    if (computed.index !== published.index) {
+        diffs.push(`index differs (computed ${computed.index} vs published ${published.index})`);
+    }
+    if (computed.winner !== published.winner) {
+        diffs.push(
+            `winner differs (computed ${computed.winner ?? "none"} vs published ${published.winner ?? "none"})`,
+        );
+    }
+    if (computed.prizeTez !== published.prizeTez) {
+        diffs.push(
+            `prizeTez differs (computed ${computed.prizeTez} vs published ${published.prizeTez})`,
+        );
+    }
+    if (JSON.stringify(computed.rolledTo ?? null) !== JSON.stringify(published.rolledTo ?? null)) {
+        diffs.push(
+            `rolledTo differs (computed ${JSON.stringify(computed.rolledTo ?? null)} vs published ${JSON.stringify(published.rolledTo ?? null)})`,
+        );
+    }
+    if (JSON.stringify(computed.eligible ?? []) !== JSON.stringify(published.eligible ?? [])) {
+        diffs.push(
+            `eligible list differs (computed ${(computed.eligible ?? []).length} vs published ${(published.eligible ?? []).length})`,
+        );
+    }
+    if (JSON.stringify(computed.exclusions ?? []) !== JSON.stringify(published.exclusions ?? [])) {
+        diffs.push(
+            `exclusions differ (computed ${(computed.exclusions ?? []).length} vs published ${(published.exclusions ?? []).length})`,
+        );
+    }
+    return { matches: diffs.length === 0, diffs };
+}
+
 /** UTC draw cutoff for day N: Jan (N + 1) 00:00:00.000Z (Feb 1 for day 31). */
 export function dayCutoffIso(day) {
     if (!Number.isInteger(day) || day < 1 || day > GENUARY_DAYS) {
@@ -217,6 +279,7 @@ export function computeDayDraw({
     publishedEntries = [],
     freeEntries = [],
     blockedAddresses = new Set(),
+    ineligibleAddresses = new Set(),
     priorResults = [],
     closedAt = null,
 }) {
@@ -227,6 +290,8 @@ export function computeDayDraw({
         throw new TypeError("seedBlock with a valid hash is required");
     }
 
+    const ineligible =
+        ineligibleAddresses instanceof Set ? ineligibleAddresses : new Set(ineligibleAddresses);
     const cutoff = dayCutoffIso(day);
     const { entrants, exclusions, matchingEntries } = buildDayEntrants({
         day,
@@ -240,6 +305,14 @@ export function computeDayDraw({
     const allExclusions = [...exclusions];
 
     for (const entrant of entrants) {
+        if (ineligible.has(entrant.address)) {
+            allExclusions.push({
+                kind: "wallet",
+                address: entrant.address,
+                reason: "Ineligible",
+            });
+            continue;
+        }
         const priorWins = winsByWallet.get(entrant.address) ?? 0;
         if (priorWins >= GENUARY_MAX_WINS) {
             allExclusions.push({
@@ -322,16 +395,30 @@ export function computeDayDraw({
  * - Ties break by more non-conflicted first-place votes; remaining ties at the
  *   top set `tied: true`.
  */
-export function computeJuryTally({ ballots = [], entries = [] }) {
+export function computeJuryTally({ ballots = [], entries = [], ineligibleAddresses = new Set() }) {
+    const ineligible =
+        ineligibleAddresses instanceof Set ? ineligibleAddresses : new Set(ineligibleAddresses);
+    const eligibleEntries = entries.filter(
+        (e) => !(Array.isArray(e.creators) && e.creators.some((c) => ineligible.has(c))),
+    );
+    const ineligibleEntryAddrs = new Set(
+        entries
+            .filter((e) => Array.isArray(e.creators) && e.creators.some((c) => ineligible.has(c)))
+            .map((e) => e.address),
+    );
     const validBallots = Array.isArray(ballots) ? ballots : [];
     const totalJurors = validBallots.length;
-    const entryIds = new Set(entries.map((e) => e.address));
+    const entryIds = new Set(eligibleEntries.map((e) => e.address));
     for (const b of validBallots) {
-        for (const addr of b.ranking ?? []) entryIds.add(addr);
-        for (const addr of b.conflicts ?? []) entryIds.add(addr);
+        for (const addr of b.ranking ?? []) {
+            if (!ineligibleEntryAddrs.has(addr)) entryIds.add(addr);
+        }
+        for (const addr of b.conflicts ?? []) {
+            if (!ineligibleEntryAddrs.has(addr)) entryIds.add(addr);
+        }
     }
 
-    const entryMeta = new Map(entries.map((e) => [e.address, e]));
+    const entryMeta = new Map(eligibleEntries.map((e) => [e.address, e]));
     const rows = [];
 
     for (const address of entryIds) {

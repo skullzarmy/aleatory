@@ -1,0 +1,136 @@
+/**
+ * Shared server-side eligibility, readiness, and payout batch helpers for the
+ * Genuary 2027 admin API routes.
+ */
+import type { AdminGenuaryEntry } from "./genuary-chain";
+import {
+    computeAwardPayoutTransfers,
+    type FrozenDrawResult,
+    type PayoutTransfer,
+} from "./genuary-draw-core.mjs";
+import {
+    GENUARY_AWARDS,
+    type GenuaryAwardId,
+    type GenuaryAwardSchedule,
+    type StoredPick,
+} from "./genuary-store";
+
+export function awardForDay(day: number): GenuaryAwardId {
+    if (day <= 7) return "week-1";
+    if (day <= 14) return "week-2";
+    if (day <= 21) return "week-3";
+    return "week-4";
+}
+
+/**
+ * Returns entries eligible for an award's ballots, tally, and pick:
+ * sealed inside the award's day range, not blocklisted, and having no
+ * ineligible creator wallets.
+ */
+export function filterEligibleAwardEntries(
+    entries: readonly AdminGenuaryEntry[],
+    award: GenuaryAwardSchedule,
+    blocked: ReadonlySet<string>,
+    ineligible: ReadonlySet<string>,
+): AdminGenuaryEntry[] {
+    return entries.filter((e) => {
+        if (e.day < award.startDay || e.day > award.endDay) return false;
+        if (blocked.has(e.address)) return false;
+        if (e.creators.length === 0) return false;
+        if (e.creators.some((c) => ineligible.has(c))) return false;
+        return true;
+    });
+}
+
+export interface AwardPayoutReadiness {
+    readonly ready: boolean;
+    readonly missingDays: number[];
+    readonly missingPick: boolean;
+    readonly message: string | null;
+}
+
+function formatDayList(days: readonly number[]): string {
+    if (days.length === 0) return "";
+    if (days.length === 1) return String(days[0]);
+    if (days.length === 2) return `${days[0]} and ${days[1]}`;
+    return `${days.slice(0, -1).join(", ")} and ${days[days.length - 1]}`;
+}
+
+export function checkAwardPayoutReadiness(
+    award: GenuaryAwardSchedule,
+    results: Readonly<Record<number, FrozenDrawResult | undefined>>,
+    picks: Readonly<Partial<Record<GenuaryAwardId, StoredPick>>>,
+): AwardPayoutReadiness {
+    const missingDays: number[] = [];
+    for (let d = award.startDay; d <= award.endDay; d++) {
+        if (!results[d]) missingDays.push(d);
+    }
+    const missingPick = !picks[award.id];
+    if (missingDays.length === 0 && !missingPick) {
+        return { ready: true, missingDays: [], missingPick: false, message: null };
+    }
+    const dayStr = formatDayList(missingDays);
+    if (missingDays.length > 0 && missingPick) {
+        return {
+            ready: false,
+            missingDays,
+            missingPick,
+            message: `Close Days ${dayStr} and publish the pick to build this payout.`,
+        };
+    }
+    if (missingDays.length > 0) {
+        return {
+            ready: false,
+            missingDays,
+            missingPick,
+            message: `Close Days ${dayStr} to build this payout.`,
+        };
+    }
+    return {
+        ready: false,
+        missingDays: [],
+        missingPick: true,
+        message: "Publish the pick to build this payout.",
+    };
+}
+
+export function computeServerAwardTransfers(
+    award: GenuaryAwardSchedule,
+    results: Readonly<Record<number, FrozenDrawResult | undefined>>,
+    picks: Readonly<Partial<Record<GenuaryAwardId, StoredPick>>>,
+    entries: readonly AdminGenuaryEntry[],
+): PayoutTransfer[] {
+    const creatorsByGenerator: Record<string, string[]> = {};
+    for (const e of entries) {
+        creatorsByGenerator[e.address] = e.creators;
+    }
+    const pick = picks[award.id] ?? null;
+    if (pick?.creators && pick.creators.length > 0 && !creatorsByGenerator[pick.generator]) {
+        creatorsByGenerator[pick.generator] = pick.creators;
+    }
+    return computeAwardPayoutTransfers({
+        award: award.id,
+        startDay: award.startDay,
+        endDay: award.endDay,
+        prizeTez: award.prizeTez,
+        resultsByDay: results,
+        pick,
+        creatorsByGenerator,
+    });
+}
+
+export function transfersMatchExactly(
+    a: readonly PayoutTransfer[],
+    b: readonly PayoutTransfer[],
+): boolean {
+    if (a.length !== b.length) return false;
+    const norm = (list: readonly PayoutTransfer[]) =>
+        list.map((t) => `${t.recipient}:${t.amountMutez}:${t.kind}`).sort();
+    const na = norm(a);
+    const nb = norm(b);
+    return na.every((v, i) => v === nb[i]);
+}
+
+export function findAwardSchedule(awardId: string | null | undefined): GenuaryAwardSchedule | null {
+    return GENUARY_AWARDS.find((a) => a.id === awardId) ?? null;
+}

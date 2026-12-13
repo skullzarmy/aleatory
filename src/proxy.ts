@@ -1,10 +1,24 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { secondsUntilNextUtcMidnight } from "@/lib/genuary-store";
+
+function secondsUntilNextUtcMidnight(): number {
+    const raw = process.env.GENUARY_REHEARSAL_DATE?.trim();
+    const ms = raw ? Date.parse(raw) : Number.NaN;
+    const now = Number.isFinite(ms) ? new Date(ms) : new Date();
+    const nextMidnight = Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate() + 1,
+        0,
+        0,
+        0,
+    );
+    return Math.max(1, Math.floor((nextMidnight - now.getTime()) / 1000));
+}
 
 /**
- * Sets dynamic edge cache headers on `/genuary` with `s-maxage` capped at the
- * seconds remaining until the next UTC midnight so newly revealed daily prompts
- * appear promptly at 00:00 UTC without serving stale pre-midnight HTML.
+ * Sets dynamic edge cache headers and `Netlify-Cache-Tag: genuary` on `/genuary`
+ * and all public Genuary data/draw/log endpoints so a console write purges them
+ * together and `s-maxage` never crosses 00:00 UTC.
  */
 export function proxy(_request: NextRequest) {
     const res = NextResponse.next();
@@ -20,5 +34,11 @@ export function proxy(_request: NextRequest) {
 }
 
 export const config = {
-    matcher: ["/genuary"],
+    matcher: [
+        "/genuary",
+        "/genuary/draw/:path*",
+        "/genuary/changes",
+        "/genuary/blocklist.json",
+        "/genuary/ineligible.json",
+    ],
 };

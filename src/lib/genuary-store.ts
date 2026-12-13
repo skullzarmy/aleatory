@@ -2,29 +2,52 @@
  * Server-only Genuary 2027 mutable event store backed by the site's Redis
  * store (`src/lib/cache.ts`) under keys namespaced `genuary27:`.
  *
- * Reads degrade cleanly to empty defaults on missing or malformed values,
- * logging each malformed key once so bad data never breaks a public page.
+ * Uses per-record Redis hashes, a set for jurors, and an append-only list for
+ * the audit log so concurrent writes to different days, awards, or entries
+ * never overwrite each other. Redis transport/server failures throw
+ * `StoreUnavailableError`; public pages catch it via `safePublicRead` to render
+ * their last good state.
  */
 import { BLOCKED_GENERATORS } from "./blocklist";
 import { getRedis } from "./cache";
 import { GENUARY_DAYS, getGenuaryClockState, type GenuaryAwardId } from "./genuary";
 import {
+    compareAddresses,
     isTezosWalletAddress,
     type FrozenDrawResult,
     type PayoutTransfer,
 } from "./genuary-draw-core.mjs";
 
+export const STORE_UNAVAILABLE_MESSAGE =
+    "The event store is unreachable. Nothing was changed. Try again.";
+
+export class StoreUnavailableError extends Error {
+    constructor(message: string = STORE_UNAVAILABLE_MESSAGE, options?: { cause?: unknown }) {
+        super(message);
+        this.name = "StoreUnavailableError";
+        if (options?.cause !== undefined) {
+            (this as { cause?: unknown }).cause = options.cause;
+        }
+    }
+}
+
 export const GENUARY_STORE_KEYS = {
     prompts: "genuary27:prompts",
     freeEntries: "genuary27:free-entries",
     results: "genuary27:results",
-    ballots: "genuary27:ballots",
+    legacyBallots: "genuary27:ballots",
+    ballotsPrefix: "genuary27:ballots:",
     picks: "genuary27:picks",
     payouts: "genuary27:payouts",
     blocklist: "genuary27:blocklist",
+    ineligible: "genuary27:ineligible",
     jurors: "genuary27:jurors",
     audit: "genuary27:audit",
 } as const;
+
+export function ballotsKeyForAward(award: GenuaryAwardId): string {
+    return `${GENUARY_STORE_KEYS.ballotsPrefix}${award}`;
+}
 
 export interface StoredPrompt {
     readonly title: string;
@@ -46,26 +69,54 @@ export interface StoredBallot {
     readonly ranking: [string, string, string] | string[];
     readonly conflicts: string[];
     readonly signature: string;
+    readonly publicKey?: string;
+    readonly ballotJson?: string;
+    readonly signedMessage?: string;
     readonly signedAt: string;
 }
 
 export interface StoredPick {
     readonly generator: string;
     readonly wallet: string;
+    readonly creators?: string[];
     readonly announcement: string;
     readonly publishedAt: string;
     readonly splitWinners?: { readonly generator: string; readonly wallet: string }[];
 }
 
+export type PayoutStatus = "confirming" | "paid";
+
 export interface StoredPayout {
+    readonly status?: PayoutStatus;
     readonly transfers: PayoutTransfer[];
     readonly opHash: string;
+    readonly sender?: string;
     readonly paidAt: string;
+    readonly confirmedAt?: string;
 }
 
 export interface StoredBlocklistEntry {
     readonly reason: string;
     readonly addedAt: string;
+}
+
+export interface EffectiveBlocklistEntry {
+    readonly address: string;
+    readonly reason: string;
+    readonly addedAt: string | null;
+    readonly source: "code" | "console";
+}
+
+export interface StoredIneligibleEntry {
+    readonly reason: string;
+    readonly addedAt: string;
+}
+
+export interface EffectiveIneligibleEntry {
+    readonly address: string;
+    readonly reason: string;
+    readonly addedAt: string | null;
+    readonly source: "juror" | "console";
 }
 
 export interface AuditLogEntry {
@@ -82,7 +133,10 @@ export interface PublicChangeEntry {
     readonly action:
         | "blocklist.add"
         | "blocklist.remove"
+        | "ineligible.add"
+        | "ineligible.remove"
         | "day.close"
+        | "day.reopen"
         | "pick.publish"
         | "payout.record";
     readonly target: string;
@@ -91,12 +145,26 @@ export interface PublicChangeEntry {
     readonly opHash?: string;
 }
 
-const VALID_AWARDS = new Set<string>(["week-1", "week-2", "week-3", "week-4", "grand"]);
+const VALID_AWARDS: readonly GenuaryAwardId[] = ["week-1", "week-2", "week-3", "week-4", "grand"];
+const VALID_AWARD_SET = new Set<string>(VALID_AWARDS);
 const KT1_RE = /^KT1[1-9A-HJ-NP-Za-km-z]{33}$/;
 
 // Process-local fallback store for offline dev and unit tests when Redis is unset.
-const memoryStore = new Map<string, unknown>();
+const memHashes = new Map<string, Map<string, string>>();
+const memSets = new Map<string, Set<string>>();
+const memLists = new Map<string, string[]>();
+const memStrings = new Map<string, string>();
 const loggedMalformed = new Set<string>();
+const lastGoodCache = new Map<string, unknown>();
+
+let migrationPromise: Promise<void> | null = null;
+let simulatedFailureError: Error | null = null;
+
+// Lua scripts for atomic hash-field read (preserving exact raw bytes) and CAS write.
+const LUA_HGET_RAW =
+    "local v = redis.call('HGET', KEYS[1], ARGV[1]); if not v then return '' else return 'RAW:' .. v end";
+const LUA_HSET_CAS =
+    "local cur = redis.call('HGET', KEYS[1], ARGV[1]); if (not cur and ARGV[2] == '') or (cur == ARGV[2]) then redis.call('HSET', KEYS[1], ARGV[1], ARGV[3]); return 1 else return 0 end";
 
 function warnMalformedOnce(key: string, detail: string) {
     if (loggedMalformed.has(key)) return;
@@ -104,30 +172,79 @@ function warnMalformedOnce(key: string, detail: string) {
     console.warn(`[genuary-store] ignoring malformed data for ${key}: ${detail}`);
 }
 
+export function requiresPersistentStore(): boolean {
+    if (process.env.NEXT_PHASE === "phase-production-build") return false;
+    const ctx = process.env.CONTEXT?.trim();
+    if (ctx === "production" || ctx === "deploy-preview") return true;
+    return process.env.NODE_ENV === "production";
+}
+
+/**
+ * Throws a clear startup error in production or deploy-preview environments
+ * when Upstash Redis is not configured. Local dev and unit tests use the
+ * in-process fallback.
+ */
+export function assertRedisConfigured(): void {
+    if (!requiresPersistentStore()) return;
+    const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+    const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+    if (!url || !token) {
+        throw new Error(
+            "UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required in production and deploy-preview environments.",
+        );
+    }
+}
+
 export function resetGenuaryStoreForTesting() {
-    memoryStore.clear();
+    memHashes.clear();
+    memSets.clear();
+    memLists.clear();
+    memStrings.clear();
     loggedMalformed.clear();
+    lastGoodCache.clear();
+    migrationPromise = null;
+    simulatedFailureError = null;
 }
 
-async function readRaw(key: string): Promise<unknown> {
-    const redis = getRedis();
-    if (redis) {
-        try {
-            return await redis.get<unknown>(key);
-        } catch (err) {
-            warnMalformedOnce(key, err instanceof Error ? err.message : "redis read failed");
-            return null;
-        }
-    }
-    return memoryStore.has(key) ? memoryStore.get(key) : null;
+/** Test hook to simulate Redis transport/outage errors without touching stored data. */
+export function setSimulatedStoreFailureForTesting(err: Error | null) {
+    simulatedFailureError = err;
 }
 
-async function writeRaw(key: string, value: unknown): Promise<void> {
-    const redis = getRedis();
-    if (redis) {
-        await redis.set(key, value);
+/** Test hook to seed a legacy single-key JSON string value in the memory store. */
+export function seedLegacyMemoryKeyForTesting(key: string, value: unknown) {
+    memStrings.set(key, JSON.stringify(value));
+    migrationPromise = null;
+}
+
+function assertNotSimulatedFailure(): void {
+    if (simulatedFailureError) {
+        throw new StoreUnavailableError(STORE_UNAVAILABLE_MESSAGE, {
+            cause: simulatedFailureError,
+        });
     }
-    memoryStore.set(key, value);
+}
+
+function getActiveRedis() {
+    assertRedisConfigured();
+    assertNotSimulatedFailure();
+    return getRedis();
+}
+
+function wrapRedisError(op: string, key: string, err: unknown): never {
+    if (err instanceof StoreUnavailableError) throw err;
+    console.error(`[genuary-store] ${op} failed for ${key}:`, err);
+    throw new StoreUnavailableError(STORE_UNAVAILABLE_MESSAGE, { cause: err });
+}
+
+function parseMaybeJson(raw: unknown, key: string): unknown {
+    if (typeof raw !== "string") return raw;
+    try {
+        return JSON.parse(raw);
+    } catch (err) {
+        warnMalformedOnce(key, err instanceof Error ? err.message : "invalid JSON");
+        return null;
+    }
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -138,6 +255,340 @@ function parseDayKey(raw: string): number | null {
     if (!/^\d{1,2}$/.test(raw)) return null;
     const n = Number.parseInt(raw, 10);
     return n >= 1 && n <= GENUARY_DAYS ? n : null;
+}
+
+/**
+ * Migrates any legacy single-key JSON strings written before per-field hashes,
+ * sets, and lists were introduced. Idempotent and safe to run at any time.
+ */
+export async function migrateLegacyGenuaryStore(): Promise<void> {
+    const redis = getActiveRedis();
+
+    const hashKeys = [
+        GENUARY_STORE_KEYS.prompts,
+        GENUARY_STORE_KEYS.freeEntries,
+        GENUARY_STORE_KEYS.results,
+        GENUARY_STORE_KEYS.picks,
+        GENUARY_STORE_KEYS.payouts,
+        GENUARY_STORE_KEYS.blocklist,
+        GENUARY_STORE_KEYS.ineligible,
+    ];
+
+    if (redis) {
+        try {
+            for (const key of hashKeys) {
+                const t = await redis.type(key);
+                if (t !== "string") continue;
+                const legacy = await redis.get<unknown>(key);
+                await redis.del(key);
+                const obj = parseMaybeJson(legacy, key);
+                if (isRecord(obj)) {
+                    const fields: Record<string, string> = {};
+                    for (const [k, v] of Object.entries(obj)) {
+                        fields[k] = JSON.stringify(v);
+                    }
+                    if (Object.keys(fields).length > 0) {
+                        await redis.hset(key, fields);
+                    }
+                }
+            }
+
+            if ((await redis.type(GENUARY_STORE_KEYS.legacyBallots)) === "string") {
+                const legacy = await redis.get<unknown>(GENUARY_STORE_KEYS.legacyBallots);
+                const obj = parseMaybeJson(legacy, GENUARY_STORE_KEYS.legacyBallots);
+                if (isRecord(obj)) {
+                    for (const [award, byJuror] of Object.entries(obj)) {
+                        if (!VALID_AWARD_SET.has(award) || !isRecord(byJuror)) continue;
+                        const fields: Record<string, string> = {};
+                        for (const [juror, ballot] of Object.entries(byJuror)) {
+                            fields[juror] = JSON.stringify(ballot);
+                        }
+                        if (Object.keys(fields).length > 0) {
+                            await redis.hset(ballotsKeyForAward(award as GenuaryAwardId), fields);
+                        }
+                    }
+                }
+                await redis.del(GENUARY_STORE_KEYS.legacyBallots);
+            }
+
+            if ((await redis.type(GENUARY_STORE_KEYS.jurors)) === "string") {
+                const legacy = await redis.get<unknown>(GENUARY_STORE_KEYS.jurors);
+                const arr = parseMaybeJson(legacy, GENUARY_STORE_KEYS.jurors);
+                await redis.del(GENUARY_STORE_KEYS.jurors);
+                if (Array.isArray(arr)) {
+                    const addrs = arr.filter((a): a is string => isTezosWalletAddress(a));
+                    for (const addr of addrs) {
+                        await redis.sadd(GENUARY_STORE_KEYS.jurors, addr);
+                    }
+                }
+            }
+
+            if ((await redis.type(GENUARY_STORE_KEYS.audit)) === "string") {
+                const legacy = await redis.get<unknown>(GENUARY_STORE_KEYS.audit);
+                const arr = parseMaybeJson(legacy, GENUARY_STORE_KEYS.audit);
+                await redis.del(GENUARY_STORE_KEYS.audit);
+                if (Array.isArray(arr) && arr.length > 0) {
+                    // Legacy array was newest-first; LPUSH from oldest to newest preserves order.
+                    for (let i = arr.length - 1; i >= 0; i--) {
+                        await redis.lpush(GENUARY_STORE_KEYS.audit, JSON.stringify(arr[i]));
+                    }
+                }
+            }
+        } catch (err) {
+            wrapRedisError("migrate", "genuary27:*", err);
+        }
+        return;
+    }
+
+    // In-memory legacy migration for local dev/tests.
+    for (const key of hashKeys) {
+        const raw = memStrings.get(key);
+        if (raw === undefined) continue;
+        memStrings.delete(key);
+        const obj = parseMaybeJson(raw, key);
+        if (isRecord(obj)) {
+            const map = memHashes.get(key) ?? new Map<string, string>();
+            for (const [k, v] of Object.entries(obj)) {
+                map.set(k, JSON.stringify(v));
+            }
+            memHashes.set(key, map);
+        }
+    }
+    const legacyBallots = memStrings.get(GENUARY_STORE_KEYS.legacyBallots);
+    if (legacyBallots !== undefined) {
+        memStrings.delete(GENUARY_STORE_KEYS.legacyBallots);
+        const obj = parseMaybeJson(legacyBallots, GENUARY_STORE_KEYS.legacyBallots);
+        if (isRecord(obj)) {
+            for (const [award, byJuror] of Object.entries(obj)) {
+                if (!VALID_AWARD_SET.has(award) || !isRecord(byJuror)) continue;
+                const k = ballotsKeyForAward(award as GenuaryAwardId);
+                const map = memHashes.get(k) ?? new Map<string, string>();
+                for (const [juror, ballot] of Object.entries(byJuror)) {
+                    map.set(juror, JSON.stringify(ballot));
+                }
+                memHashes.set(k, map);
+            }
+        }
+    }
+    const legacyJurors = memStrings.get(GENUARY_STORE_KEYS.jurors);
+    if (legacyJurors !== undefined) {
+        memStrings.delete(GENUARY_STORE_KEYS.jurors);
+        const arr = parseMaybeJson(legacyJurors, GENUARY_STORE_KEYS.jurors);
+        if (Array.isArray(arr)) {
+            const set = memSets.get(GENUARY_STORE_KEYS.jurors) ?? new Set<string>();
+            for (const a of arr) {
+                if (isTezosWalletAddress(a)) set.add(a);
+            }
+            memSets.set(GENUARY_STORE_KEYS.jurors, set);
+        }
+    }
+    const legacyAudit = memStrings.get(GENUARY_STORE_KEYS.audit);
+    if (legacyAudit !== undefined) {
+        memStrings.delete(GENUARY_STORE_KEYS.audit);
+        const arr = parseMaybeJson(legacyAudit, GENUARY_STORE_KEYS.audit);
+        if (Array.isArray(arr)) {
+            memLists.set(
+                GENUARY_STORE_KEYS.audit,
+                arr.map((item) => JSON.stringify(item)),
+            );
+        }
+    }
+}
+
+async function ensureMigrated(): Promise<void> {
+    if (!migrationPromise) {
+        migrationPromise = migrateLegacyGenuaryStore().catch((err) => {
+            migrationPromise = null;
+            throw err;
+        });
+    }
+    await migrationPromise;
+}
+
+async function hgetAll(key: string): Promise<Record<string, unknown>> {
+    await ensureMigrated();
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            const raw = await redis.hgetall<Record<string, unknown>>(key);
+            if (!raw || !isRecord(raw)) return {};
+            const out: Record<string, unknown> = {};
+            for (const [f, v] of Object.entries(raw)) {
+                out[f] = parseMaybeJson(v, `${key}:${f}`);
+            }
+            return out;
+        } catch (err) {
+            wrapRedisError("HGETALL", key, err);
+        }
+    }
+    const map = memHashes.get(key);
+    if (!map) return {};
+    const out: Record<string, unknown> = {};
+    for (const [f, v] of map.entries()) {
+        out[f] = parseMaybeJson(v, `${key}:${f}`);
+    }
+    return out;
+}
+
+async function hgetField(key: string, field: string): Promise<unknown> {
+    await ensureMigrated();
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            const raw = await redis.hget<unknown>(key, field);
+            if (raw == null) return null;
+            return parseMaybeJson(raw, `${key}:${field}`);
+        } catch (err) {
+            wrapRedisError("HGET", `${key}:${field}`, err);
+        }
+    }
+    const raw = memHashes.get(key)?.get(field);
+    return raw === undefined ? null : parseMaybeJson(raw, `${key}:${field}`);
+}
+
+async function hgetFieldRaw(key: string, field: string): Promise<string | null> {
+    await ensureMigrated();
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            const raw = await redis.eval<string[], string>(LUA_HGET_RAW, [key], [field]);
+            if (typeof raw !== "string" || raw === "") return null;
+            return raw.startsWith("RAW:") ? raw.slice(4) : raw;
+        } catch (err) {
+            wrapRedisError("HGET_RAW", `${key}:${field}`, err);
+        }
+    }
+    const raw = memHashes.get(key)?.get(field);
+    return raw === undefined ? null : raw;
+}
+
+async function hsetField(key: string, field: string, value: unknown): Promise<void> {
+    await ensureMigrated();
+    const redis = getActiveRedis();
+    const serialized = JSON.stringify(value);
+    if (redis) {
+        try {
+            await redis.hset(key, { [field]: serialized });
+            return;
+        } catch (err) {
+            wrapRedisError("HSET", `${key}:${field}`, err);
+        }
+    }
+    const map = memHashes.get(key) ?? new Map<string, string>();
+    map.set(field, serialized);
+    memHashes.set(key, map);
+}
+
+async function hdelField(key: string, field: string): Promise<void> {
+    await ensureMigrated();
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            await redis.hdel(key, field);
+            return;
+        } catch (err) {
+            wrapRedisError("HDEL", `${key}:${field}`, err);
+        }
+    }
+    memHashes.get(key)?.delete(field);
+}
+
+async function hsetFieldCas(
+    key: string,
+    field: string,
+    expectedRaw: string | null,
+    nextRaw: string,
+): Promise<boolean> {
+    await ensureMigrated();
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            const res = await redis.eval<string[], number>(
+                LUA_HSET_CAS,
+                [key],
+                [field, expectedRaw ?? "", nextRaw],
+            );
+            return Number(res) === 1;
+        } catch (err) {
+            wrapRedisError("HSET_CAS", `${key}:${field}`, err);
+        }
+    }
+    const map = memHashes.get(key) ?? new Map<string, string>();
+    const current = map.get(field) ?? null;
+    if (current !== expectedRaw) return false;
+    map.set(field, nextRaw);
+    memHashes.set(key, map);
+    return true;
+}
+
+async function smembersKey(key: string): Promise<string[]> {
+    await ensureMigrated();
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            const res = await redis.smembers(key);
+            return Array.isArray(res) ? res.filter((x): x is string => typeof x === "string") : [];
+        } catch (err) {
+            wrapRedisError("SMEMBERS", key, err);
+        }
+    }
+    return [...(memSets.get(key) ?? new Set<string>())];
+}
+
+async function lrangeAll(key: string): Promise<unknown[]> {
+    await ensureMigrated();
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            const res = await redis.lrange<unknown>(key, 0, -1);
+            if (!Array.isArray(res)) return [];
+            return res.map((item, idx) => parseMaybeJson(item, `${key}[${idx}]`));
+        } catch (err) {
+            wrapRedisError("LRANGE", key, err);
+        }
+    }
+    return (memLists.get(key) ?? []).map((item, idx) => parseMaybeJson(item, `${key}[${idx}]`));
+}
+
+async function lpushValue(key: string, value: unknown): Promise<void> {
+    await ensureMigrated();
+    const redis = getActiveRedis();
+    const serialized = JSON.stringify(value);
+    if (redis) {
+        try {
+            await redis.lpush(key, serialized);
+            return;
+        } catch (err) {
+            wrapRedisError("LPUSH", key, err);
+        }
+    }
+    const list = memLists.get(key) ?? [];
+    list.unshift(serialized);
+    memLists.set(key, list);
+}
+
+/**
+ * Executes a public read against the event store, caching the last good value
+ * in process memory and falling back to it when `StoreUnavailableError` occurs.
+ */
+export async function safePublicRead<T>(
+    cacheKey: string,
+    reader: () => Promise<T>,
+    emptyFallback: T,
+): Promise<{ data: T; degraded: boolean }> {
+    try {
+        const data = await reader();
+        lastGoodCache.set(cacheKey, data);
+        return { data, degraded: false };
+    } catch (err) {
+        if (err instanceof StoreUnavailableError) {
+            if (lastGoodCache.has(cacheKey)) {
+                return { data: lastGoodCache.get(cacheKey) as T, degraded: true };
+            }
+            return { data: emptyFallback, degraded: true };
+        }
+        throw err;
+    }
 }
 
 /**
@@ -174,20 +625,19 @@ export function secondsUntilNextUtcMidnight(now: Date = getGenuaryNow()): number
     return Math.max(1, Math.floor((nextMidnight - now.getTime()) / 1000));
 }
 
+function parsePromptValue(v: unknown): StoredPrompt | null {
+    if (!isRecord(v) || typeof v.title !== "string" || !v.title.trim()) return null;
+    const credit = typeof v.credit === "string" && v.credit.trim() ? v.credit.trim() : undefined;
+    return credit ? { title: v.title.trim(), credit } : { title: v.title.trim() };
+}
+
 export async function getAllPrompts(): Promise<Record<number, StoredPrompt>> {
-    const raw = await readRaw(GENUARY_STORE_KEYS.prompts);
-    if (raw == null) return {};
-    if (!isRecord(raw)) {
-        warnMalformedOnce(GENUARY_STORE_KEYS.prompts, "expected object");
-        return {};
-    }
+    const raw = await hgetAll(GENUARY_STORE_KEYS.prompts);
     const out: Record<number, StoredPrompt> = {};
     for (const [k, v] of Object.entries(raw)) {
         const day = parseDayKey(k);
-        if (!day || !isRecord(v) || typeof v.title !== "string" || !v.title.trim()) continue;
-        const credit =
-            typeof v.credit === "string" && v.credit.trim() ? v.credit.trim() : undefined;
-        out[day] = credit ? { title: v.title.trim(), credit } : { title: v.title.trim() };
+        const parsed = day ? parsePromptValue(v) : null;
+        if (day && parsed) out[day] = parsed;
     }
     return out;
 }
@@ -210,122 +660,169 @@ export async function setPrompt(day: number, prompt: StoredPrompt): Promise<void
     if (!Number.isInteger(day) || day < 1 || day > GENUARY_DAYS) {
         throw new RangeError("Day must be 1..31");
     }
-    const all = await getAllPrompts();
     const title = prompt.title.trim();
     const credit = prompt.credit?.trim();
     if (!title) {
-        delete all[day];
+        await hdelField(GENUARY_STORE_KEYS.prompts, String(day));
     } else {
-        all[day] = credit ? { title, credit } : { title };
+        await hsetField(
+            GENUARY_STORE_KEYS.prompts,
+            String(day),
+            credit ? { title, credit } : { title },
+        );
     }
-    await writeRaw(GENUARY_STORE_KEYS.prompts, all);
+}
+
+function parseDayFreeEntries(v: unknown): StoredDayFreeEntries {
+    if (!isRecord(v)) return { entries: [] };
+    const list = Array.isArray(v.entries)
+        ? v.entries.filter(
+              (e): e is StoredFreeEntry =>
+                  isRecord(e) &&
+                  typeof e.address === "string" &&
+                  isTezosWalletAddress(e.address) &&
+                  typeof e.workUrl === "string" &&
+                  typeof e.receivedAt === "string",
+          )
+        : [];
+    const closedAt = typeof v.closedAt === "string" && v.closedAt ? v.closedAt : undefined;
+    return closedAt ? { entries: list, closedAt } : { entries: list };
 }
 
 export async function getAllFreeEntries(): Promise<Record<number, StoredDayFreeEntries>> {
-    const raw = await readRaw(GENUARY_STORE_KEYS.freeEntries);
-    if (raw == null) return {};
-    if (!isRecord(raw)) {
-        warnMalformedOnce(GENUARY_STORE_KEYS.freeEntries, "expected object");
-        return {};
-    }
+    const raw = await hgetAll(GENUARY_STORE_KEYS.freeEntries);
     const out: Record<number, StoredDayFreeEntries> = {};
     for (const [k, v] of Object.entries(raw)) {
         const day = parseDayKey(k);
         if (!day || !isRecord(v)) continue;
-        const list = Array.isArray(v.entries)
-            ? v.entries.filter(
-                  (e): e is StoredFreeEntry =>
-                      isRecord(e) &&
-                      typeof e.address === "string" &&
-                      isTezosWalletAddress(e.address) &&
-                      typeof e.workUrl === "string" &&
-                      typeof e.receivedAt === "string",
-              )
-            : [];
-        const closedAt = typeof v.closedAt === "string" && v.closedAt ? v.closedAt : undefined;
-        out[day] = closedAt ? { entries: list, closedAt } : { entries: list };
+        out[day] = parseDayFreeEntries(v);
     }
     return out;
 }
 
 export async function getDayFreeEntries(day: number): Promise<StoredDayFreeEntries> {
-    const all = await getAllFreeEntries();
-    return all[day] ?? { entries: [] };
+    const raw = await hgetField(GENUARY_STORE_KEYS.freeEntries, String(day));
+    return parseDayFreeEntries(raw);
 }
 
 export async function setDayFreeEntries(day: number, data: StoredDayFreeEntries): Promise<void> {
-    const all = await getAllFreeEntries();
-    all[day] = data;
-    await writeRaw(GENUARY_STORE_KEYS.freeEntries, all);
+    await hsetField(GENUARY_STORE_KEYS.freeEntries, String(day), data);
+}
+
+/**
+ * Atomic read-check-write on a single day's free entries field using
+ * compare-and-set with retry on concurrent conflict.
+ */
+export async function mutateDayFreeEntries<R>(
+    day: number,
+    mutator: (
+        current: StoredDayFreeEntries,
+    ) =>
+        | Promise<{ next: StoredDayFreeEntries; result: R }>
+        | { next: StoredDayFreeEntries; result: R },
+    maxRetries = 12,
+): Promise<{ before: StoredDayFreeEntries; after: StoredDayFreeEntries; result: R }> {
+    const field = String(day);
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+        const expectedRaw = await hgetFieldRaw(GENUARY_STORE_KEYS.freeEntries, field);
+        const current = expectedRaw
+            ? parseDayFreeEntries(
+                  parseMaybeJson(expectedRaw, `${GENUARY_STORE_KEYS.freeEntries}:${field}`),
+              )
+            : { entries: [] };
+        const { next, result } = await mutator(current);
+        const ok = await hsetFieldCas(
+            GENUARY_STORE_KEYS.freeEntries,
+            field,
+            expectedRaw,
+            JSON.stringify(next),
+        );
+        if (ok) {
+            return { before: current, after: next, result };
+        }
+    }
+    throw new StoreUnavailableError(STORE_UNAVAILABLE_MESSAGE);
+}
+
+function parseDrawResult(v: unknown): FrozenDrawResult | null {
+    if (
+        !isRecord(v) ||
+        typeof v.digest !== "string" ||
+        !isRecord(v.seedBlock) ||
+        typeof v.seedBlock.hash !== "string"
+    ) {
+        return null;
+    }
+    return v as unknown as FrozenDrawResult;
 }
 
 export async function getAllDrawResults(): Promise<Record<number, FrozenDrawResult>> {
-    const raw = await readRaw(GENUARY_STORE_KEYS.results);
-    if (raw == null) return {};
-    if (!isRecord(raw)) {
-        warnMalformedOnce(GENUARY_STORE_KEYS.results, "expected object");
-        return {};
-    }
+    const raw = await hgetAll(GENUARY_STORE_KEYS.results);
     const out: Record<number, FrozenDrawResult> = {};
     for (const [k, v] of Object.entries(raw)) {
         const day = parseDayKey(k);
-        if (
-            !day ||
-            !isRecord(v) ||
-            typeof v.digest !== "string" ||
-            !isRecord(v.seedBlock) ||
-            typeof v.seedBlock.hash !== "string"
-        ) {
-            continue;
-        }
-        out[day] = v as unknown as FrozenDrawResult;
+        const parsed = day ? parseDrawResult(v) : null;
+        if (day && parsed) out[day] = parsed;
     }
     return out;
 }
 
 export async function getDrawResult(day: number): Promise<FrozenDrawResult | null> {
-    const all = await getAllDrawResults();
-    return all[day] ?? null;
+    const raw = await hgetField(GENUARY_STORE_KEYS.results, String(day));
+    return parseDrawResult(raw);
 }
 
 export async function setDrawResult(day: number, result: FrozenDrawResult): Promise<void> {
-    const all = await getAllDrawResults();
-    all[day] = result;
-    await writeRaw(GENUARY_STORE_KEYS.results, all);
+    await hsetField(GENUARY_STORE_KEYS.results, String(day), result);
+}
+
+export async function deleteDrawResult(day: number): Promise<void> {
+    await hdelField(GENUARY_STORE_KEYS.results, String(day));
+}
+
+function parseBallot(b: unknown): StoredBallot | null {
+    if (
+        !isRecord(b) ||
+        !Array.isArray(b.ranking) ||
+        !Array.isArray(b.conflicts) ||
+        typeof b.signature !== "string" ||
+        typeof b.signedAt !== "string"
+    ) {
+        return null;
+    }
+    return {
+        ranking: b.ranking.filter((x): x is string => typeof x === "string").slice(0, 3),
+        conflicts: b.conflicts.filter((x): x is string => typeof x === "string"),
+        signature: b.signature,
+        publicKey: typeof b.publicKey === "string" ? b.publicKey : undefined,
+        ballotJson: typeof b.ballotJson === "string" ? b.ballotJson : undefined,
+        signedMessage: typeof b.signedMessage === "string" ? b.signedMessage : undefined,
+        signedAt: b.signedAt,
+    };
+}
+
+export async function getAwardBallots(
+    award: GenuaryAwardId,
+): Promise<Record<string, StoredBallot>> {
+    const raw = await hgetAll(ballotsKeyForAward(award));
+    const clean: Record<string, StoredBallot> = {};
+    for (const [juror, b] of Object.entries(raw)) {
+        if (!isTezosWalletAddress(juror)) continue;
+        const parsed = parseBallot(b);
+        if (parsed) clean[juror] = parsed;
+    }
+    return clean;
 }
 
 export async function getAllBallots(): Promise<
     Partial<Record<GenuaryAwardId, Record<string, StoredBallot>>>
 > {
-    const raw = await readRaw(GENUARY_STORE_KEYS.ballots);
-    if (raw == null) return {};
-    if (!isRecord(raw)) {
-        warnMalformedOnce(GENUARY_STORE_KEYS.ballots, "expected object");
-        return {};
-    }
+    const entries = await Promise.all(
+        VALID_AWARDS.map(async (award) => [award, await getAwardBallots(award)] as const),
+    );
     const out: Partial<Record<GenuaryAwardId, Record<string, StoredBallot>>> = {};
-    for (const [award, byJuror] of Object.entries(raw)) {
-        if (!VALID_AWARDS.has(award) || !isRecord(byJuror)) continue;
-        const clean: Record<string, StoredBallot> = {};
-        for (const [juror, b] of Object.entries(byJuror)) {
-            if (
-                !isTezosWalletAddress(juror) ||
-                !isRecord(b) ||
-                !Array.isArray(b.ranking) ||
-                !Array.isArray(b.conflicts) ||
-                typeof b.signature !== "string" ||
-                typeof b.signedAt !== "string"
-            ) {
-                continue;
-            }
-            clean[juror] = {
-                ranking: b.ranking.filter((x): x is string => typeof x === "string").slice(0, 3),
-                conflicts: b.conflicts.filter((x): x is string => typeof x === "string"),
-                signature: b.signature,
-                signedAt: b.signedAt,
-            };
-        }
-        out[award as GenuaryAwardId] = clean;
+    for (const [award, map] of entries) {
+        if (Object.keys(map).length > 0) out[award] = map;
     }
     return out;
 }
@@ -335,23 +832,15 @@ export async function setBallot(
     juror: string,
     ballot: StoredBallot,
 ): Promise<void> {
-    const all = await getAllBallots();
-    const existing = all[award] ?? {};
-    all[award] = { ...existing, [juror]: ballot };
-    await writeRaw(GENUARY_STORE_KEYS.ballots, all);
+    await hsetField(ballotsKeyForAward(award), juror, ballot);
 }
 
 export async function getAllPicks(): Promise<Partial<Record<GenuaryAwardId, StoredPick>>> {
-    const raw = await readRaw(GENUARY_STORE_KEYS.picks);
-    if (raw == null) return {};
-    if (!isRecord(raw)) {
-        warnMalformedOnce(GENUARY_STORE_KEYS.picks, "expected object");
-        return {};
-    }
+    const raw = await hgetAll(GENUARY_STORE_KEYS.picks);
     const out: Partial<Record<GenuaryAwardId, StoredPick>> = {};
     for (const [award, p] of Object.entries(raw)) {
         if (
-            !VALID_AWARDS.has(award) ||
+            !VALID_AWARD_SET.has(award) ||
             !isRecord(p) ||
             typeof p.generator !== "string" ||
             typeof p.wallet !== "string" ||
@@ -363,6 +852,9 @@ export async function getAllPicks(): Promise<Partial<Record<GenuaryAwardId, Stor
         out[award as GenuaryAwardId] = {
             generator: p.generator,
             wallet: p.wallet,
+            creators: Array.isArray(p.creators)
+                ? p.creators.filter((c): c is string => typeof c === "string")
+                : undefined,
             announcement: p.announcement,
             publishedAt: p.publishedAt,
             splitWinners: Array.isArray(p.splitWinners)
@@ -379,22 +871,15 @@ export async function getAllPicks(): Promise<Partial<Record<GenuaryAwardId, Stor
 }
 
 export async function setPick(award: GenuaryAwardId, pick: StoredPick): Promise<void> {
-    const all = await getAllPicks();
-    all[award] = pick;
-    await writeRaw(GENUARY_STORE_KEYS.picks, all);
+    await hsetField(GENUARY_STORE_KEYS.picks, award, pick);
 }
 
 export async function getAllPayouts(): Promise<Partial<Record<GenuaryAwardId, StoredPayout>>> {
-    const raw = await readRaw(GENUARY_STORE_KEYS.payouts);
-    if (raw == null) return {};
-    if (!isRecord(raw)) {
-        warnMalformedOnce(GENUARY_STORE_KEYS.payouts, "expected object");
-        return {};
-    }
+    const raw = await hgetAll(GENUARY_STORE_KEYS.payouts);
     const out: Partial<Record<GenuaryAwardId, StoredPayout>> = {};
     for (const [award, p] of Object.entries(raw)) {
         if (
-            !VALID_AWARDS.has(award) ||
+            !VALID_AWARD_SET.has(award) ||
             !isRecord(p) ||
             !Array.isArray(p.transfers) ||
             typeof p.opHash !== "string" ||
@@ -402,24 +887,21 @@ export async function getAllPayouts(): Promise<Partial<Record<GenuaryAwardId, St
         ) {
             continue;
         }
-        out[award as GenuaryAwardId] = p as unknown as StoredPayout;
+        const status: PayoutStatus = p.status === "confirming" ? "confirming" : "paid";
+        out[award as GenuaryAwardId] = {
+            ...(p as unknown as StoredPayout),
+            status,
+        };
     }
     return out;
 }
 
 export async function setPayout(award: GenuaryAwardId, payout: StoredPayout): Promise<void> {
-    const all = await getAllPayouts();
-    all[award] = payout;
-    await writeRaw(GENUARY_STORE_KEYS.payouts, all);
+    await hsetField(GENUARY_STORE_KEYS.payouts, award, payout);
 }
 
 export async function getBlocklistAdditions(): Promise<Record<string, StoredBlocklistEntry>> {
-    const raw = await readRaw(GENUARY_STORE_KEYS.blocklist);
-    if (raw == null) return {};
-    if (!isRecord(raw)) {
-        warnMalformedOnce(GENUARY_STORE_KEYS.blocklist, "expected object");
-        return {};
-    }
+    const raw = await hgetAll(GENUARY_STORE_KEYS.blocklist);
     const out: Record<string, StoredBlocklistEntry> = {};
     for (const [addr, v] of Object.entries(raw)) {
         if (
@@ -437,50 +919,154 @@ export async function getBlocklistAdditions(): Promise<Record<string, StoredBloc
 
 export async function addBlockedGenerator(address: string, reason: string): Promise<void> {
     if (!KT1_RE.test(address)) throw new Error("Invalid generator KT1 address");
-    const all = await getBlocklistAdditions();
-    all[address] = { reason: reason.trim(), addedAt: new Date().toISOString() };
-    await writeRaw(GENUARY_STORE_KEYS.blocklist, all);
+    await hsetField(GENUARY_STORE_KEYS.blocklist, address, {
+        reason: reason.trim(),
+        addedAt: new Date().toISOString(),
+    });
 }
 
 export async function removeBlockedGenerator(address: string): Promise<void> {
-    const all = await getBlocklistAdditions();
-    delete all[address];
-    await writeRaw(GENUARY_STORE_KEYS.blocklist, all);
+    await hdelField(GENUARY_STORE_KEYS.blocklist, address);
+}
+
+/** Published blocklist array combining static `BLOCKED_GENERATORS` and console additions. */
+export async function getEffectiveBlocklistEntries(): Promise<EffectiveBlocklistEntry[]> {
+    const additions = await getBlocklistAdditions();
+    const map = new Map<string, EffectiveBlocklistEntry>();
+    for (const addr of BLOCKED_GENERATORS) {
+        map.set(addr, {
+            address: addr,
+            reason: "Aleatory blocklist",
+            addedAt: null,
+            source: "code",
+        });
+    }
+    for (const [addr, entry] of Object.entries(additions)) {
+        map.set(addr, {
+            address: addr,
+            reason: entry.reason,
+            addedAt: entry.addedAt,
+            source: "console",
+        });
+    }
+    return [...map.values()].sort((a, b) => compareAddresses(a.address, b.address));
 }
 
 /** Effective blocklist = static `BLOCKED_GENERATORS` union dynamic store additions. */
 export async function getEffectiveBlocklist(): Promise<ReadonlySet<string>> {
-    const additions = await getBlocklistAdditions();
-    const out = new Set<string>(BLOCKED_GENERATORS);
-    for (const addr of Object.keys(additions)) {
-        out.add(addr);
+    const entries = await getEffectiveBlocklistEntries();
+    return new Set(entries.map((e) => e.address));
+}
+
+export async function getIneligibleAdditions(): Promise<Record<string, StoredIneligibleEntry>> {
+    const raw = await hgetAll(GENUARY_STORE_KEYS.ineligible);
+    const out: Record<string, StoredIneligibleEntry> = {};
+    for (const [addr, v] of Object.entries(raw)) {
+        if (
+            !isTezosWalletAddress(addr) ||
+            !isRecord(v) ||
+            typeof v.reason !== "string" ||
+            typeof v.addedAt !== "string"
+        ) {
+            continue;
+        }
+        out[addr] = { reason: v.reason, addedAt: v.addedAt };
     }
     return out;
 }
 
-export async function getJurors(): Promise<string[]> {
-    const raw = await readRaw(GENUARY_STORE_KEYS.jurors);
-    if (raw == null) return [];
-    if (!Array.isArray(raw)) {
-        warnMalformedOnce(GENUARY_STORE_KEYS.jurors, "expected array");
-        return [];
+export async function addIneligibleWallet(address: string, reason: string): Promise<void> {
+    if (!isTezosWalletAddress(address)) throw new Error("Invalid Tezos wallet address");
+    await hsetField(GENUARY_STORE_KEYS.ineligible, address, {
+        reason: reason.trim(),
+        addedAt: new Date().toISOString(),
+    });
+}
+
+export async function removeIneligibleWallet(address: string): Promise<void> {
+    await hdelField(GENUARY_STORE_KEYS.ineligible, address);
+}
+
+/** Effective ineligible wallets = manual console entries union jurors (automatic). */
+export async function getEffectiveIneligibleEntries(): Promise<EffectiveIneligibleEntry[]> {
+    const [manual, jurors] = await Promise.all([getIneligibleAdditions(), getJurors()]);
+    const map = new Map<string, EffectiveIneligibleEntry>();
+    for (const j of jurors) {
+        map.set(j, {
+            address: j,
+            reason: "Juror",
+            addedAt: null,
+            source: "juror",
+        });
     }
-    return [...new Set(raw.filter((a): a is string => isTezosWalletAddress(a)))];
+    for (const [addr, entry] of Object.entries(manual)) {
+        map.set(addr, {
+            address: addr,
+            reason: entry.reason,
+            addedAt: entry.addedAt,
+            source: "console",
+        });
+    }
+    return [...map.values()].sort((a, b) => compareAddresses(a.address, b.address));
+}
+
+export async function getEffectiveIneligibleSet(): Promise<ReadonlySet<string>> {
+    const entries = await getEffectiveIneligibleEntries();
+    return new Set(entries.map((e) => e.address));
+}
+
+export async function getJurors(): Promise<string[]> {
+    const raw = await smembersKey(GENUARY_STORE_KEYS.jurors);
+    return [...new Set(raw.filter((a) => isTezosWalletAddress(a)))].sort(compareAddresses);
+}
+
+export async function addJuror(address: string): Promise<void> {
+    if (!isTezosWalletAddress(address)) throw new Error("Invalid Tezos wallet address");
+    await ensureMigrated();
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            await redis.sadd(GENUARY_STORE_KEYS.jurors, address);
+            return;
+        } catch (err) {
+            wrapRedisError("SADD", GENUARY_STORE_KEYS.jurors, err);
+        }
+    }
+    const set = memSets.get(GENUARY_STORE_KEYS.jurors) ?? new Set<string>();
+    set.add(address);
+    memSets.set(GENUARY_STORE_KEYS.jurors, set);
+}
+
+export async function removeJuror(address: string): Promise<void> {
+    await ensureMigrated();
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            await redis.srem(GENUARY_STORE_KEYS.jurors, address);
+            return;
+        } catch (err) {
+            wrapRedisError("SREM", GENUARY_STORE_KEYS.jurors, err);
+        }
+    }
+    memSets.get(GENUARY_STORE_KEYS.jurors)?.delete(address);
 }
 
 export async function setJurors(jurors: readonly string[]): Promise<string[]> {
-    const clean = [...new Set(jurors.map((j) => j.trim()).filter(isTezosWalletAddress))];
-    await writeRaw(GENUARY_STORE_KEYS.jurors, clean);
+    const clean = [...new Set(jurors.map((j) => j.trim()).filter(isTezosWalletAddress))].sort(
+        compareAddresses,
+    );
+    const current = await getJurors();
+    for (const addr of current) {
+        if (!clean.includes(addr)) await removeJuror(addr);
+    }
+    for (const addr of clean) {
+        if (!current.includes(addr)) await addJuror(addr);
+    }
     return clean;
 }
 
 export async function getAuditLog(): Promise<AuditLogEntry[]> {
-    const raw = await readRaw(GENUARY_STORE_KEYS.audit);
-    if (raw == null) return [];
-    if (!Array.isArray(raw)) {
-        warnMalformedOnce(GENUARY_STORE_KEYS.audit, "expected array");
-        return [];
-    }
+    const raw = await lrangeAll(GENUARY_STORE_KEYS.audit);
     return raw.filter(
         (e): e is AuditLogEntry =>
             isRecord(e) &&
@@ -494,7 +1080,6 @@ export async function getAuditLog(): Promise<AuditLogEntry[]> {
 export async function appendAuditLog(
     entry: Omit<AuditLogEntry, "at"> & { at?: string },
 ): Promise<void> {
-    const current = await getAuditLog();
     const next: AuditLogEntry = {
         at: entry.at ?? new Date().toISOString(),
         actor: entry.actor,
@@ -503,13 +1088,16 @@ export async function appendAuditLog(
         before: entry.before ?? null,
         after: entry.after ?? null,
     };
-    await writeRaw(GENUARY_STORE_KEYS.audit, [next, ...current]);
+    await lpushValue(GENUARY_STORE_KEYS.audit, next);
 }
 
 const PUBLIC_ACTIONS = new Set([
     "blocklist.add",
     "blocklist.remove",
+    "ineligible.add",
+    "ineligible.remove",
     "day.close",
+    "day.reopen",
     "pick.publish",
     "payout.record",
 ]);
@@ -537,6 +1125,22 @@ export async function getPublicChangesLog(): Promise<PublicChangeEntry[]> {
                 target: item.target,
                 summary: `Unblocked generator ${item.target}`,
             });
+        } else if (item.action === "ineligible.add") {
+            const reason = typeof after?.reason === "string" ? after.reason : undefined;
+            out.push({
+                at: item.at,
+                action: "ineligible.add",
+                target: item.target,
+                summary: `Marked wallet ${item.target} ineligible`,
+                detail: reason ? `Reason: ${reason}` : undefined,
+            });
+        } else if (item.action === "ineligible.remove") {
+            out.push({
+                at: item.at,
+                action: "ineligible.remove",
+                target: item.target,
+                summary: `Removed wallet ${item.target} from ineligible list`,
+            });
         } else if (item.action === "day.close") {
             const freeCount = typeof after?.freeEntryCount === "number" ? after.freeEntryCount : 0;
             const winner = typeof after?.winner === "string" ? after.winner : null;
@@ -548,6 +1152,15 @@ export async function getPublicChangesLog(): Promise<PublicChangeEntry[]> {
                 detail: winner
                     ? `Daily draw winner: ${winner}`
                     : "No eligible entrants; prize rolled over.",
+            });
+        } else if (item.action === "day.reopen") {
+            const reason = typeof after?.reason === "string" ? after.reason : undefined;
+            out.push({
+                at: item.at,
+                action: "day.reopen",
+                target: item.target,
+                summary: `Reopened ${item.target}`,
+                detail: reason ? `Reason: ${reason}` : undefined,
             });
         } else if (item.action === "pick.publish") {
             const generator = typeof after?.generator === "string" ? after.generator : "";
@@ -565,7 +1178,7 @@ export async function getPublicChangesLog(): Promise<PublicChangeEntry[]> {
                 at: item.at,
                 action: "payout.record",
                 target: item.target,
-                summary: `Recorded ${item.target} payout (${count} ${count === 1 ? "transfer" : "transfers"})`,
+                summary: `Paid ${item.target} (${count} ${count === 1 ? "transfer" : "transfers"})`,
                 opHash,
             });
         }

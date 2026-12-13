@@ -24,6 +24,8 @@ export function TallyScreen({
     const award = state.awards.find((a) => a.id === awardId) ?? state.awards[0];
     const tally = state.tallies?.[award.id];
     const published = state.picks?.[award.id];
+    const awardBallots = state.ballots?.[award.id] ?? {};
+    const verifiedMap = state.ballotVerifications?.[award.id] ?? {};
     const rows = tally?.rows ?? [];
     const topRow = rows[0];
     const effectiveGenerator = chosenGenerator || topRow?.address || "";
@@ -44,13 +46,7 @@ export function TallyScreen({
         }
         setBusy(true);
         try {
-            const splitWinners =
-                splitTie && tally?.tied
-                    ? tally.tiedEntries.map((addr) => {
-                          const row = rows.find((r) => r.address === addr);
-                          return { generator: addr, wallet: row?.creators[0] ?? addr };
-                      })
-                    : undefined;
+            const splitGenerators = splitTie && tally?.tied ? [...tally.tiedEntries] : undefined;
 
             const res = await fetch("/api/genuary/picks", {
                 method: "POST",
@@ -58,9 +54,8 @@ export function TallyScreen({
                 body: JSON.stringify({
                     award: award.id,
                     generator: selectedRow.address,
-                    wallet: selectedRow.creators[0] ?? selectedRow.address,
                     announcement: note.trim(),
-                    splitWinners,
+                    splitGenerators,
                 }),
             });
             const body = (await res.json()) as { error?: string };
@@ -75,6 +70,8 @@ export function TallyScreen({
             setConfirmOpen(false);
         }
     }
+
+    const ballotEntries = Object.entries(awardBallots);
 
     return (
         <div className="space-y-6">
@@ -110,6 +107,43 @@ export function TallyScreen({
                     {tally?.totalJurors ?? 0} signed ballot(s) cast · Conflicted votes excluded and
                     remaining scores scaled by (jurors / non-conflicted jurors).
                 </p>
+
+                {ballotEntries.length > 0 && (
+                    <div className="space-y-2 rounded-lg border border-line/60 bg-base/60 p-3">
+                        <h3 className="text-xs font-semibold uppercase tracking-wide text-dim">
+                            Submitted ballots ({ballotEntries.length})
+                        </h3>
+                        <ul className="divide-y divide-line/50 text-xs">
+                            {ballotEntries.map(([juror, ballot]) => {
+                                const verified = verifiedMap[juror] === true;
+                                return (
+                                    <li
+                                        key={juror}
+                                        className="flex flex-wrap items-center justify-between gap-2 py-2"
+                                    >
+                                        <span className="font-mono text-fg">{juror}</span>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="font-mono text-dim">
+                                                {ballot.signedAt}
+                                            </span>
+                                            <span
+                                                className={`rounded border px-2 py-0.5 font-semibold ${
+                                                    verified
+                                                        ? "border-ok/60 bg-ok/10 text-ok"
+                                                        : "border-bad/60 bg-bad/10 text-bad"
+                                                }`}
+                                            >
+                                                {verified
+                                                    ? "Signature verified"
+                                                    : "Signature invalid"}
+                                            </span>
+                                        </div>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </div>
+                )}
 
                 {tally?.tied && (
                     <div
@@ -195,6 +229,12 @@ export function TallyScreen({
                 )}
 
                 <div className="space-y-3 border-t border-line/60 pt-4">
+                    {!award.votingClosed && (
+                        <p className="text-xs text-dim">
+                            Voting closes {award.votingEndIso}. Picks can be published after voting
+                            closes.
+                        </p>
+                    )}
                     <div>
                         <label htmlFor="aleatory-note" className="label block">
                             Aleatory&apos;s note
@@ -212,7 +252,7 @@ export function TallyScreen({
                     <div className="flex flex-wrap items-center gap-3">
                         <button
                             type="button"
-                            disabled={busy || !selectedRow}
+                            disabled={busy || !selectedRow || !award.votingClosed}
                             onClick={() => {
                                 if (!note.trim()) {
                                     setError("Aleatory's note is required.");

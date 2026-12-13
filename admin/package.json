@@ -7,7 +7,7 @@
         "dev": "next dev --port 3100",
         "build": "next build",
         "start": "next start",
-        "test": "npx tsx --env-file-if-exists=.env src/lib/ops.test.ts"
+        "test": "npx tsx --env-file-if-exists=.env src/lib/ops.test.ts && npx tsx src/lib/genuary.test.ts"
     },
     "dependencies": {
         "@taquito/taquito": "^25.2.0",

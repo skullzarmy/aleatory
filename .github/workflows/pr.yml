@@ -38,6 +38,11 @@ jobs:
       - name: Formatting
         run: npm run lint
 
+      - name: Verify draw core parity
+        run: |
+          diff -u src/lib/genuary-draw-core.mjs admin/src/lib/genuary-draw-core.mjs
+          diff -u src/lib/genuary-draw-core.d.mts admin/src/lib/genuary-draw-core.d.mts
+
       - name: Types
         run: npx tsc --noEmit
 

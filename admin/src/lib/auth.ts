@@ -1,11 +1,22 @@
 /**
  * Wallet-signature authentication and 8-hour HMAC-signed httpOnly session
  * cookies for the Genuary 2027 admin console.
+ *
+ * All signed messages follow the standard prefix:
+ *   "Tezos Signed Message: aleatory.art {ISO timestamp} {purpose}"
  */
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { getPkhfromPk, verifySignature } from "@taquito/utils";
 import { cookies } from "next/headers";
-import { getJurors, kvDel, kvGet, kvSet } from "./genuary-store";
+import {
+    getJurors,
+    kvDel,
+    kvGet,
+    kvSet,
+    requiresPersistentStore,
+    type GenuaryAwardId,
+    type StoredBallot,
+} from "./genuary-store";
 
 export type SessionRole = "admin" | "juror";
 
@@ -20,7 +31,21 @@ export const SESSION_TTL_SEC = 8 * 60 * 60; // 8 hours
 const NONCE_TTL_SEC = 10 * 60; // 10 minutes
 const EPHEMERAL_FALLBACK_SECRET = randomBytes(32).toString("hex");
 
+/**
+ * Enforces `ADMIN_SESSION_SECRET` in production and deploy-preview runtimes.
+ */
+export function assertAdminSessionSecret(): void {
+    if (!requiresPersistentStore()) return;
+    const secret = process.env.ADMIN_SESSION_SECRET?.trim();
+    if (!secret) {
+        throw new Error(
+            "ADMIN_SESSION_SECRET is required in production and deploy-preview environments.",
+        );
+    }
+}
+
 function sessionSecret(): string {
+    assertAdminSessionSecret();
     return process.env.ADMIN_SESSION_SECRET?.trim() || EPHEMERAL_FALLBACK_SECRET;
 }
 
@@ -34,23 +59,44 @@ export function encodeMichelineMessage(message: string): string {
     return `0501${lenHex}${bodyHex}`;
 }
 
-export function signInMessage(nonce: string): string {
-    return `Sign in to Aleatory admin: ${nonce}`;
+export function formatSignedMessage(isoTimestamp: string, purpose: string): string {
+    return `Tezos Signed Message: aleatory.art ${isoTimestamp} ${purpose}`;
 }
 
-export async function issueAuthNonce(): Promise<{ nonce: string; message: string }> {
+export function signInMessage(isoTimestamp: string, nonce: string): string {
+    return formatSignedMessage(isoTimestamp, `admin sign-in ${nonce}`);
+}
+
+export function sha256Hex(text: string): string {
+    return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+export function ballotSignedMessage(
+    isoTimestamp: string,
+    award: GenuaryAwardId,
+    ballotJson: string,
+): string {
+    return formatSignedMessage(isoTimestamp, `Genuary ballot ${award} ${sha256Hex(ballotJson)}`);
+}
+
+export async function issueAuthNonce(): Promise<{
+    nonce: string;
+    issuedAt: string;
+    message: string;
+}> {
     const nonce = randomBytes(16).toString("hex");
-    await kvSet(`genuary27:nonce:${nonce}`, { issuedAt: Date.now() }, NONCE_TTL_SEC);
-    return { nonce, message: signInMessage(nonce) };
+    const issuedAt = new Date().toISOString();
+    await kvSet(`genuary27:nonce:${nonce}`, { issuedAt }, NONCE_TTL_SEC);
+    return { nonce, issuedAt, message: signInMessage(issuedAt, nonce) };
 }
 
-export async function consumeAuthNonce(nonce: string): Promise<boolean> {
-    if (!/^[a-f0-9]{32}$/i.test(nonce)) return false;
+export async function consumeAuthNonce(nonce: string): Promise<{ issuedAt: string } | null> {
+    if (!/^[a-f0-9]{32}$/i.test(nonce)) return null;
     const key = `genuary27:nonce:${nonce}`;
-    const existing = await kvGet(key);
-    if (!existing) return false;
+    const existing = (await kvGet(key)) as { issuedAt?: unknown } | null;
+    if (!existing || typeof existing.issuedAt !== "string") return null;
     await kvDel(key);
-    return true;
+    return { issuedAt: existing.issuedAt };
 }
 
 export function verifyWalletSignedMessage(input: {
@@ -67,6 +113,44 @@ export function verifyWalletSignedMessage(input: {
     } catch {
         return false;
     }
+}
+
+/**
+ * Re-verifies a stored ballot's signature by rebuilding the exact signed
+ * message from its `signedAt`, `award`, and `sha256(ballotJson)`.
+ */
+export function verifyStoredBallotSignature(
+    award: GenuaryAwardId,
+    juror: string,
+    ballot: StoredBallot,
+): boolean {
+    if (!ballot.publicKey || !ballot.ballotJson || !ballot.signature || !ballot.signedAt) {
+        return false;
+    }
+    try {
+        const parsed = JSON.parse(ballot.ballotJson) as Record<string, unknown>;
+        if (
+            parsed.award !== award ||
+            parsed.juror !== juror ||
+            parsed.signedAt !== ballot.signedAt ||
+            JSON.stringify(parsed.ranking) !== JSON.stringify(ballot.ranking) ||
+            JSON.stringify(parsed.conflicts) !== JSON.stringify(ballot.conflicts)
+        ) {
+            return false;
+        }
+    } catch {
+        return false;
+    }
+    const expectedMessage = ballotSignedMessage(ballot.signedAt, award, ballot.ballotJson);
+    if (ballot.signedMessage && ballot.signedMessage !== expectedMessage) {
+        return false;
+    }
+    return verifyWalletSignedMessage({
+        address: juror,
+        publicKey: ballot.publicKey,
+        signature: ballot.signature,
+        message: expectedMessage,
+    });
 }
 
 export async function resolveRoleForAddress(address: string): Promise<SessionRole | null> {
@@ -114,10 +198,19 @@ export function verifySessionToken(token: string | undefined | null): AdminSessi
     }
 }
 
+/**
+ * Verifies the session cookie and re-checks the wallet's live role against
+ * `ALEATORY_ADMIN_ADDRESS` and the current `genuary27:jurors` set so removing
+ * a juror revokes their session on the very next request.
+ */
 export async function getSessionFromCookies(): Promise<AdminSession | null> {
     const store = await cookies();
     const raw = store.get(SESSION_COOKIE_NAME)?.value;
-    return verifySessionToken(raw);
+    const parsed = verifySessionToken(raw);
+    if (!parsed) return null;
+    const liveRole = await resolveRoleForAddress(parsed.address);
+    if (!liveRole) return null;
+    return { address: parsed.address, role: liveRole, exp: parsed.exp };
 }
 
 export function sessionCookieOptions() {

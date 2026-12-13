@@ -17,8 +17,13 @@ import { GeneratorJsonLd } from "@/components/JsonLd";
 import { isAddress } from "@/lib/tzkt";
 import { unconfirmedCount } from "@/lib/collab";
 import { CollektGalleryModal } from "@/components/gallery/CollektGalleryModal";
-import { fetchGenuaryEntries } from "@/lib/genuary-chain";
-import { getGenuaryNow, getRevealedPrompts, revealedThroughDay } from "@/lib/genuary-store";
+import { getCachedGenuaryEntriesNonBlocking } from "@/lib/genuary-chain";
+import {
+    getGenuaryNow,
+    getRevealedPrompts,
+    revealedThroughDay,
+    safePublicRead,
+} from "@/lib/genuary-store";
 
 /**
  * Rendered per request. `revalidate` here made this a prerendered document, and
@@ -34,11 +39,11 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
     const [c, covers, genuarySnap] = await Promise.all([
         fetchGenerator(address).catch(() => null),
         coversFor([address]).catch(() => new Map<string, string>()),
-        fetchGenuaryEntries().catch(() => ({ factories: [], entries: [], excluded: [] })),
+        getCachedGenuaryEntriesNonBlocking().catch(() => null),
     ]);
     const name = c?.name || shortAddress(address);
     const maxRevealed = revealedThroughDay(now);
-    const genuaryEntry = genuarySnap.entries.find(
+    const genuaryEntry = genuarySnap?.entries.find(
         (e) => e.address === address && e.day <= maxRevealed,
     );
     // Entry pages use the composited Genuary OG image; all other generators keep their cover.
@@ -119,12 +124,12 @@ export default async function GeneratorPage({ params }: { params: Params }) {
     const ldDateCreated = pieces.length > 0 ? pieces[pieces.length - 1]?.mintedAt : undefined;
 
     const now = getGenuaryNow();
-    const [genuarySnap, revealedPrompts] = await Promise.all([
-        fetchGenuaryEntries().catch(() => ({ factories: [], entries: [], excluded: [] })),
-        getRevealedPrompts(now),
+    const [genuarySnap, { data: revealedPrompts }] = await Promise.all([
+        getCachedGenuaryEntriesNonBlocking().catch(() => null),
+        safePublicRead("gen:prompts", () => getRevealedPrompts(now), {}),
     ]);
     const maxRevealed = revealedThroughDay(now);
-    const genuaryEntry = genuarySnap.entries.find(
+    const genuaryEntry = genuarySnap?.entries.find(
         (e) => e.address === address && e.day <= maxRevealed,
     );
     const genuaryPromptTitle = genuaryEntry ? revealedPrompts[genuaryEntry.day]?.title : undefined;

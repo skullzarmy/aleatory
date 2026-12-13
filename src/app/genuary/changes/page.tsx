@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { tzktLink } from "@/lib/config";
-import { getPublicChangesLog } from "@/lib/genuary-store";
+import { getPublicChangesLog, safePublicRead } from "@/lib/genuary-store";
 
 export const dynamic = "force-dynamic";
 
@@ -16,13 +16,16 @@ export const metadata: Metadata = {
 const ACTION_LABEL: Record<string, string> = {
     "blocklist.add": "Blocklisted",
     "blocklist.remove": "Unblocked",
+    "ineligible.add": "Ineligible wallet added",
+    "ineligible.remove": "Ineligible wallet removed",
     "day.close": "Day closed",
+    "day.reopen": "Day reopened",
     "pick.publish": "Pick published",
-    "payout.record": "Payout recorded",
+    "payout.record": "Payout confirmed",
 };
 
 export default async function GenuaryChangesPage() {
-    const changes = await getPublicChangesLog();
+    const { data: changes } = await safePublicRead("changes:log", () => getPublicChangesLog(), []);
 
     return (
         <div className="mx-auto max-w-4xl px-4 py-10 sm:py-12">

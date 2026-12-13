@@ -10,6 +10,14 @@ const SITE_BASE =
         ? "https://aleatory.art"
         : "https://shadownet.aleatory.art";
 
+async function sha256HexClient(text: string): Promise<string> {
+    const data = new TextEncoder().encode(text);
+    const hash = await crypto.subtle.digest("SHA-256", data);
+    return Array.from(new Uint8Array(hash))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+}
+
 export function BallotScreen({
     state,
     onRefresh,
@@ -101,7 +109,9 @@ export function BallotScreen({
                 conflicts: conflictList,
                 signedAt,
             });
-            const signed = await signText(ballotJson);
+            const ballotHash = await sha256HexClient(ballotJson);
+            const messageToSign = `Tezos Signed Message: aleatory.art ${signedAt} Genuary ballot ${award.id} ${ballotHash}`;
+            const signed = await signText(messageToSign);
             const res = await fetch("/api/genuary/ballots", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },

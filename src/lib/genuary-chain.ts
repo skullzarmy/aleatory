@@ -3,13 +3,15 @@
  * cutoff-block historical metadata/collaborators, and cutoff blocks.
  * Wrapped in `cacheWrap` so public pages stay fast and resilient.
  */
-import { cacheWrap } from "./cache";
+import { BLOCKED_GENERATORS } from "./blocklist";
+import { cacheWrap, peekCache } from "./cache";
 import { tzktApi } from "./config";
 import { fetchLiveCatalog, type GeneratorSummary } from "./generator";
 import { dayCutoffIso, evaluateGenuaryEntry, GENUARY_DAYS } from "./genuary";
 import {
     computeDayDraw,
     genuaryEntryDayCore,
+    stateLevelForCutoff,
     type DrawSeedBlock,
     type FrozenDrawResult,
     type PublishedEntryInput,
@@ -18,6 +20,8 @@ import {
     getAllDrawResults,
     getAllFreeEntries,
     getEffectiveBlocklist,
+    getEffectiveIneligibleSet,
+    safePublicRead,
     type StoredFreeEntry,
 } from "./genuary-store";
 import { allFactories } from "./router";
@@ -164,60 +168,154 @@ function decodeContentDoc(hexValue: unknown): HistoricalMetadata {
     }
 }
 
-async function fetchMetadataAtLevel(
+export type TzktJsonFetcher = <T>(path: string) => Promise<T | null>;
+
+/**
+ * Reads a generator's metadata (`tags`, `name`, `coverUrl`) and confirmed
+ * creators as of `cutoffLevel - 1` (the last block before 00:00:00 UTC).
+ * When `cutoffLevel` is null (day still open), reads live chain state.
+ */
+export async function readMetadataAtCutoff(
     address: string,
     cutoffLevel: number | null,
+    fetcher: TzktJsonFetcher = tzktJson,
 ): Promise<HistoricalMetadata> {
     if (cutoffLevel !== null) {
-        const updates = await tzktJson<Array<{ value?: unknown }>>(
-            `/v1/contracts/${address}/bigmaps/metadata/keys/content/updates?level.le=${cutoffLevel}&sort.desc=id&limit=1&select=value`,
+        const stateLevel = stateLevelForCutoff(cutoffLevel);
+        const updates = await fetcher<Array<{ value?: unknown }>>(
+            `/v1/contracts/${address}/bigmaps/metadata/keys/content/updates?level.le=${stateLevel}&sort.desc=id&limit=1&select=value`,
         );
         if (updates && updates.length > 0) {
             return decodeContentDoc(updates[0]?.value);
         }
         return {};
     }
-    const current = await tzktJson<{ value?: unknown }>(
+    const current = await fetcher<{ value?: unknown }>(
         `/v1/contracts/${address}/bigmaps/metadata/keys/content`,
     );
     return decodeContentDoc(current?.value);
+}
+
+export async function readCreatorsAtCutoff(
+    address: string,
+    cutoffLevel: number | null,
+    fetcher: TzktJsonFetcher = tzktJson,
+): Promise<string[]> {
+    const levelParam = cutoffLevel !== null ? `level=${stateLevelForCutoff(cutoffLevel)}&` : "";
+    const [collab, admin] = await Promise.all([
+        fetcher<{ confirmed?: unknown }>(
+            `/v1/contracts/${address}/storage?${levelParam}path=collab`,
+        ),
+        fetcher<unknown>(`/v1/contracts/${address}/storage?${levelParam}path=administrator`),
+    ]);
+    return creatorsFromStorage(collab, admin) ?? [];
+}
+
+async function fetchMetadataAtLevel(
+    address: string,
+    cutoffLevel: number | null,
+): Promise<HistoricalMetadata> {
+    return readMetadataAtCutoff(address, cutoffLevel, tzktJson);
 }
 
 async function fetchCreatorsAtLevel(
     address: string,
     cutoffLevel: number | null,
 ): Promise<string[]> {
-    const levelParam = cutoffLevel !== null ? `level=${cutoffLevel}&` : "";
-    const [collab, admin] = await Promise.all([
-        tzktJson<{ confirmed?: unknown }>(
-            `/v1/contracts/${address}/storage?${levelParam}path=collab`,
-        ),
-        tzktJson<unknown>(`/v1/contracts/${address}/storage?${levelParam}path=administrator`),
-    ]);
-    return creatorsFromStorage(collab, admin) ?? [];
+    return readCreatorsAtCutoff(address, cutoffLevel, tzktJson);
+}
+
+interface RawGenuaryCandidates {
+    factories: string[];
+    candidates: Array<{
+        address: string;
+        name: string;
+        sealedAt: string;
+        day: number;
+        tagsAtCutoff: unknown;
+        creators: string[];
+        coverUrl?: string;
+    }>;
+}
+
+const GENUARY_ENTRIES_CACHE_KEY = "genuary:entries:all";
+
+function buildSnapshotFromCandidates(
+    raw: RawGenuaryCandidates,
+    blocked: ReadonlySet<string>,
+    summaryByAddr: Map<string, GeneratorSummary>,
+): GenuaryCatalogSnapshot {
+    const entries: GenuaryChainEntry[] = [];
+    const excluded: GenuaryExcludedEntry[] = [];
+
+    for (const c of raw.candidates) {
+        const res = evaluateGenuaryEntry({
+            address: c.address,
+            sealedAtIso: c.sealedAt,
+            tagsAtCutoff: c.tagsAtCutoff,
+            blocked,
+        });
+        if (!res.eligible) {
+            if (res.reason === "Blocklisted" && res.day !== null) {
+                excluded.push({ address: c.address, day: res.day, reason: "Blocklisted" });
+            }
+            continue;
+        }
+        const summary = summaryByAddr.get(c.address);
+        entries.push({
+            address: c.address,
+            name: summary?.name || c.name,
+            sealedAt: c.sealedAt,
+            day: res.day,
+            browseDay: res.browseDay,
+            tags: Array.isArray(c.tagsAtCutoff)
+                ? c.tagsAtCutoff.filter((t): t is string => typeof t === "string")
+                : [],
+            creators: c.creators.length > 0 ? c.creators : (summary?.artists ?? []),
+            coverUrl: summary?.coverUrl || c.coverUrl,
+            generatorSummary: summary,
+        });
+    }
+
+    entries.sort((a, b) => b.sealedAt.localeCompare(a.sealedAt));
+    return { factories: raw.factories, entries, excluded };
+}
+
+/**
+ * Non-blocking cache lookup for generator pages. Returns the cached Genuary
+ * entry snapshot when warm, or null on a cold cache while refreshing in the
+ * background so generator pages never block on a chain scan.
+ */
+export async function getCachedGenuaryEntriesNonBlocking(): Promise<GenuaryCatalogSnapshot | null> {
+    const hit = await peekCache<RawGenuaryCandidates>(GENUARY_ENTRIES_CACHE_KEY, {
+        freshMs: 60_000,
+        l1Ms: 30_000,
+    });
+    if (!hit) {
+        void fetchGenuaryEntries().catch(() => {});
+        return null;
+    }
+    if (hit.stale) {
+        void fetchGenuaryEntries().catch(() => {});
+    }
+    const { data: blocked } = await safePublicRead(
+        "chain:blocklist",
+        () => getEffectiveBlocklist(),
+        BLOCKED_GENERATORS,
+    );
+    return buildSnapshotFromCandidates(hit.data, blocked, new Map());
 }
 
 /**
  * Scans all deduplicated router factories (offset-paginated, without storage)
  * and evaluates every generator sealed during January 2027 UTC against its
- * day's cutoff block and the effective blocklist.
+ * day's cutoff block (`cutoffLevel - 1`) and the effective blocklist.
  */
 export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
-    const [blocked, raw] = await Promise.all([
-        getEffectiveBlocklist(),
-        cacheWrap<{
-            factories: string[];
-            candidates: Array<{
-                address: string;
-                name: string;
-                sealedAt: string;
-                day: number;
-                tagsAtCutoff: unknown;
-                creators: string[];
-                coverUrl?: string;
-            }>;
-        }>(
-            "genuary:entries:all",
+    const [{ data: blocked }, raw] = await Promise.all([
+        safePublicRead("chain:blocklist", () => getEffectiveBlocklist(), BLOCKED_GENERATORS),
+        cacheWrap<RawGenuaryCandidates>(
+            GENUARY_ENTRIES_CACHE_KEY,
             async () => {
                 const factories = [...new Set(await allFactories())];
                 if (factories.length === 0) return { factories: [], candidates: [] };
@@ -298,45 +396,12 @@ export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
     }));
     const summaryByAddr = new Map(liveCatalog.generators.map((g) => [g.address, g]));
 
-    const entries: GenuaryChainEntry[] = [];
-    const excluded: GenuaryExcludedEntry[] = [];
-
-    for (const c of raw.candidates) {
-        const res = evaluateGenuaryEntry({
-            address: c.address,
-            sealedAtIso: c.sealedAt,
-            tagsAtCutoff: c.tagsAtCutoff,
-            blocked,
-        });
-        if (!res.eligible) {
-            if (res.reason === "Blocklisted" && res.day !== null) {
-                excluded.push({ address: c.address, day: res.day, reason: "Blocklisted" });
-            }
-            continue;
-        }
-        const summary = summaryByAddr.get(c.address);
-        entries.push({
-            address: c.address,
-            name: summary?.name || c.name,
-            sealedAt: c.sealedAt,
-            day: res.day,
-            browseDay: res.browseDay,
-            tags: Array.isArray(c.tagsAtCutoff)
-                ? c.tagsAtCutoff.filter((t): t is string => typeof t === "string")
-                : [],
-            creators: c.creators.length > 0 ? c.creators : (summary?.artists ?? []),
-            coverUrl: summary?.coverUrl || c.coverUrl,
-            generatorSummary: summary,
-        });
-    }
-
-    entries.sort((a, b) => b.sealedAt.localeCompare(a.sealedAt));
-    return { factories: raw.factories, entries, excluded };
+    return buildSnapshotFromCandidates(raw, blocked, summaryByAddr);
 }
 
 /**
  * Recomputes a single day's draw live from chain state, stored free entries,
- * effective blocklist, and prior frozen results.
+ * effective blocklist, ineligible wallets, and prior frozen results.
  */
 export async function recomputeDayDraw(
     day: number,
@@ -350,9 +415,10 @@ export async function recomputeDayDraw(
         return { result: null, reason: `Cutoff block for Day ${day} does not exist yet.` };
     }
 
-    const [snapshot, blocked, allFree, allResults] = await Promise.all([
+    const [snapshot, blocked, ineligible, allFree, allResults] = await Promise.all([
         fetchGenuaryEntries(),
         getEffectiveBlocklist(),
+        getEffectiveIneligibleSet(),
         getAllFreeEntries(),
         getAllDrawResults(),
     ]);
@@ -383,6 +449,7 @@ export async function recomputeDayDraw(
         publishedEntries,
         freeEntries,
         blockedAddresses: blocked,
+        ineligibleAddresses: ineligible,
         priorResults,
         closedAt: options.closedAt ?? allFree[day]?.closedAt ?? null,
     });

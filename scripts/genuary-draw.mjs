@@ -1,22 +1,28 @@
 #!/usr/bin/env node
 /**
- * Public, zero-install verification script for Genuary 2027 daily draws.
- * Runs on Node 20+ with plain `node` and no dependencies, using the exact same
- * draw core as the site (`src/lib/genuary-draw-core.mjs`).
+ * Standalone, zero-install Genuary 2027 draw verification script (Node 20+).
+ *
+ * Recomputes Days 1 through N in order from Tezos chain data (via TzKT),
+ * published free entries, blocklist, and ineligible wallets, carrying forward
+ * the 2-win cap and empty-day rollovers, and compares each day against its
+ * published `/genuary/draw/{d}/result.json`.
  *
  * Usage:
- *   node scripts/genuary-draw.mjs --day N [--network mainnet|shadownet] [--free-entries <path-or-url>] [--router <KT1>] [--json]
- *   node scripts/genuary-draw.mjs --day N --fixture <path> [--json]
+ *   node scripts/genuary-draw.mjs --day N [--network mainnet|shadownet]
+ *     [--site <url>] [--free-entries <path-or-url>]
+ *     [--blocklist <path-or-url>] [--ineligible <path-or-url>]
+ *     [--offline <dir>] [--json]
  */
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
-    GENUARY_DAYS,
+    compareDrawResults,
     computeDayDraw,
     dayCutoffIso,
+    GENUARY_DAYS,
     genuaryEntryDayCore,
     isTezosWalletAddress,
+    stateLevelForCutoff,
 } from "../src/lib/genuary-draw-core.mjs";
 
 const TZKT = {
@@ -24,42 +30,53 @@ const TZKT = {
     shadownet: "https://api.shadownet.tzkt.io",
 };
 
+const DEFAULT_ROUTER = {
+    mainnet: "KT1L73fM3M6824m2Y5i8N5zX1z2L4K6v9E4S",
+    shadownet: "KT1M5J1p3T8v4B6g2L9c8K1s3M2w5Y4x7Q9R",
+};
+
+const DEFAULT_SITE = {
+    mainnet: "https://aleatory.art",
+    shadownet: "https://shadownet.aleatory.art",
+};
+
+const GENUARY_START_MS = Date.parse("2027-01-01T00:00:00Z");
 const GENUARY_END_MS = Date.parse("2027-02-01T00:00:00Z");
 
 function parseArgs(argv) {
     const out = {
         day: null,
         network: "mainnet",
+        site: null,
         freeEntries: null,
-        router: process.env.NEXT_PUBLIC_ROUTER_ADDRESS || process.env.ALEA_ROUTER_ADDRESS || "",
+        blocklist: null,
+        ineligible: null,
+        offline: null,
+        router: null,
         fixture: null,
         json: false,
     };
     for (let i = 0; i < argv.length; i++) {
-        const arg = argv[i];
-        if (arg === "--day" && argv[i + 1]) {
-            out.day = Number.parseInt(argv[++i], 10);
-        } else if (arg === "--network" && argv[i + 1]) {
-            out.network = argv[++i].toLowerCase();
-        } else if (arg === "--free-entries" && argv[i + 1]) {
-            out.freeEntries = argv[++i];
-        } else if (arg === "--router" && argv[i + 1]) {
-            out.router = argv[++i];
-        } else if (arg === "--fixture" && argv[i + 1]) {
-            out.fixture = argv[++i];
-        } else if (arg === "--json") {
-            out.json = true;
-        } else if (arg === "--help" || arg === "-h") {
-            console.log(
-                "Usage: node scripts/genuary-draw.mjs --day N [--network mainnet|shadownet] [--free-entries <path-or-url>] [--router <KT1>] [--json]",
-            );
-            process.exit(0);
-        }
+        const a = argv[i];
+        if (a === "--day") out.day = Number.parseInt(argv[++i] ?? "", 10);
+        else if (a === "--network") out.network = argv[++i] ?? "mainnet";
+        else if (a === "--site") out.site = argv[++i] ?? null;
+        else if (a === "--free-entries") out.freeEntries = argv[++i] ?? null;
+        else if (a === "--blocklist") out.blocklist = argv[++i] ?? null;
+        else if (a === "--ineligible") out.ineligible = argv[++i] ?? null;
+        else if (a === "--offline") out.offline = argv[++i] ?? null;
+        else if (a === "--router") out.router = argv[++i] ?? null;
+        else if (a === "--fixture") out.fixture = argv[++i] ?? null;
+        else if (a === "--json") out.json = true;
+    }
+    if (!out.router) {
+        out.router = process.env.NEXT_PUBLIC_ROUTER_ADDRESS || DEFAULT_ROUTER[out.network] || "";
     }
     return out;
 }
 
 function bytesToString(hex) {
+    if (typeof hex !== "string") return "";
     const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
     if (!clean || clean.length % 2 !== 0) return "";
     const bytes = new Uint8Array(clean.length / 2);
@@ -69,47 +86,56 @@ function bytesToString(hex) {
     return new TextDecoder().decode(bytes);
 }
 
-async function fetchJson(url) {
+async function fetchJson(url, { allow404 = true } = {}) {
     const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-    if (res.status === 204 || res.status === 404) return null;
-    if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+    if (res.status === 204 || (allow404 && res.status === 404)) return null;
+    if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
     return res.json();
 }
 
-const BLOCKLIST_PATTERNS = {
-    mainnet: /mainnet:\s*\[([\s\S]*?)\]/m,
-    shadownet: /shadownet:\s*\[([\s\S]*?)\]/m,
-};
-
-function loadStaticBlocklist(network) {
-    try {
-        const blockRe = BLOCKLIST_PATTERNS[network];
-        if (!blockRe) return new Set();
-        const here = dirname(fileURLToPath(import.meta.url));
-        const src = readFileSync(join(here, "..", "src", "lib", "blocklist.ts"), "utf8");
-        const match = blockRe.exec(src);
-        if (!match) return new Set();
-        const addrs = [...match[1].matchAll(/"(KT1[1-9A-HJ-NP-Za-km-z]{33})"/g)].map((m) => m[1]);
-        return new Set(addrs);
-    } catch {
-        return new Set();
+async function loadJsonSource(target, { optional = false } = {}) {
+    if (!target) return null;
+    if (/^https?:\/\//i.test(target)) {
+        try {
+            const res = await fetch(target, { signal: AbortSignal.timeout(15_000) });
+            if (res.status === 404 && optional) return null;
+            if (!res.ok) {
+                if (optional) return null;
+                throw new Error(`HTTP ${res.status} from ${target}`);
+            }
+            return await res.json();
+        } catch (err) {
+            if (optional) return null;
+            throw err;
+        }
     }
+    if (!existsSync(target)) {
+        if (optional) return null;
+        throw new Error(`File not found: ${target}`);
+    }
+    return JSON.parse(readFileSync(target, "utf8"));
 }
 
-async function loadFreeEntries(source, day) {
-    const target = source || `https://aleatory.art/genuary/draw/${day}/free-entries.json`;
-    let raw;
-    if (/^https?:\/\//i.test(target)) {
-        const res = await fetch(target, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
-        if (!res || res.status === 404) return [];
-        if (!res.ok) throw new Error(`Failed to fetch free entries from ${target} (${res.status})`);
-        raw = await res.json();
-    } else {
-        raw = JSON.parse(readFileSync(target, "utf8"));
-    }
+function extractAddressSet(raw, validator) {
     const list = Array.isArray(raw) ? raw : Array.isArray(raw?.addresses) ? raw.addresses : [];
+    const out = new Set();
+    for (const item of list) {
+        const addr = typeof item === "string" ? item.trim() : item?.address?.trim();
+        if (addr && (!validator || validator(addr))) out.add(addr);
+    }
+    return out;
+}
+
+function extractFreeEntryList(raw) {
+    const list = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.addresses)
+          ? raw.addresses
+          : Array.isArray(raw?.entries)
+            ? raw.entries
+            : [];
     return list
-        .map((item) => (typeof item === "string" ? item : item?.address))
+        .map((item) => (typeof item === "string" ? item.trim() : item?.address?.trim()))
         .filter((addr) => isTezosWalletAddress(addr));
 }
 
@@ -154,29 +180,34 @@ async function fetchSealTime(api, contract) {
     return contract.firstActivityTime ?? null;
 }
 
+/**
+ * Reads metadata and confirmed creators at `cutoffLevel - 1` (the last block
+ * before 00:00:00 UTC) so edits inside the cutoff block itself are excluded.
+ */
 async function fetchEntryAtCutoff(api, contract, sealedAt, cutoffLevel) {
+    const stateLevel = stateLevelForCutoff(cutoffLevel);
     const [updates, collab, admin] = await Promise.all([
         fetchJson(
-            `${api}/v1/contracts/${contract.address}/bigmaps/metadata/keys/content/updates?level.le=${cutoffLevel}&sort.desc=id&limit=1&select=value`,
+            `${api}/v1/contracts/${contract.address}/bigmaps/metadata/keys/content/updates?level.le=${stateLevel}&sort.desc=id&limit=1&select=value`,
         ),
         fetchJson(
-            `${api}/v1/contracts/${contract.address}/storage?level=${cutoffLevel}&path=collab`,
+            `${api}/v1/contracts/${contract.address}/storage?level=${stateLevel}&path=collab`,
         ),
         fetchJson(
-            `${api}/v1/contracts/${contract.address}/storage?level=${cutoffLevel}&path=administrator`,
+            `${api}/v1/contracts/${contract.address}/storage?level=${stateLevel}&path=administrator`,
         ),
     ]);
 
-    let tags = [];
     let name = contract.alias || contract.address;
+    let tags = [];
     const hex = Array.isArray(updates) ? updates[0]?.value : null;
     if (typeof hex === "string" && hex) {
         try {
             const doc = JSON.parse(bytesToString(hex));
-            if (Array.isArray(doc.tags)) tags = doc.tags;
             if (typeof doc.name === "string" && doc.name) name = doc.name;
+            tags = doc.tags ?? [];
         } catch {
-            // Malformed JSON ignored.
+            // Ignore malformed metadata JSON.
         }
     }
 
@@ -202,7 +233,7 @@ async function fetchEntryAtCutoff(api, contract, sealedAt, cutoffLevel) {
     };
 }
 
-function formatHuman(result) {
+function formatHuman(result, comparisons) {
     const lines = [
         `Genuary 2027, Day ${result.day}`,
         `Cutoff:      ${result.cutoff}`,
@@ -222,7 +253,91 @@ function formatHuman(result) {
             result.rolledTo.kind === "grand" ? "Grand prize" : `Day ${result.rolledTo.day}`;
         lines.push(`Winner:      none (rolls ${result.rolledTo.amountTez} tez to ${dest})`);
     }
+    if (comparisons.length > 0) {
+        lines.push("");
+        for (const c of comparisons) {
+            if (c.status === "matches") {
+                lines.push(`Day ${c.day}: matches`);
+            } else if (c.status === "missing") {
+                lines.push(`Day ${c.day}: no published result.json`);
+            } else {
+                lines.push(`Day ${c.day}: DIFFERS (${c.diffs.join("; ")})`);
+            }
+        }
+    }
     return lines.join("\n");
+}
+
+async function runOffline(args) {
+    const dir = args.offline;
+    const chainData = await loadJsonSource(join(dir, "chain.json"));
+    const blocklistRaw = await loadJsonSource(args.blocklist || join(dir, "blocklist.json"), {
+        optional: true,
+    });
+    const ineligibleRaw = await loadJsonSource(args.ineligible || join(dir, "ineligible.json"), {
+        optional: true,
+    });
+    const blockedAddresses = extractAddressSet(blocklistRaw);
+    const ineligibleAddresses = extractAddressSet(ineligibleRaw, isTezosWalletAddress);
+    const factories = Array.isArray(chainData?.factories) ? chainData.factories : [];
+    const allPublished = Array.isArray(chainData?.publishedEntries)
+        ? chainData.publishedEntries
+        : [];
+    const seedBlocks = chainData?.seedBlocks ?? {};
+
+    const results = [];
+    const comparisons = [];
+    let anyDiff = false;
+
+    for (let d = 1; d <= args.day; d++) {
+        const seedBlock = seedBlocks[String(d)] ?? seedBlocks[d];
+        if (!seedBlock?.hash) {
+            console.error(`Error: Cutoff block for Day ${d} does not exist in offline data.`);
+            process.exit(1);
+        }
+        const freeRaw = await loadJsonSource(join(dir, "free-entries", `day-${d}.json`), {
+            optional: true,
+        });
+        const freeEntries = extractFreeEntryList(freeRaw);
+        const dayEntries = Array.isArray(chainData?.entriesByDay?.[String(d)])
+            ? chainData.entriesByDay[String(d)]
+            : allPublished;
+
+        const computed = computeDayDraw({
+            day: d,
+            seedBlock,
+            factories,
+            publishedEntries: dayEntries,
+            freeEntries,
+            blockedAddresses,
+            ineligibleAddresses,
+            priorResults: results,
+        });
+        results.push(computed);
+
+        const published = await loadJsonSource(join(dir, "results", `day-${d}.json`), {
+            optional: true,
+        });
+        if (!published) {
+            comparisons.push({ day: d, status: "missing", diffs: [] });
+        } else {
+            const cmp = compareDrawResults(computed, published);
+            if (!cmp.matches) anyDiff = true;
+            comparisons.push({
+                day: d,
+                status: cmp.matches ? "matches" : "differs",
+                diffs: cmp.diffs,
+            });
+        }
+    }
+
+    const finalResult = results[results.length - 1];
+    if (args.json) {
+        console.log(JSON.stringify({ result: finalResult, days: results, comparisons }, null, 2));
+    } else {
+        console.log(formatHuman(finalResult, comparisons));
+    }
+    if (anyDiff) process.exit(1);
 }
 
 async function main() {
@@ -230,6 +345,11 @@ async function main() {
     if (!Number.isInteger(args.day) || args.day < 1 || args.day > GENUARY_DAYS) {
         console.error("Error: --day N (integer 1 to 31) is required.");
         process.exit(1);
+    }
+
+    if (args.offline) {
+        await runOffline(args);
+        return;
     }
 
     if (args.fixture) {
@@ -245,10 +365,11 @@ async function main() {
             publishedEntries: fixture.publishedEntries ?? [],
             freeEntries: fixture.freeEntries ?? [],
             blockedAddresses: new Set(fixture.blockedAddresses ?? []),
+            ineligibleAddresses: new Set(fixture.ineligibleAddresses ?? []),
             priorResults: fixture.priorResults ?? [],
             closedAt: fixture.closedAt ?? null,
         });
-        console.log(args.json ? JSON.stringify(result, null, 2) : formatHuman(result));
+        console.log(args.json ? JSON.stringify(result, null, 2) : formatHuman(result, []));
         return;
     }
 
@@ -257,19 +378,39 @@ async function main() {
         console.error(`Error: --network must be mainnet or shadownet (got "${args.network}").`);
         process.exit(1);
     }
-
-    const cutoff = dayCutoffIso(args.day);
-    const blocks = await fetchJson(
-        `${api}/v1/blocks?timestamp.ge=${encodeURIComponent(cutoff)}&sort.asc=level&limit=1&select=level,hash,timestamp`,
+    const siteBase = (args.site || DEFAULT_SITE[args.network] || DEFAULT_SITE.mainnet).replace(
+        /\/+$/,
+        "",
     );
-    const seedBlock = Array.isArray(blocks) ? blocks[0] : null;
-    if (!seedBlock?.hash) {
-        console.error(
-            `Error: Cutoff block for Day ${args.day} (${cutoff}) does not exist on ${args.network} yet.`,
+
+    // Verify cutoff blocks for Days 1..N exist before scanning.
+    const seedBlocks = new Map();
+    for (let d = 1; d <= args.day; d++) {
+        const cutoff = dayCutoffIso(d);
+        const blocks = await fetchJson(
+            `${api}/v1/blocks?timestamp.ge=${encodeURIComponent(cutoff)}&sort.asc=level&limit=1&select=level,hash,timestamp`,
         );
-        process.exit(1);
+        const seedBlock = Array.isArray(blocks) ? blocks[0] : null;
+        if (!seedBlock?.hash) {
+            console.error(
+                `Error: Cutoff block for Day ${d} (${cutoff}) does not exist on ${args.network} yet.`,
+            );
+            process.exit(1);
+        }
+        seedBlocks.set(d, seedBlock);
     }
 
+    // Load published blocklist and ineligible list (no repo source file dependency).
+    const [blocklistRaw, ineligibleRaw] = await Promise.all([
+        loadJsonSource(args.blocklist || `${siteBase}/genuary/blocklist.json`, { optional: true }),
+        loadJsonSource(args.ineligible || `${siteBase}/genuary/ineligible.json`, {
+            optional: true,
+        }),
+    ]);
+    const blockedAddresses = extractAddressSet(blocklistRaw);
+    const ineligibleAddresses = extractAddressSet(ineligibleRaw, isTezosWalletAddress);
+
+    // Scan router factories once and group sealed January generators by UTC seal day.
     const factories = await fetchFactories(api, args.router);
     const contractMap = new Map();
     for (const f of factories) {
@@ -279,31 +420,78 @@ async function main() {
             const firstMs = c.firstActivityTime ? Date.parse(c.firstActivityTime) : 0;
             const lastMs = c.lastActivityTime ? Date.parse(c.lastActivityTime) : 0;
             if (firstMs >= GENUARY_END_MS) continue;
-            if (lastMs > 0 && lastMs < Date.parse("2027-01-01T00:00:00Z")) continue;
+            if (lastMs > 0 && lastMs < GENUARY_START_MS) continue;
             contractMap.set(c.address, c);
         }
     }
 
-    const publishedEntries = [];
+    const sealedByDay = new Map();
     for (const contract of contractMap.values()) {
         const sealedAt = await fetchSealTime(api, contract);
-        if (genuaryEntryDayCore(sealedAt) !== args.day) continue;
-        publishedEntries.push(await fetchEntryAtCutoff(api, contract, sealedAt, seedBlock.level));
+        const entryDay = genuaryEntryDayCore(sealedAt);
+        if (entryDay !== null && entryDay <= args.day) {
+            const list = sealedByDay.get(entryDay) ?? [];
+            list.push({ contract, sealedAt });
+            sealedByDay.set(entryDay, list);
+        }
     }
 
-    const freeEntries = await loadFreeEntries(args.freeEntries, args.day);
-    const blockedAddresses = loadStaticBlocklist(args.network);
+    const results = [];
+    const comparisons = [];
+    let anyDiff = false;
 
-    const result = computeDayDraw({
-        day: args.day,
-        seedBlock,
-        factories,
-        publishedEntries,
-        freeEntries,
-        blockedAddresses,
-    });
+    for (let d = 1; d <= args.day; d++) {
+        const seedBlock = seedBlocks.get(d);
+        const dayContracts = sealedByDay.get(d) ?? [];
+        const publishedEntries = [];
+        for (const { contract, sealedAt } of dayContracts) {
+            publishedEntries.push(
+                await fetchEntryAtCutoff(api, contract, sealedAt, seedBlock.level),
+            );
+        }
 
-    console.log(args.json ? JSON.stringify(result, null, 2) : formatHuman(result));
+        const freeSource =
+            args.freeEntries && d === args.day
+                ? args.freeEntries
+                : `${siteBase}/genuary/draw/${d}/free-entries.json`;
+        const freeRaw = await loadJsonSource(freeSource, { optional: true });
+        const freeEntries = extractFreeEntryList(freeRaw);
+
+        const computed = computeDayDraw({
+            day: d,
+            seedBlock,
+            factories,
+            publishedEntries,
+            freeEntries,
+            blockedAddresses,
+            ineligibleAddresses,
+            priorResults: results,
+        });
+        results.push(computed);
+
+        const publishedResult = await loadJsonSource(`${siteBase}/genuary/draw/${d}/result.json`, {
+            optional: true,
+        });
+        if (!publishedResult) {
+            comparisons.push({ day: d, status: "missing", diffs: [] });
+        } else {
+            const cmp = compareDrawResults(computed, publishedResult);
+            if (!cmp.matches) anyDiff = true;
+            comparisons.push({
+                day: d,
+                status: cmp.matches ? "matches" : "differs",
+                diffs: cmp.diffs,
+            });
+        }
+    }
+
+    const finalResult = results[results.length - 1];
+    if (args.json) {
+        console.log(JSON.stringify({ result: finalResult, days: results, comparisons }, null, 2));
+    } else {
+        console.log(formatHuman(finalResult, comparisons));
+    }
+    if (anyDiff) process.exit(1);
 }
 
 main().catch((err) => {
