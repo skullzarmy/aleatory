@@ -114,10 +114,24 @@ export function PayoutsScreen({
             });
             const prepBody = (await prepRes.json()) as {
                 error?: string;
+                foundOnChain?: boolean;
+                payout?: { opHash?: string; status?: string };
                 exportBatch?: unknown;
             };
-            if (!prepRes.ok || !prepBody.exportBatch) {
+            if (!prepRes.ok) {
                 setError(prepBody.error ?? "Could not prepare payout batch.");
+                await onRefresh();
+                return;
+            }
+            if (prepBody.foundOnChain) {
+                setNotice(
+                    `Found matching payout already on chain (${prepBody.payout?.opHash ?? ""}) and recorded it as ${prepBody.payout?.status ?? "confirming"}.`,
+                );
+                await onRefresh();
+                return;
+            }
+            if (!prepBody.exportBatch) {
+                setError("Could not prepare payout batch.");
                 await onRefresh();
                 return;
             }
@@ -145,13 +159,25 @@ export function PayoutsScreen({
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ award: awardId, reason: cancelReason.trim() }),
             });
-            const body = (await res.json()) as { error?: string };
+            const body = (await res.json()) as {
+                error?: string;
+                foundOnChain?: boolean;
+                payout?: { opHash?: string; status?: string };
+            };
             if (!res.ok) {
                 setError(body.error ?? "Could not cancel payout batch.");
                 return;
             }
             setCancelReason("");
-            setNotice(`Cancelled open payout batch for ${awardId}.`);
+            if (body.foundOnChain) {
+                setNotice(
+                    `Found matching payout already on chain (${body.payout?.opHash ?? ""}) and recorded it as ${body.payout?.status ?? "confirming"}.`,
+                );
+            } else {
+                setNotice(
+                    `Cancelled open payout batch for ${awardId} and preserved it in history.`,
+                );
+            }
             await onRefresh();
         } finally {
             setBusy(false);
@@ -360,25 +386,27 @@ export function PayoutsScreen({
             {state.awards.map((award) => {
                 const record = state.payouts?.[award.id];
                 const readiness = state.payoutReadiness?.[award.id];
-                const transfers = record
-                    ? record.transfers
-                    : (state.plannedPayouts?.[award.id] ?? []);
-                const totalTez = transfers.reduce((s, t) => s + t.amountMutez, 0) / 1_000_000;
-
                 const isPaid = record?.status === "paid";
                 const isConfirming = record?.status === "confirming";
                 const isNeedsReview = record?.status === "needs-review";
+                const isCancelled = record?.status === "cancelled";
                 const isAwaiting = record?.status === "awaiting-signature";
                 const isExternalOpen =
                     isAwaiting && Boolean(record?.externalSigning || !record?.expiresAt);
                 const minsLeft =
                     isAwaiting && !isExternalOpen ? minutesRemaining(record?.expiresAt) : 0;
                 const awaitingExpired = isAwaiting && !isExternalOpen && minsLeft <= 0;
+                const transfers =
+                    record && !isCancelled
+                        ? record.transfers
+                        : (state.plannedPayouts?.[award.id] ?? []);
+                const totalTez = transfers.reduce((s, t) => s + t.amountMutez, 0) / 1_000_000;
                 const canPrepare =
                     !payoutWalletError &&
-                    (!record || awaitingExpired) &&
+                    (!record || isCancelled || awaitingExpired) &&
                     Boolean(readiness?.ready) &&
                     transfers.length > 0;
+                const cancelledHistory = record?.history ?? [];
 
                 return (
                     <section key={award.id} className="card space-y-4">
@@ -576,7 +604,7 @@ export function PayoutsScreen({
                             </div>
                         )}
 
-                        {!record && readiness && !readiness.ready ? (
+                        {(!record || isCancelled) && readiness && !readiness.ready ? (
                             <p className="text-sm text-dim">{readiness.message}</p>
                         ) : transfers.length === 0 ? (
                             <p className="text-sm text-dim">
@@ -615,6 +643,38 @@ export function PayoutsScreen({
                                     </tbody>
                                 </table>
                             </div>
+                        )}
+
+                        {cancelledHistory.length > 0 && (
+                            <details className="rounded-lg border border-line/60 bg-base/40 p-3 text-xs">
+                                <summary className="cursor-pointer font-medium text-dim hover:text-fg">
+                                    Cancelled exported batches ({cancelledHistory.length})
+                                </summary>
+                                <ul className="mt-2 space-y-2">
+                                    {cancelledHistory.map((h, i) => {
+                                        const histTez =
+                                            h.transfers.reduce((s, t) => s + t.amountMutez, 0) /
+                                            1_000_000;
+                                        return (
+                                            <li
+                                                key={`${h.cancelledAt}-${i}`}
+                                                className="border-t border-line/40 pt-2 text-dim"
+                                            >
+                                                <p className="font-mono text-fg">
+                                                    {histTez.toFixed(6).replace(/\.?0+$/, "")} tez (
+                                                    {h.transfers.length} transfer
+                                                    {h.transfers.length === 1 ? "" : "s"}) · wallet{" "}
+                                                    {h.payoutWallet || "n/a"}
+                                                </p>
+                                                <p className="mt-0.5">
+                                                    Exported {h.preparedAt || "n/a"} · Cancelled{" "}
+                                                    {h.cancelledAt}: {h.cancelledReason}
+                                                </p>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            </details>
                         )}
                     </section>
                 );

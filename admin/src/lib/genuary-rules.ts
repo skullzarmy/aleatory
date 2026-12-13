@@ -74,7 +74,7 @@ export function getPendingGrandCarryoverTez(
     const totalRollover = computeGrandRolloverTez(results, forfeits);
     if (totalRollover <= 0) return 0;
     const alreadyCarried = Object.values(payouts).some(
-        (p) => p && (p.includesGrandCarryoverTez ?? 0) > 0,
+        (p) => p && p.status !== "cancelled" && (p.includesGrandCarryoverTez ?? 0) > 0,
     );
     return alreadyCarried ? 0 : totalRollover;
 }

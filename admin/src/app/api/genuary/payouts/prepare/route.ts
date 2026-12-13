@@ -29,10 +29,12 @@ export async function POST(request: Request) {
             const payout = await prepareAwardPayout(awardId, session.address, {
                 replace: body.replace === true,
             });
+            const foundOnChain = payout.status !== "awaiting-signature";
             const exportBatch = buildPayoutExportBatch(awardId, payout);
             return NextResponse.json({
                 ok: true,
                 payout,
+                foundOnChain,
                 transfers: payout.transfers,
                 payoutWallet: exportBatch.payoutWallet,
                 exportBatch,

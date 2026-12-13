@@ -10,6 +10,7 @@
 import { NETWORK } from "./config";
 import {
     checkCutoffFinality,
+    findMatchingPayoutOperationOnChain,
     recomputeDayDrawAdmin,
     scanChainEntries,
     verifyPayoutOperationOnChain,
@@ -49,6 +50,7 @@ import {
     saveForfeit,
     savePayout,
     type GenuaryAwardId,
+    type StoredCancelledPayout,
     type StoredForfeit,
     type StoredPayout,
 } from "./genuary-store";
@@ -231,9 +233,27 @@ export async function executeAtomicCloseDay(
 export interface PayoutOpDeps {
     scanChain?: (force?: boolean) => Promise<ChainScanSnapshot>;
     verifyOnChain?: typeof verifyPayoutOperationOnChain;
+    findOnChain?: typeof findMatchingPayoutOperationOnChain;
     revalidate?: () => Promise<void>;
     nowMs?: () => number;
     replace?: boolean;
+}
+
+function toCancelledSnapshot(
+    current: StoredPayout,
+    cancelledAt: string,
+    cancelledBy: string,
+    cancelledReason: string,
+): StoredCancelledPayout {
+    return {
+        transfers: current.transfers,
+        ...(current.payoutWallet ? { payoutWallet: current.payoutWallet } : {}),
+        ...(current.preparedBy ? { preparedBy: current.preparedBy } : {}),
+        ...(current.preparedAt ? { preparedAt: current.preparedAt } : {}),
+        cancelledAt,
+        cancelledBy,
+        cancelledReason,
+    };
 }
 
 export interface PayoutExportBatch {
@@ -326,9 +346,16 @@ export async function prepareAwardPayout(
         ? undefined
         : new Date(nowMs + PAYOUT_PREPARE_TTL_MS).toISOString();
 
-    const { before, after } = await mutatePayout(schedule.id, (current) => {
+    const {
+        before,
+        after,
+        result: opResult,
+    } = await mutatePayout<{ foundOnChain: boolean }>(schedule.id, async (current) => {
+        let history = current?.history ? [...current.history] : [];
         if (current) {
-            if (current.status === "awaiting-signature") {
+            if (current.status === "cancelled") {
+                // Cancelled record stays in history; fresh batch replaces active state.
+            } else if (current.status === "awaiting-signature") {
                 const isExternal = Boolean(current.externalSigning || !current.expiresAt);
                 if (isExternal) {
                     if (!deps.replace) {
@@ -337,6 +364,34 @@ export async function prepareAwardPayout(
                             409,
                         );
                     }
+                    const senderToCheck = current.payoutWallet || current.sender || payoutWallet;
+                    const found = await (deps.findOnChain ?? findMatchingPayoutOperationOnChain)({
+                        sender: senderToCheck,
+                        sinceIso: current.preparedAt || preparedAt,
+                        expectedTransfers: current.transfers,
+                    });
+                    if (found) {
+                        const confirming: StoredPayout = {
+                            ...current,
+                            status: "confirming",
+                            opHash: found.opHash,
+                            sender: senderToCheck,
+                            paidAt: found.timestamp ?? preparedAt,
+                        };
+                        return {
+                            next: confirming,
+                            result: { foundOnChain: true as const },
+                        };
+                    }
+                    history = [
+                        ...history,
+                        toCancelledSnapshot(
+                            current,
+                            preparedAt,
+                            actor,
+                            "Replaced with fresh batch",
+                        ),
+                    ];
                 } else {
                     const expMs = current.expiresAt ? Date.parse(current.expiresAt) : 0;
                     if (Number.isFinite(expMs) && expMs > nowMs) {
@@ -368,9 +423,21 @@ export async function prepareAwardPayout(
             preparedBy: actor,
             preparedAt,
             ...(expiresAt ? { expiresAt } : {}),
+            ...(history.length > 0 ? { history } : {}),
         };
-        return { next, result: next };
+        return { next, result: { foundOnChain: false as const } };
     });
+
+    if (opResult.foundOnChain) {
+        await appendAuditLog({
+            actor,
+            action: "payout.confirming",
+            target: schedule.label,
+            before,
+            after,
+        });
+        return verifyAndTransitionConfirmingPayout(schedule.id, actor, deps);
+    }
 
     await appendAuditLog({
         actor,
@@ -384,34 +451,95 @@ export async function prepareAwardPayout(
 }
 
 /**
- * Cancels an open `"awaiting-signature"` payout batch (for example, an
- * exported batch that was not signed) so an admin can prepare a fresh one.
+ * Cancels an open `"awaiting-signature"` payout batch inside one atomic CAS
+ * update. For external payout wallet batches, checks TzKT since `preparedAt`
+ * first: if a matching transfer batch is already on chain, records its
+ * operation hash and moves the batch to `"confirming"` (and verifies it).
+ * Otherwise keeps the record as `"cancelled"` with its history preserved.
  */
 export async function cancelPreparedPayout(
     awardId: GenuaryAwardId,
     reason: string,
     actor: string,
-): Promise<void> {
+    deps: PayoutOpDeps = {},
+): Promise<{ readonly payout: StoredPayout; readonly foundOnChain: boolean }> {
     const schedule = findAwardSchedule(awardId);
     if (!schedule) throw new OperationError("Invalid award.", 400);
 
-    const payouts = await getAllPayouts();
-    const existing = payouts[schedule.id];
-    if (!existing || existing.status !== "awaiting-signature") {
-        throw new OperationError(
-            `No open awaiting-signature payout batch to cancel for ${schedule.label}.`,
-            409,
-        );
+    const nowMs = (deps.nowMs ?? (() => Date.now()))();
+    const nowIso = new Date(nowMs).toISOString();
+    const cleanReason = reason.trim() || "Cancelled before broadcast";
+
+    const {
+        before,
+        after,
+        result: opResult,
+    } = await mutatePayout<{ foundOnChain: boolean }>(schedule.id, async (current) => {
+        if (!current || current.status !== "awaiting-signature") {
+            throw new OperationError(
+                `No open awaiting-signature payout batch to cancel for ${schedule.label}.`,
+                409,
+            );
+        }
+        const isExternal = Boolean(current.externalSigning || !current.expiresAt);
+        if (isExternal) {
+            const senderToCheck =
+                current.payoutWallet || current.sender || getPayoutWalletAddress() || actor;
+            const found = await (deps.findOnChain ?? findMatchingPayoutOperationOnChain)({
+                sender: senderToCheck,
+                sinceIso: current.preparedAt || nowIso,
+                expectedTransfers: current.transfers,
+            });
+            if (found) {
+                const confirming: StoredPayout = {
+                    ...current,
+                    status: "confirming",
+                    opHash: found.opHash,
+                    sender: senderToCheck,
+                    paidAt: found.timestamp ?? nowIso,
+                };
+                return {
+                    next: confirming,
+                    result: { foundOnChain: true as const },
+                };
+            }
+        }
+
+        const history = [
+            ...(current.history ?? []),
+            toCancelledSnapshot(current, nowIso, actor, cleanReason),
+        ];
+        const cancelled: StoredPayout = {
+            ...current,
+            status: "cancelled",
+            cancelledAt: nowIso,
+            cancelledBy: actor,
+            cancelledReason: cleanReason,
+            history,
+        };
+        return { next: cancelled, result: { foundOnChain: false as const } };
+    });
+
+    if (opResult.foundOnChain) {
+        await appendAuditLog({
+            actor,
+            action: "payout.confirming",
+            target: schedule.label,
+            before,
+            after,
+        });
+        const verified = await verifyAndTransitionConfirmingPayout(schedule.id, actor, deps);
+        return { payout: verified, foundOnChain: true };
     }
 
-    await deletePayout(schedule.id);
     await appendAuditLog({
         actor,
         action: "payout.cancel",
         target: schedule.label,
-        before: existing,
-        after: { cancelledReason: reason.trim() || "Cancelled before broadcast" },
+        before,
+        after,
     });
+    return { payout: after, foundOnChain: false };
 }
 
 /**

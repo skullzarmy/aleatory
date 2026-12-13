@@ -21,7 +21,7 @@ import {
     signInMessage,
     verifyStoredBallotSignature,
 } from "./auth";
-import { verifyPayoutOperationOnChain } from "./genuary-chain";
+import { findMatchingPayoutOperationOnChain, verifyPayoutOperationOnChain } from "./genuary-chain";
 import { computeDayDraw } from "./genuary-draw-core.mjs";
 import {
     OperationError,
@@ -742,11 +742,25 @@ async function run() {
                 revalidate: noopReval,
                 nowMs: () => 1_800_000_010_000,
                 replace: true,
+                findOnChain: async () => null,
             });
             assert.equal(replaced.externalSigning, true);
+            assert.equal(replaced.history?.length, 1);
 
-            await cancelPreparedPayout("week-1", "Rebuild after check", adminWallet);
-            assert.equal((await getAllPayouts())["week-1"], undefined);
+            const cancelRes = await cancelPreparedPayout(
+                "week-1",
+                "Rebuild after check",
+                adminWallet,
+                {
+                    nowMs: () => 1_800_000_015_000,
+                    findOnChain: async () => null,
+                },
+            );
+            assert.equal(cancelRes.foundOnChain, false);
+            assert.equal(cancelRes.payout.status, "cancelled");
+            assert.equal(cancelRes.payout.cancelledReason, "Rebuild after check");
+            assert.equal(cancelRes.payout.history?.length, 2);
+            assert.equal((await getAllPayouts())["week-1"]?.status, "cancelled");
 
             const reopened = await prepareAwardPayout("week-1", adminWallet, {
                 scanChain: emptyChain,
@@ -754,6 +768,7 @@ async function run() {
                 nowMs: () => 1_800_000_020_000,
             });
             assert.equal(reopened.externalSigning, true);
+            assert.equal(reopened.history?.length, 2);
 
             // Recording the op hash 3 hours later (well past 15 min) succeeds and verifies against payoutWallet.
             let observedExpectedSender = "";
@@ -769,6 +784,123 @@ async function run() {
             });
             assert.equal(observedExpectedSender, payoutWallet);
             assert.equal(paid.status, "paid");
+        } finally {
+            if (prevPayout === undefined) delete process.env.GENUARY_PAYOUT_WALLET;
+            else process.env.GENUARY_PAYOUT_WALLET = prevPayout;
+            if (prevAdmin === undefined) delete process.env.ALEATORY_ADMIN_ADDRESS;
+            else process.env.ALEATORY_ADMIN_ADDRESS = prevAdmin;
+            resetAdminStoreForTesting();
+        }
+    });
+
+    await test("cancelling or replacing an external batch whose transfer already exists on chain records its op hash", async () => {
+        resetAdminStoreForTesting();
+        const prevPayout = process.env.GENUARY_PAYOUT_WALLET;
+        const prevAdmin = process.env.ALEATORY_ADMIN_ADDRESS;
+        const payoutWallet = W3;
+        const adminWallet = W1;
+        const emptyChain = async () => ({
+            factories: [],
+            publishedEntries: [],
+            eligibleEntries: [],
+        });
+        const noopReval = async () => {};
+        try {
+            process.env.ALEATORY_ADMIN_ADDRESS = adminWallet;
+            process.env.GENUARY_PAYOUT_WALLET = payoutWallet;
+
+            for (let d = 1; d <= 14; d++) {
+                await saveDrawResult(
+                    d,
+                    computeDayDraw({
+                        day: d,
+                        seedBlock: {
+                            level: d * 100,
+                            hash: `BLMatchOnCh${String(d).padStart(2, "0")}1111111111111111111111111111111111111`,
+                            timestamp: `2027-01-${String(d + 1).padStart(2, "0")}T00:00:05Z`,
+                        },
+                        freeEntries: d === 1 || d === 8 ? [W2] : [],
+                    }),
+                );
+            }
+            await savePick("week-1", {
+                generator: G1,
+                wallet: W2,
+                creators: [W2],
+                announcement: "Week 1 pick",
+                publishedAt: "2027-01-11T12:00:00Z",
+            });
+            await savePick("week-2", {
+                generator: G1,
+                wallet: W2,
+                creators: [W2],
+                announcement: "Week 2 pick",
+                publishedAt: "2027-01-18T12:00:00Z",
+            });
+
+            // Prepare Week 1 for external signing, then simulate the external wallet broadcasting it on chain.
+            const w1Prepared = await prepareAwardPayout("week-1", adminWallet, {
+                scanChain: emptyChain,
+                revalidate: noopReval,
+                nowMs: () => 1_800_000_000_000,
+            });
+            const mockTzktFetcher = async <T>() =>
+                w1Prepared.transfers.map((t) => ({
+                    hash: "ooAlreadySentOnChainWeek1",
+                    timestamp: "2027-01-11T13:00:00Z",
+                    status: "applied",
+                    sender: { address: payoutWallet },
+                    target: { address: t.recipient },
+                    amount: t.amountMutez,
+                })) as T;
+
+            // Verify findMatchingPayoutOperationOnChain finds the exact op hash from TzKT.
+            const matched = await findMatchingPayoutOperationOnChain({
+                sender: payoutWallet,
+                sinceIso: w1Prepared.preparedAt!,
+                expectedTransfers: w1Prepared.transfers,
+                fetcher: mockTzktFetcher,
+            });
+            assert.equal(matched?.opHash, "ooAlreadySentOnChainWeek1");
+
+            // Cancelling Week 1 must record the on-chain op hash (status confirming/paid), NOT cancel it.
+            const cancelResult = await cancelPreparedPayout(
+                "week-1",
+                "Admin tried to cancel",
+                adminWallet,
+                {
+                    nowMs: () => 1_800_000_100_000,
+                    findOnChain: (args) =>
+                        findMatchingPayoutOperationOnChain({ ...args, fetcher: mockTzktFetcher }),
+                    verifyOnChain: async () => ({ status: "pending" }),
+                    revalidate: noopReval,
+                },
+            );
+            assert.equal(cancelResult.foundOnChain, true);
+            assert.equal(cancelResult.payout.status, "confirming");
+            assert.equal(cancelResult.payout.opHash, "ooAlreadySentOnChainWeek1");
+            assert.equal((await getAllPayouts())["week-1"]?.status, "confirming");
+
+            // Same protection for replace: true on Week 2 when already sent on chain.
+            const w2Prepared = await prepareAwardPayout("week-2", adminWallet, {
+                scanChain: emptyChain,
+                revalidate: noopReval,
+                nowMs: () => 1_800_000_200_000,
+            });
+            const replaceResult = await prepareAwardPayout("week-2", adminWallet, {
+                scanChain: emptyChain,
+                revalidate: noopReval,
+                nowMs: () => 1_800_000_300_000,
+                replace: true,
+                findOnChain: async () => ({
+                    opHash: "ooAlreadySentOnChainWeek2",
+                    timestamp: "2027-01-18T14:00:00Z",
+                }),
+                verifyOnChain: async () => ({ status: "confirmed" }),
+            });
+            assert.equal(replaceResult.status, "paid");
+            assert.equal(replaceResult.opHash, "ooAlreadySentOnChainWeek2");
+            assert.equal(replaceResult.transfers.length, w2Prepared.transfers.length);
         } finally {
             if (prevPayout === undefined) delete process.env.GENUARY_PAYOUT_WALLET;
             else process.env.GENUARY_PAYOUT_WALLET = prevPayout;

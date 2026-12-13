@@ -28,8 +28,12 @@ export async function POST(request: Request) {
         const reason = typeof body.reason === "string" ? body.reason : "";
 
         try {
-            await cancelPreparedPayout(awardId, reason, session.address);
-            return NextResponse.json({ ok: true });
+            const { payout, foundOnChain } = await cancelPreparedPayout(
+                awardId,
+                reason,
+                session.address,
+            );
+            return NextResponse.json({ ok: true, payout, foundOnChain });
         } catch (err) {
             if (err instanceof OperationError) {
                 return NextResponse.json(

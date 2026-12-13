@@ -236,8 +236,11 @@ export async function GET() {
 
             const readiness = checkAwardPayoutReadiness(award, results, picks);
             payoutReadiness[award.id] = readiness;
+            const hasActivePayout = Boolean(
+                payouts[award.id] && payouts[award.id]?.status !== "cancelled",
+            );
             const carryoverForAward =
-                award.id !== "grand" && !payouts[award.id] ? pendingGrandCarryoverTez : 0;
+                award.id !== "grand" && !hasActivePayout ? pendingGrandCarryoverTez : 0;
             plannedPayouts[award.id] = readiness.ready
                 ? computeServerAwardTransfers(
                       award,
@@ -265,7 +268,10 @@ export async function GET() {
                     nextAction = `${a.label} voting open`;
                     break;
                 }
-                if (payoutReadiness[a.id]?.ready && !payouts[a.id]) {
+                if (
+                    payoutReadiness[a.id]?.ready &&
+                    (!payouts[a.id] || payouts[a.id]?.status === "cancelled")
+                ) {
                     nextAction = `${a.label} payout ready`;
                     break;
                 }

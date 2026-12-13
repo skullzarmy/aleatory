@@ -384,10 +384,62 @@ export async function recomputeDayDrawAdmin(
 }
 
 interface TzktTransactionOp {
+    hash?: string;
+    timestamp?: string;
     status?: string;
     sender?: { address?: string };
     target?: { address?: string };
     amount?: number;
+}
+
+/**
+ * Checks TzKT for any applied transaction batch sent by `sender` at or after
+ * `sinceIso` whose `(recipient, amountMutez)` multiset matches
+ * `expectedTransfers`. Throws if TzKT is unreachable so callers never cancel
+ * or replace an external batch while blind to the chain.
+ */
+export async function findMatchingPayoutOperationOnChain(input: {
+    sender: string;
+    sinceIso: string;
+    expectedTransfers: readonly PayoutTransfer[];
+    fetcher?: <T>(path: string) => Promise<T | null>;
+}): Promise<{ opHash: string; timestamp: string | null } | null> {
+    if (!input.sender || input.expectedTransfers.length === 0) return null;
+    const runFetch = input.fetcher ?? tzkt;
+    const query =
+        `/v1/operations/transactions?sender=${encodeURIComponent(input.sender)}` +
+        `&timestamp.ge=${encodeURIComponent(input.sinceIso)}` +
+        `&status=applied&limit=1000&sort.asc=id`;
+    const ops = await runFetch<TzktTransactionOp[]>(query);
+    if (!ops || !Array.isArray(ops)) {
+        throw new Error(
+            "Could not reach TzKT to verify whether the exported payout was already sent on chain.",
+        );
+    }
+
+    const expectedPairs = input.expectedTransfers
+        .map((t) => `${t.recipient}:${t.amountMutez}`)
+        .sort();
+
+    const byHash = new Map<string, TzktTransactionOp[]>();
+    for (const op of ops) {
+        if (!op.hash || op.status !== "applied") continue;
+        if (op.sender?.address !== input.sender) continue;
+        const list = byHash.get(op.hash) ?? [];
+        list.push(op);
+        byHash.set(op.hash, list);
+    }
+
+    for (const [opHash, group] of byHash.entries()) {
+        if (group.length !== expectedPairs.length) continue;
+        const actualPairs = group
+            .map((op) => `${op.target?.address ?? ""}:${Number(op.amount ?? 0)}`)
+            .sort();
+        if (actualPairs.every((v, idx) => v === expectedPairs[idx])) {
+            return { opHash, timestamp: group[0]?.timestamp ?? null };
+        }
+    }
+    return null;
 }
 
 /**

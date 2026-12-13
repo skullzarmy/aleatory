@@ -210,7 +210,22 @@ export interface StoredPick {
     readonly splitWinners?: { readonly generator: string; readonly wallet: string }[];
 }
 
-export type PayoutStatus = "awaiting-signature" | "confirming" | "paid" | "needs-review";
+export type PayoutStatus =
+    | "awaiting-signature"
+    | "confirming"
+    | "paid"
+    | "needs-review"
+    | "cancelled";
+
+export interface StoredCancelledPayout {
+    readonly transfers: PayoutTransfer[];
+    readonly payoutWallet?: string;
+    readonly preparedBy?: string;
+    readonly preparedAt?: string;
+    readonly cancelledAt: string;
+    readonly cancelledBy?: string;
+    readonly cancelledReason: string;
+}
 
 export interface StoredPayout {
     readonly status?: PayoutStatus;
@@ -228,6 +243,10 @@ export interface StoredPayout {
     readonly mismatchDetails?: string[];
     readonly resolvedReason?: string;
     readonly resolvedAt?: string;
+    readonly cancelledAt?: string;
+    readonly cancelledBy?: string;
+    readonly cancelledReason?: string;
+    readonly history?: readonly StoredCancelledPayout[];
 }
 
 export interface ExclusionPeriod {
@@ -1060,7 +1079,8 @@ export async function getAllPayouts(): Promise<Partial<Record<GenuaryAwardId, St
             p.status === "awaiting-signature" ||
             p.status === "confirming" ||
             p.status === "paid" ||
-            p.status === "needs-review"
+            p.status === "needs-review" ||
+            p.status === "cancelled"
                 ? p.status
                 : "paid";
         out[award as GenuaryAwardId] = {
@@ -1097,7 +1117,8 @@ export async function mutatePayout<R>(
                           parsed.status === "awaiting-signature" ||
                           parsed.status === "confirming" ||
                           parsed.status === "paid" ||
-                          parsed.status === "needs-review"
+                          parsed.status === "needs-review" ||
+                          parsed.status === "cancelled"
                               ? parsed.status
                               : "paid",
                   } as StoredPayout)
