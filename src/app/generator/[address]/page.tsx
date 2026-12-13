@@ -17,6 +17,8 @@ import { GeneratorJsonLd } from "@/components/JsonLd";
 import { isAddress } from "@/lib/tzkt";
 import { unconfirmedCount } from "@/lib/collab";
 import { CollektGalleryModal } from "@/components/gallery/CollektGalleryModal";
+import { fetchGenuaryEntries } from "@/lib/genuary-chain";
+import { getGenuaryNow, getRevealedPrompts, revealedThroughDay } from "@/lib/genuary-store";
 
 /**
  * Rendered per request. `revalidate` here made this a prerendered document, and
@@ -28,13 +30,19 @@ type Params = Promise<{ address: string }>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
     const { address } = await params;
-    const [c, covers] = await Promise.all([
+    const now = getGenuaryNow();
+    const [c, covers, genuarySnap] = await Promise.all([
         fetchGenerator(address).catch(() => null),
         coversFor([address]).catch(() => new Map<string, string>()),
+        fetchGenuaryEntries().catch(() => ({ factories: [], entries: [], excluded: [] })),
     ]);
     const name = c?.name || shortAddress(address);
-    // The generator's newest rendered piece, which is what it looks like.
-    const cover = covers.get(address);
+    const maxRevealed = revealedThroughDay(now);
+    const genuaryEntry = genuarySnap.entries.find(
+        (e) => e.address === address && e.day <= maxRevealed,
+    );
+    // Entry pages use the composited Genuary OG image; all other generators keep their cover.
+    const cover = genuaryEntry ? `${siteUrl()}/genuary/og/${address}` : covers.get(address);
     const description =
         c?.description ||
         `Mint a piece from ${name}, a generator on ${BRAND.name}: fully on-chain generative art on Tezos.`;
@@ -110,6 +118,21 @@ export default async function GeneratorPage({ params }: { params: Params }) {
         undefined;
     const ldDateCreated = pieces.length > 0 ? pieces[pieces.length - 1]?.mintedAt : undefined;
 
+    const now = getGenuaryNow();
+    const [genuarySnap, revealedPrompts] = await Promise.all([
+        fetchGenuaryEntries().catch(() => ({ factories: [], entries: [], excluded: [] })),
+        getRevealedPrompts(now),
+    ]);
+    const maxRevealed = revealedThroughDay(now);
+    const genuaryEntry = genuarySnap.entries.find(
+        (e) => e.address === address && e.day <= maxRevealed,
+    );
+    const genuaryPromptTitle = genuaryEntry ? revealedPrompts[genuaryEntry.day]?.title : undefined;
+    const shareText = genuaryEntry
+        ? `Genuary 2027 · Day ${genuaryEntry.day}${genuaryPromptTitle ? ` · ${genuaryPromptTitle}` : ""}`
+        : generator.name || shortAddress(generator.address);
+    const shareHashtags = genuaryEntry ? (["#genuary", "#genuary27"] as const) : undefined;
+
     return (
         <LastGood>
             <div className="mx-auto max-w-6xl px-4 py-8">
@@ -174,7 +197,8 @@ export default async function GeneratorPage({ params }: { params: Params }) {
                         generator.coverUrl ?? pieces.find((p) => !p.pending && p.imageUrl)?.imageUrl
                     }
                     shareUrl={`${siteUrl()}/generator/${address}`}
-                    shareText={generator.name || shortAddress(generator.address)}
+                    shareText={shareText}
+                    shareHashtags={shareHashtags}
                     artistHandles={artistHandles}
                 />
 

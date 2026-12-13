@@ -404,7 +404,7 @@ async function runAsyncTests() {
                 body: JSON.stringify({ tags: ["catalog"] }),
             }),
         );
-        assert.equal(noAuth.status, 401, "expected 401 without REVALIDATE_TOKEN header");
+        assert.equal(noAuth.status, 401, "expected 401 without Authorization Bearer header");
 
         // Wrong header -> 401
         const badAuth = await revalidatePost(
@@ -412,27 +412,34 @@ async function runAsyncTests() {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    REVALIDATE_TOKEN: "wrong-token",
+                    Authorization: "Bearer wrong-token",
                 },
                 body: JSON.stringify({ tags: ["catalog"] }),
             }),
         );
-        assert.equal(badAuth.status, 401, "expected 401 with invalid REVALIDATE_TOKEN header");
+        assert.equal(badAuth.status, 401, "expected 401 with invalid Bearer token");
 
-        // Valid header + valid tags -> 200
+        // Valid header + valid tags without Netlify config -> 200 with edgePurged: false and note
         const okRes = await revalidatePost(
             new Request("http://localhost/api/revalidate", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    REVALIDATE_TOKEN: "test-secret-token-123",
+                    Authorization: "Bearer test-secret-token-123",
                 },
                 body: JSON.stringify({ tags: ["catalog", "home"] }),
             }),
         );
-        assert.equal(okRes.status, 200, "expected 200 with valid REVALIDATE_TOKEN header");
-        const okJson = (await okRes.json()) as { purged: boolean; tags: string[] };
+        assert.equal(okRes.status, 200, "expected 200 with valid Authorization Bearer header");
+        const okJson = (await okRes.json()) as {
+            purged: boolean;
+            tags: string[];
+            edgePurged: boolean;
+            note?: string;
+        };
         assert.equal(okJson.purged, true);
+        assert.equal(okJson.edgePurged, false);
+        assert.ok(typeof okJson.note === "string" && okJson.note.length > 0);
         assert.deepEqual(okJson.tags, ["catalog", "home"]);
         console.log(
             "  ok   POST /api/revalidate rejects unauthorized requests with 401 and purges valid tags",

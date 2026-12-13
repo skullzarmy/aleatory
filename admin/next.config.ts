@@ -1,5 +1,8 @@
 import type { NextConfig } from "next";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 
+const adminDir = dirname(fileURLToPath(import.meta.url));
 const isDev = process.env.NODE_ENV !== "production";
 
 const TZKT = ["https://api.tzkt.io", "https://api.shadownet.tzkt.io", "https://rpc.tzkt.io"];
@@ -13,7 +16,7 @@ function csp(): string {
         "default-src 'self'",
         `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data:",
+        "img-src 'self' data: https://aleatory.art https://shadownet.aleatory.art https://ipfs.fileship.xyz",
         "font-src 'self' data:",
         [
             "connect-src 'self'",
@@ -22,6 +25,10 @@ function csp(): string {
             "wss://*.octez.io",
             "https://*.walletbeacon.io",
             "wss://*.walletbeacon.io",
+            "wss://relay.walletconnect.com",
+            "wss://relay.walletconnect.org",
+            "https://relay.walletconnect.com",
+            "https://relay.walletconnect.org",
             "https://cdn.jsdelivr.net/gh/trilitech/octez.connect-wallet-list@latest/dist/",
             ...(isDev ? ["ws://localhost:*", "http://localhost:*"] : []),
         ].join(" "),
@@ -31,20 +38,16 @@ function csp(): string {
         "frame-src https://verify.walletconnect.org https://verify.walletconnect.com",
         "frame-ancestors 'none'",
         "base-uri 'none'",
-        "form-action 'none'",
+        "form-action 'self'",
         "object-src 'none'",
     ].join("; ");
 }
 
 const nextConfig: NextConfig = {
-    /**
-     * Next writes an agent-rules block into AGENTS.md when `next dev` detects
-     * a coding agent, pointing it at `node_modules/next/dist/docs/`. Ours is
-     * written by hand, it is the file that says how to work in this
-     * repository, and a reference into node_modules does not survive a clone,
-     * which `check-refs` fails on and is right to.
-     */
     agentRules: false,
+    turbopack: {
+        root: adminDir,
+    },
     async headers() {
         return [
             {

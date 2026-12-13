@@ -187,6 +187,10 @@ export function HowToEnter() {
                     </strong>{" "}
                     {GENUARY.howToEnter.tip}
                 </p>
+
+                <p className="mt-3 border-t border-border/60 pt-3 text-xs leading-relaxed text-muted-foreground">
+                    {GENUARY.howToEnter.freeEntry}
+                </p>
             </div>
         </section>
     );

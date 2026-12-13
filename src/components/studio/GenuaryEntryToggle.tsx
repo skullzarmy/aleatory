@@ -1,18 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { applyGenuaryPrefill, hasGenuaryTag } from "@/lib/genuary";
+import { applyGenuaryPrefill, genuaryPrefillDay, hasGenuaryTag } from "@/lib/genuary";
 
 function utcNowParts(now: Date): { day: number; hhmm: string } {
-    const day = now.getUTCDate();
+    const day = genuaryPrefillDay(now);
     const hh = String(now.getUTCHours()).padStart(2, "0");
     const mm = String(now.getUTCMinutes()).padStart(2, "0");
     return { day, hhmm: `${hh}:${mm}` };
 }
 
 /**
- * Studio pre-fill checkbox for Genuary 2027. Adds `genuary27` and today's
- * optional UTC day tag (or `genuary27` alone when only 1 tag slot is free).
+ * Studio pre-fill checkbox for Genuary 2027. Adds `genuary27` and the clamped
+ * optional UTC day tag (`day-01` before Jan 1, `day-31` after Jan 31), or
+ * `genuary27` alone when only 1 tag slot is free. Unchecking removes both
+ * `genuary27` and any day tag this checkbox added.
  */
 export function GenuaryEntryToggle({
     tags,
@@ -25,6 +27,7 @@ export function GenuaryEntryToggle({
 }) {
     const checked = hasGenuaryTag(tags);
     const [slotError, setSlotError] = useState<string | null>(null);
+    const [addedDayTag, setAddedDayTag] = useState<string | null>(null);
     const [utc, setUtc] = useState<{ day: number; hhmm: string } | null>(null);
 
     useEffect(() => {
@@ -41,9 +44,10 @@ export function GenuaryEntryToggle({
     }, [tags.length, slotError]);
 
     function handleToggle(nextChecked: boolean) {
-        const result = applyGenuaryPrefill(tags, nextChecked, new Date());
+        const result = applyGenuaryPrefill(tags, nextChecked, new Date(), 10, addedDayTag);
         setSlotError(result.error);
         if (!result.error) {
+            setAddedDayTag(nextChecked ? result.addedDayTag : null);
             onChange(result.tags);
         }
     }

@@ -188,35 +188,50 @@ async function get<T>(path: string, params: Record<string, string | number> = {}
     }
 }
 
+const GENERATORS_PAGE_SIZE = 200;
+
 /**
- * Every generator a factory has originated. TzKT attributes an internal
- * origination to the contract that made it, so one query returns the set.
+ * Every generator a factory has originated, paged with offset so factories with
+ * more than 200 generators are never truncated. Storage is omitted so scanning
+ * stays lightweight.
  */
 export async function fetchGenerators(factory: string): Promise<TzktContract[]> {
     if (!factory) return [];
-    return get<TzktContract[]>("/v1/contracts", {
-        creator: factory,
-        "sort.desc": "firstActivityTime",
-        limit: 200,
-        select: "address,alias,firstActivityTime,lastActivityTime,tokensCount",
-    });
+    const out: TzktContract[] = [];
+    for (let offset = 0; ; offset += GENERATORS_PAGE_SIZE) {
+        const page = await get<TzktContract[]>("/v1/contracts", {
+            creator: factory,
+            "sort.desc": "firstActivityTime",
+            limit: GENERATORS_PAGE_SIZE,
+            offset,
+            select: "address,alias,firstActivityTime,lastActivityTime,tokensCount",
+        });
+        out.push(...page);
+        if (page.length < GENERATORS_PAGE_SIZE) return out;
+    }
 }
 
 /**
- * Every generator a factory has originated, including storage, in one request
- * per factory. Used by `fetchAllGenerators` so a cold catalog build does not
- * fan out hundreds of per-contract storage reads into TzKT rate limits.
+ * Every generator a factory has originated, including storage, paged with offset.
+ * Used by `fetchAllGenerators` so a cold catalog build does not fan out hundreds
+ * of per-contract storage reads into TzKT rate limits.
  */
 export async function fetchGeneratorsWithStorage(
     factory: string,
 ): Promise<TzktContractWithStorage[]> {
     if (!factory) return [];
-    return get<TzktContractWithStorage[]>("/v1/contracts", {
-        creator: factory,
-        "sort.desc": "firstActivityTime",
-        limit: 200,
-        includeStorage: "true",
-    });
+    const out: TzktContractWithStorage[] = [];
+    for (let offset = 0; ; offset += GENERATORS_PAGE_SIZE) {
+        const page = await get<TzktContractWithStorage[]>("/v1/contracts", {
+            creator: factory,
+            "sort.desc": "firstActivityTime",
+            limit: GENERATORS_PAGE_SIZE,
+            offset,
+            includeStorage: "true",
+        });
+        out.push(...page);
+        if (page.length < GENERATORS_PAGE_SIZE) return out;
+    }
 }
 
 /** A known set of generators, by address, batched to stay under TzKT's row limit. */

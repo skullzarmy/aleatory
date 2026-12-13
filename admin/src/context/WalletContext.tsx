@@ -178,17 +178,39 @@ async function resetClient(c: DAppClient): Promise<void> {
 
 interface WalletState {
     address: string | null;
+    publicKey: string | null;
     connecting: boolean;
     error: string | null;
     connect: () => Promise<void>;
     disconnect: () => Promise<void>;
     getClient: () => Promise<DAppClient>;
+    signText: (message: string) => Promise<{
+        address: string;
+        publicKey: string;
+        signature: string;
+        payloadHex: string;
+    }>;
+    sendBatchTransfers: (
+        transfers: ReadonlyArray<{ to: string; amountMutez: number }>,
+    ) => Promise<string>;
+}
+
+/** Encodes a UTF-8 message into standard Tezos Micheline bytes (05 01 + 4-byte len + bytes). */
+export function encodeMichelineMessage(message: string): string {
+    const bytes = new TextEncoder().encode(message);
+    const lenHex = bytes.length.toString(16).padStart(8, "0");
+    let bodyHex = "";
+    for (const b of bytes) {
+        bodyHex += b.toString(16).padStart(2, "0");
+    }
+    return `0501${lenHex}${bodyHex}`;
 }
 
 const WalletContext = createContext<WalletState | null>(null);
 
 export function WalletProvider({ children }: { children: ReactNode }) {
     const [address, setAddress] = useState<string | null>(null);
+    const [publicKey, setPublicKey] = useState<string | null>(null);
     const [connecting, setConnecting] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -227,7 +249,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
                     return;
                 }
                 pinnedAddress = account?.address ?? null;
-                if (!cancelled) setAddress(pinnedAddress);
+                if (!cancelled) {
+                    setAddress(pinnedAddress);
+                    setPublicKey(account?.publicKey ?? null);
+                }
             } catch {
                 /* a broken session behaves as no session */
             }
@@ -260,7 +285,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
                 const sdk = await loadSDK();
                 try {
                     await active.requestPermissions({
-                        scopes: [sdk.PermissionScope.OPERATION_REQUEST],
+                        scopes: [sdk.PermissionScope.OPERATION_REQUEST, sdk.PermissionScope.SIGN],
                     });
                 } catch (e) {
                     // Some of what this rejects with is bookkeeping the SDK does
@@ -272,6 +297,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
                 const next = account && matchesNetwork(account) ? account.address : null;
                 pinnedAddress = next;
                 setAddress(next);
+                setPublicKey(account?.publicKey ?? null);
             } finally {
                 allowAccountChange = false;
             }
@@ -295,11 +321,87 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         }
         pinnedAddress = null;
         setAddress(null);
+        setPublicKey(null);
     }, []);
 
+    const signText = useCallback(
+        async (message: string) => {
+            const sdk = await loadSDK();
+            const client = await getClient();
+            let account = await client.getActiveAccount();
+            if (!account || !matchesNetwork(account)) {
+                await connect();
+                account = await client.getActiveAccount();
+            }
+            if (!account?.address || !account.publicKey) {
+                throw new Error("Connect a wallet before signing.");
+            }
+            const payloadHex = encodeMichelineMessage(message);
+            const res = await client.requestSignPayload({
+                signingType: sdk.SigningType.MICHELINE,
+                payload: payloadHex,
+                sourceAddress: account.address,
+            });
+            return {
+                address: account.address,
+                publicKey: account.publicKey,
+                signature: res.signature,
+                payloadHex,
+            };
+        },
+        [connect],
+    );
+
+    const sendBatchTransfers = useCallback(
+        async (transfers: ReadonlyArray<{ to: string; amountMutez: number }>) => {
+            if (transfers.length === 0) throw new Error("No transfers to sign.");
+            const sdk = await loadSDK();
+            const client = await getClient();
+            let account = await client.getActiveAccount();
+            if (!account || !matchesNetwork(account)) {
+                await connect();
+                account = await client.getActiveAccount();
+            }
+            if (!account?.address) {
+                throw new Error("Connect a wallet before signing a payout batch.");
+            }
+            const { TezosToolkit } = await import("@taquito/taquito");
+            const tezos = new TezosToolkit(RPC_URL[NETWORK]);
+            // Validate transfer batch structure through Taquito before handing to octez.connect.
+            const batch = tezos.wallet.batch();
+            for (const t of transfers) {
+                batch.withTransfer({
+                    to: t.to,
+                    amount: t.amountMutez,
+                    mutez: true,
+                });
+            }
+            const operationDetails = transfers.map((t) => ({
+                kind: sdk.TezosOperationType
+                    .TRANSACTION as typeof sdk.TezosOperationType.TRANSACTION,
+                destination: t.to,
+                amount: String(t.amountMutez),
+            }));
+            void batch;
+            const res = await client.requestOperation({ operationDetails });
+            return res.transactionHash;
+        },
+        [connect],
+    );
+
     const value = useMemo<WalletState>(
-        () => ({ address, connecting, error, connect, disconnect, getClient }),
-        [address, connecting, error, connect, disconnect],
+        () => ({
+            address,
+            publicKey,
+            connecting,
+            error,
+            connect,
+            disconnect,
+            getClient,
+            signText,
+            sendBatchTransfers,
+        }),
+        [address, publicKey, connecting, error, connect, disconnect, signText, sendBatchTransfers],
     );
 
     return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;

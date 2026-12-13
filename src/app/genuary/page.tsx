@@ -1,12 +1,39 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
-import { BRAND } from "@/lib/config";
-import { GENUARY, formatTotalPoolLine } from "@/lib/genuary";
-import { GenuaryHero } from "@/components/genuary/GenuaryHero";
-import { HowToEnter } from "@/components/genuary/HowToEnter";
+import { AccountLink } from "@/components/account/AccountLink";
+import { AutoList } from "@/components/feed/AutoGrid";
+import { GeneratorCard } from "@/components/generator/GeneratorCard";
 import { DayGrid } from "@/components/genuary/DayGrid";
 import { GenuaryFaq } from "@/components/genuary/GenuaryFaq";
+import { GenuaryHero } from "@/components/genuary/GenuaryHero";
+import { GenuaryClosingCard, GenuaryTodayCard } from "@/components/genuary/GenuaryTodayCard";
+import { HowToEnter } from "@/components/genuary/HowToEnter";
+import { LiveDayGrid, type LiveDayCardData } from "@/components/genuary/LiveDayGrid";
+import { ParticipationTracker } from "@/components/genuary/ParticipationTracker";
+import { BRAND, tzktLink } from "@/lib/config";
+import {
+    GENUARY,
+    GENUARY_AWARDS,
+    GENUARY_DAYS,
+    GENUARY_FREE_ENTRY_COPY,
+    dayCutoffIso,
+    formatTotalPoolLine,
+    getGenuaryClockState,
+    type GenuaryAwardId,
+} from "@/lib/genuary";
+import { fetchGenuaryEntries, type GenuaryChainEntry } from "@/lib/genuary-chain";
+import {
+    getAllDrawResults,
+    getAllPayouts,
+    getAllPicks,
+    getGenuaryNow,
+    getRevealedPrompts,
+    revealedThroughDay,
+} from "@/lib/genuary-store";
+import { shortAddress } from "@/lib/utils";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
     alternates: { canonical: GENUARY.route },
@@ -25,217 +52,600 @@ export const metadata: Metadata = {
     },
 };
 
-export default function GenuaryPage() {
+const WEEKDAYS = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+] as const;
+
+function utcWeekdayForJanDay(day: number): string {
+    return WEEKDAYS[new Date(Date.UTC(GENUARY.year, 0, day)).getUTCDay()];
+}
+
+function awardForDay(day: number): GenuaryAwardId {
+    if (day <= 7) return "week-1";
+    if (day <= 14) return "week-2";
+    if (day <= 21) return "week-3";
+    return "week-4";
+}
+
+function parseRequestedDay(raw: string | undefined, fallbackDay: number, maxDay: number): number {
+    if (!raw || !/^\d{1,2}$/.test(raw)) return fallbackDay;
+    const n = Number.parseInt(raw, 10);
+    if (n < 1 || n > maxDay) return fallbackDay;
+    return n;
+}
+
+export default async function GenuaryPage({
+    searchParams,
+}: {
+    searchParams: Promise<{ day?: string }>;
+}) {
+    const now = getGenuaryNow();
+    const clock = getGenuaryClockState(now.getTime());
     const totalPoolLine = formatTotalPoolLine();
+
+    // Before January 1, 2027 UTC: show the pre-event signage page unchanged.
+    if (clock.phase === "before") {
+        return (
+            <div className="pb-16 sm:pb-20">
+                <GenuaryHero />
+                <WhoItsForSection />
+                <PrizesSection totalPoolLine={totalPoolLine} />
+                <HowToEnter />
+                <DayGrid revealedThroughDay={0} activeDay={null} />
+                <GenuaryFaq />
+                <OpenByDesignSection showChangesLink={false} />
+                <CreditsSection />
+            </div>
+        );
+    }
+
+    const [{ day: rawDay }, revealedPrompts, snapshot, results, picks, payouts] = await Promise.all(
+        [
+            searchParams,
+            getRevealedPrompts(now),
+            fetchGenuaryEntries().catch(() => ({ factories: [], entries: [], excluded: [] })),
+            getAllDrawResults(),
+            getAllPicks(),
+            getAllPayouts(),
+        ],
+    );
+
+    const maxRevealed = revealedThroughDay(now);
+    const todayDay = clock.phase === "live" ? clock.day : null;
+    const defaultDay = todayDay ?? GENUARY_DAYS;
+    const selectedDay = parseRequestedDay(rawDay, defaultDay, maxRevealed);
+
+    // Group entries by counted UTC seal day.
+    const entriesByDay = new Map<number, GenuaryChainEntry[]>();
+    const entryByAddress = new Map<string, GenuaryChainEntry>();
+    for (const entry of snapshot.entries) {
+        entryByAddress.set(entry.address, entry);
+        if (entry.day > maxRevealed) continue;
+        const list = entriesByDay.get(entry.day) ?? [];
+        list.push(entry);
+        entriesByDay.set(entry.day, list);
+    }
+
+    // Map published picks to the day their winning generator was sealed so badges appear on the calendar.
+    const weekPickByDay = new Map<number, number>();
+    let grandPrizeDay: number | null = null;
+    for (const award of GENUARY_AWARDS) {
+        const pick = picks[award.id];
+        if (!pick) continue;
+        const entry = entryByAddress.get(pick.generator);
+        if (!entry) continue;
+        if (award.id === "grand") {
+            grandPrizeDay = entry.day;
+        } else {
+            const weekNum = Number(award.id.replace("week-", ""));
+            weekPickByDay.set(entry.day, weekNum);
+        }
+    }
+
+    const dayCards: LiveDayCardData[] = Array.from({ length: GENUARY_DAYS }, (_, idx) => {
+        const d = idx + 1;
+        const revealed = d <= maxRevealed;
+        const dayEntries = revealed ? (entriesByDay.get(d) ?? []) : [];
+        const uniqueArtists = new Set<string>();
+        for (const e of dayEntries) {
+            for (const c of e.creators) uniqueArtists.add(c);
+        }
+        return {
+            day: d,
+            revealed,
+            promptTitle: revealed ? revealedPrompts[d]?.title : undefined,
+            entryCount: dayEntries.length,
+            artistCount: uniqueArtists.size,
+            drawWon: Boolean(results[d]?.winner),
+            weekPickAward: revealed ? weekPickByDay.get(d) : undefined,
+            isGrandPrize: revealed && grandPrizeDay === d,
+        };
+    });
+
+    const selectedEntries = entriesByDay.get(selectedDay) ?? [];
+    const selectedPrompt = revealedPrompts[selectedDay];
+    const selectedResult = results[selectedDay] ?? null;
+    const selectedCutoffMs = Date.parse(dayCutoffIso(selectedDay));
+    const cutoffPassed = now.getTime() >= selectedCutoffMs;
+    const selectedAwardId = awardForDay(selectedDay);
+    const selectedDailyPayout = payouts[selectedAwardId] ?? null;
+    const isSelectedToday = todayDay === selectedDay;
 
     return (
         <div className="pb-16 sm:pb-20">
-            {/* 1. What is this? */}
-            <GenuaryHero />
+            {clock.phase === "live" ? (
+                <GenuaryTodayCard
+                    day={clock.day}
+                    weekday={utcWeekdayForJanDay(clock.day)}
+                    promptTitle={revealedPrompts[clock.day]?.title ?? null}
+                    promptCredit={revealedPrompts[clock.day]?.credit}
+                    nextPromptIso={dayCutoffIso(clock.day)}
+                    initialNowIso={now.toISOString()}
+                    entryCount={(entriesByDay.get(clock.day) ?? []).length}
+                />
+            ) : (
+                <GenuaryClosingCard />
+            )}
 
-            {/* 2. Can I do this? */}
+            <LiveDayGrid days={dayCards} selectedDay={selectedDay} todayDay={todayDay} />
+
+            {/* Day section */}
             <section
-                aria-labelledby="genuary-who-heading"
+                id="day-section"
+                aria-labelledby="genuary-day-section-heading"
                 className="mx-auto max-w-7xl px-4 pt-12 sm:pt-14"
+            >
+                <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-border pb-4">
+                    <div>
+                        <h2
+                            id="genuary-day-section-heading"
+                            className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl"
+                        >
+                            Day {selectedDay}
+                            {selectedPrompt?.title ? `: ${selectedPrompt.title}` : ""}
+                        </h2>
+                        {selectedPrompt?.credit && (
+                            <p className="mt-1 text-sm text-muted-foreground">
+                                Prompt by {selectedPrompt.credit}
+                            </p>
+                        )}
+                    </div>
+                    <Link
+                        href={`/genuary/draw/${selectedDay}`}
+                        className="text-sm font-medium text-genuary underline underline-offset-4 hover:opacity-80"
+                    >
+                        Draw details
+                    </Link>
+                </div>
+
+                {/* Daily draw status banner */}
+                {selectedResult ? (
+                    <div className="mt-5 rounded-xl border border-genuary/40 bg-card-background p-5">
+                        {selectedResult.winner ? (
+                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="space-y-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-xs font-semibold uppercase tracking-wider text-genuary">
+                                            Daily draw winner
+                                        </span>
+                                        {selectedDailyPayout?.opHash && (
+                                            <a
+                                                href={tzktLink(selectedDailyPayout.opHash)}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="inline-flex items-center gap-1 rounded border border-success/40 bg-success/10 px-2 py-0.5 text-xs font-semibold text-foreground hover:underline"
+                                            >
+                                                Paid
+                                                <ArrowUpRight className="h-3 w-3" aria-hidden />
+                                            </a>
+                                        )}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-foreground">
+                                        <AccountLink address={selectedResult.winner} withAvatar />
+                                        {selectedResult.winnerGenerator && (
+                                            <Link
+                                                href={`/generator/${selectedResult.winnerGenerator}`}
+                                                className="font-medium underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
+                                            >
+                                                {entryByAddress.get(selectedResult.winnerGenerator)
+                                                    ?.name ??
+                                                    shortAddress(selectedResult.winnerGenerator)}
+                                            </Link>
+                                        )}
+                                    </div>
+                                </div>
+                                <Link
+                                    href={`/genuary/draw/${selectedDay}`}
+                                    className="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                                >
+                                    How this was drawn
+                                </Link>
+                            </div>
+                        ) : (
+                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                <p className="text-sm text-foreground">
+                                    No entries this day. Its draw prize rolled into{" "}
+                                    {selectedDay < GENUARY_DAYS
+                                        ? `Day ${selectedDay + 1}.`
+                                        : "the grand prize."}
+                                </p>
+                                <Link
+                                    href={`/genuary/draw/${selectedDay}`}
+                                    className="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                                >
+                                    How this was drawn
+                                </Link>
+                            </div>
+                        )}
+                    </div>
+                ) : cutoffPassed ? (
+                    <div className="mt-5 rounded-xl border border-border bg-card-background p-4 text-sm text-muted-foreground">
+                        Draw result coming soon. We&apos;re adding this day&apos;s free entries.
+                    </div>
+                ) : null}
+
+                {/* Entries grid */}
+                {selectedEntries.length > 0 ? (
+                    <div className="mt-6">
+                        <AutoList className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                            {selectedEntries.map((entry) => {
+                                const summary = entry.generatorSummary ?? {
+                                    address: entry.address,
+                                    name: entry.name,
+                                    artists: entry.creators,
+                                    coverUrl: entry.coverUrl,
+                                    coverOk: Boolean(entry.coverUrl),
+                                    minted: 0,
+                                    editionSize: 0,
+                                    firstActivity: entry.sealedAt,
+                                    paused: false,
+                                    sealed: true,
+                                };
+                                return (
+                                    <li key={entry.address}>
+                                        <GeneratorCard generator={summary} />
+                                    </li>
+                                );
+                            })}
+                        </AutoList>
+                    </div>
+                ) : selectedResult?.rolledTo ? null : (
+                    <div className="mt-6 rounded-xl border border-dashed border-border bg-card-background/60 p-8 text-center">
+                        {isSelectedToday ? (
+                            <p className="text-sm text-muted-foreground">
+                                No entries yet.{" "}
+                                <Link
+                                    href="/studio/new"
+                                    className="font-semibold text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
+                                >
+                                    Make the first one.
+                                </Link>
+                            </p>
+                        ) : selectedResult?.winner ? (
+                            <p className="text-sm text-muted-foreground">
+                                No published generators for Day {selectedDay}.{" "}
+                                {selectedResult.entrants.length}{" "}
+                                {selectedResult.entrants.length === 1 ? "entrant" : "entrants"}{" "}
+                                entered the daily draw.
+                            </p>
+                        ) : (
+                            <p className="text-sm text-muted-foreground">
+                                No published entries for Day {selectedDay} yet.
+                            </p>
+                        )}
+                    </div>
+                )}
+            </section>
+
+            {/* Weekly picks and grand prize */}
+            <section
+                aria-labelledby="genuary-picks-heading"
+                className="mx-auto max-w-7xl px-4 pt-14 sm:pt-16"
             >
                 <h2
-                    id="genuary-who-heading"
+                    id="genuary-picks-heading"
+                    className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+                >
+                    Weekly picks and grand prize
+                </h2>
+
+                <ul className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+                    {GENUARY_AWARDS.map((award) => {
+                        const pick = picks[award.id];
+                        const payout = payouts[award.id];
+                        const entry = pick ? entryByAddress.get(pick.generator) : undefined;
+                        return (
+                            <li
+                                key={award.id}
+                                className="flex flex-col justify-between rounded-xl border border-border bg-card-background p-5"
+                            >
+                                <div>
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <h3 className="text-sm font-semibold uppercase tracking-wider text-genuary">
+                                            {award.label}
+                                        </h3>
+                                        {payout?.opHash && (
+                                            <a
+                                                href={tzktLink(payout.opHash)}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="inline-flex items-center gap-1 rounded border border-success/40 bg-success/10 px-2 py-0.5 text-xs font-semibold text-foreground hover:underline"
+                                            >
+                                                Paid
+                                                <ArrowUpRight className="h-3 w-3" aria-hidden />
+                                            </a>
+                                        )}
+                                    </div>
+
+                                    {GENUARY.prizes.showAmounts && (
+                                        <p className="mt-1 font-mono text-lg font-bold text-foreground">
+                                            {award.prizeTez.toLocaleString("en-US")} tez
+                                        </p>
+                                    )}
+
+                                    {pick ? (
+                                        <div className="mt-4 space-y-3">
+                                            {entry?.generatorSummary ? (
+                                                <GeneratorCard generator={entry.generatorSummary} />
+                                            ) : (
+                                                <Link
+                                                    href={`/generator/${pick.generator}`}
+                                                    className="block rounded-lg border border-border bg-muted/40 p-3 text-sm font-medium text-foreground hover:border-genuary"
+                                                >
+                                                    {entry?.name ?? shortAddress(pick.generator)}
+                                                </Link>
+                                            )}
+
+                                            <div className="text-sm text-muted-foreground">
+                                                <AccountLink address={pick.wallet} withAvatar />
+                                            </div>
+
+                                            <div className="rounded-lg border border-border/70 bg-muted/30 p-3">
+                                                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                                    From Aleatory
+                                                </p>
+                                                <p className="mt-1 text-sm leading-relaxed text-foreground">
+                                                    {pick.announcement}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <p className="mt-3 text-sm text-muted-foreground">
+                                            {award.label}: announced {award.announceDateLabel}.
+                                        </p>
+                                    )}
+                                </div>
+                            </li>
+                        );
+                    })}
+                </ul>
+            </section>
+
+            <ParticipationTracker />
+            <HowToEnter />
+            <PrizesSection totalPoolLine={totalPoolLine} />
+            <GenuaryFaq />
+            <OpenByDesignSection showChangesLink />
+            <CreditsSection />
+        </div>
+    );
+}
+
+function WhoItsForSection() {
+    return (
+        <section
+            aria-labelledby="genuary-who-heading"
+            className="mx-auto max-w-7xl px-4 pt-12 sm:pt-14"
+        >
+            <h2
+                id="genuary-who-heading"
+                className="text-xs font-semibold uppercase tracking-wider text-genuary"
+            >
+                {GENUARY.whoItsFor.heading}
+            </h2>
+            <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {GENUARY.whoItsFor.items.map((item) => (
+                    <li
+                        key={item.text}
+                        className="border-l-2 border-genuary/70 pl-4 text-sm leading-relaxed text-foreground sm:text-base"
+                    >
+                        {item.text}
+                        {"link" in item && item.link && (
+                            <>
+                                {" "}
+                                <Link
+                                    href={item.link.href}
+                                    className="font-medium underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
+                                >
+                                    {item.link.label}
+                                </Link>
+                            </>
+                        )}
+                    </li>
+                ))}
+            </ul>
+        </section>
+    );
+}
+
+function PrizesSection({ totalPoolLine }: { totalPoolLine: string | null }) {
+    return (
+        <section
+            aria-labelledby="genuary-prizes-heading"
+            className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
+        >
+            <div className="max-w-2xl">
+                <h2
+                    id="genuary-prizes-heading"
                     className="text-xs font-semibold uppercase tracking-wider text-genuary"
                 >
-                    {GENUARY.whoItsFor.heading}
+                    {GENUARY.prizes.heading}
                 </h2>
-                <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    {GENUARY.whoItsFor.items.map((item) => (
-                        <li
-                            key={item.text}
-                            className="border-l-2 border-genuary/70 pl-4 text-sm leading-relaxed text-foreground sm:text-base"
-                        >
-                            {item.text}
-                            {"link" in item && item.link && (
-                                <>
-                                    {" "}
-                                    <Link
-                                        href={item.link.href}
-                                        className="font-medium underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
-                                    >
-                                        {item.link.label}
-                                    </Link>
-                                </>
-                            )}
-                        </li>
-                    ))}
-                </ul>
-            </section>
-
-            {/* 3. What do I get? */}
-            <section
-                aria-labelledby="genuary-prizes-heading"
-                className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
-            >
-                <div className="max-w-2xl">
-                    <h2
-                        id="genuary-prizes-heading"
-                        className="text-xs font-semibold uppercase tracking-wider text-genuary"
+                {totalPoolLine && (
+                    <p className="mt-2 text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+                        {totalPoolLine}
+                    </p>
+                )}
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-base">
+                    {GENUARY.prizes.summary}{" "}
+                    <a
+                        href={GENUARY.links.artOnTezos.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
                     >
-                        {GENUARY.prizes.heading}
+                        {GENUARY.links.artOnTezos.name} ({GENUARY.links.artOnTezos.handle})
+                    </a>
+                    .
+                </p>
+            </div>
+
+            <ul className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
+                {GENUARY.prizes.tiers.map((tier) => (
+                    <li
+                        key={tier.id}
+                        className="flex flex-col justify-between rounded-xl border border-border bg-card-background p-6"
+                    >
+                        <div>
+                            <h3 className="text-sm font-semibold uppercase tracking-wider text-genuary">
+                                {tier.label}
+                            </h3>
+                            {GENUARY.prizes.showAmounts && (
+                                <p className="mt-2 font-mono text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+                                    {tier.amount}
+                                </p>
+                            )}
+                            <p className="mt-3 text-sm leading-relaxed text-foreground sm:text-base">
+                                {tier.summary}
+                            </p>
+                        </div>
+                    </li>
+                ))}
+            </ul>
+
+            <p className="mt-5 text-sm font-medium text-foreground sm:text-base">
+                {GENUARY.prizes.closer}
+            </p>
+        </section>
+    );
+}
+
+function OpenByDesignSection({ showChangesLink }: { showChangesLink: boolean }) {
+    return (
+        <section
+            aria-labelledby="genuary-open-heading"
+            className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
+        >
+            <div className="flex flex-col gap-5 rounded-xl border border-border bg-card-background p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+                <div className="max-w-2xl space-y-2">
+                    <h2
+                        id="genuary-open-heading"
+                        className="text-sm font-semibold uppercase tracking-wider text-genuary"
+                    >
+                        {GENUARY.openByDesign.heading}
                     </h2>
-                    {totalPoolLine && (
-                        <p className="mt-2 text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-                            {totalPoolLine}
-                        </p>
-                    )}
-                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-base">
-                        {GENUARY.prizes.summary}{" "}
-                        <a
-                            href={GENUARY.links.artOnTezos.href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
-                        >
-                            {GENUARY.links.artOnTezos.name} ({GENUARY.links.artOnTezos.handle})
-                        </a>
-                        .
+                    <p className="text-sm leading-relaxed text-foreground sm:text-base">
+                        {GENUARY.openByDesign.body}
+                    </p>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                        {GENUARY_FREE_ENTRY_COPY}
                     </p>
                 </div>
-
-                <ul className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
-                    {GENUARY.prizes.tiers.map((tier) => (
-                        <li
-                            key={tier.id}
-                            className="flex flex-col justify-between rounded-xl border border-border bg-card-background p-6"
-                        >
-                            <div>
-                                <h3 className="text-sm font-semibold uppercase tracking-wider text-genuary">
-                                    {tier.label}
-                                </h3>
-                                {GENUARY.prizes.showAmounts && (
-                                    <p className="mt-2 font-mono text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-                                        {tier.amount}
-                                    </p>
-                                )}
-                                <p className="mt-3 text-sm leading-relaxed text-foreground sm:text-base">
-                                    {tier.summary}
-                                </p>
-                            </div>
-                        </li>
-                    ))}
-                </ul>
-
-                <p className="mt-5 text-sm font-medium text-foreground sm:text-base">
-                    {GENUARY.prizes.closer}
-                </p>
-            </section>
-
-            {/* 4. How do I start? */}
-            <HowToEnter />
-
-            {/* 5. What's the prompt? */}
-            <DayGrid revealedThroughDay={0} activeDay={null} />
-
-            {/* 6. What will it cost me? Do I need anything? */}
-            <GenuaryFaq />
-
-            {/* 7. Can I trust the results? */}
-            <section
-                aria-labelledby="genuary-open-heading"
-                className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
-            >
-                <div className="flex flex-col gap-5 rounded-xl border border-border bg-card-background p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
-                    <div className="max-w-2xl">
-                        <h2
-                            id="genuary-open-heading"
-                            className="text-sm font-semibold uppercase tracking-wider text-genuary"
-                        >
-                            {GENUARY.openByDesign.heading}
-                        </h2>
-                        <p className="mt-2 text-sm leading-relaxed text-foreground sm:text-base">
-                            {GENUARY.openByDesign.body}
-                        </p>
-                    </div>
-                    <div className="flex shrink-0 flex-wrap gap-2.5">
+                <div className="flex shrink-0 flex-wrap gap-2.5">
+                    <Link
+                        href={GENUARY.links.tagSpec}
+                        className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                    >
+                        {GENUARY.openByDesign.tagSpecLabel}
+                    </Link>
+                    <Link
+                        href={GENUARY.links.drawSpec}
+                        className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                    >
+                        {GENUARY.openByDesign.drawMethodLabel}
+                    </Link>
+                    {showChangesLink && (
                         <Link
-                            href={GENUARY.links.tagSpec}
+                            href="/genuary/changes"
                             className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
                         >
-                            {GENUARY.openByDesign.tagSpecLabel}
+                            Changes log
                         </Link>
-                        <Link
-                            href={GENUARY.links.drawSpec}
-                            className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-                        >
-                            {GENUARY.openByDesign.drawMethodLabel}
-                        </Link>
-                    </div>
+                    )}
                 </div>
-            </section>
+            </div>
+        </section>
+    );
+}
 
-            {/* 8. Who's behind it? How do I follow? */}
-            <section
-                aria-labelledby="genuary-credits-heading"
-                className="mx-auto max-w-7xl px-4 pt-12 sm:pt-14"
-            >
-                <div className="flex flex-col gap-6 border-t border-border pt-8 lg:flex-row lg:items-center lg:justify-between">
-                    <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
-                        <h2
-                            id="genuary-credits-heading"
-                            className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-                        >
-                            {GENUARY.credits.heading}
-                        </h2>
-                        <ul className="flex flex-wrap items-baseline gap-x-6 gap-y-2 text-sm">
-                            {GENUARY.credits.items.map((credit) => (
-                                <li key={credit.name} className="inline-flex items-baseline gap-2">
-                                    <span className="font-semibold text-foreground">
-                                        {credit.name}
-                                    </span>
-                                    {credit.external ? (
-                                        <a
-                                            href={credit.href}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="inline-flex items-center gap-0.5 font-mono text-xs font-medium text-genuary underline underline-offset-4 hover:opacity-80"
-                                        >
-                                            {credit.linkLabel}
-                                            <ArrowUpRight
-                                                className="h-3.5 w-3.5"
-                                                aria-hidden="true"
-                                            />
-                                        </a>
-                                    ) : (
-                                        <Link
-                                            href={credit.href}
-                                            className="font-mono text-xs font-medium text-genuary underline underline-offset-4 hover:opacity-80"
-                                        >
-                                            {credit.linkLabel}
-                                        </Link>
-                                    )}
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
-
-                    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
-                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                            {GENUARY.credits.followHeading}
-                        </span>
-                        <ul className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-                            {GENUARY.follow.map((item) => (
-                                <li key={item.label}>
+function CreditsSection() {
+    return (
+        <section
+            aria-labelledby="genuary-credits-heading"
+            className="mx-auto max-w-7xl px-4 pt-12 sm:pt-14"
+        >
+            <div className="flex flex-col gap-6 border-t border-border pt-8 lg:flex-row lg:items-center lg:justify-between">
+                <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
+                    <h2
+                        id="genuary-credits-heading"
+                        className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                    >
+                        {GENUARY.credits.heading}
+                    </h2>
+                    <ul className="flex flex-wrap items-baseline gap-x-6 gap-y-2 text-sm">
+                        {GENUARY.credits.items.map((credit) => (
+                            <li key={credit.name} className="inline-flex items-baseline gap-2">
+                                <span className="font-semibold text-foreground">{credit.name}</span>
+                                {credit.external ? (
                                     <a
-                                        href={item.href}
+                                        href={credit.href}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="inline-flex items-center gap-0.5 text-xs font-medium text-foreground underline underline-offset-4 hover:text-genuary"
+                                        className="inline-flex items-center gap-0.5 font-mono text-xs font-medium text-genuary underline underline-offset-4 hover:opacity-80"
                                     >
-                                        {item.label}
+                                        {credit.linkLabel}
                                         <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                                     </a>
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
+                                ) : (
+                                    <Link
+                                        href={credit.href}
+                                        className="font-mono text-xs font-medium text-genuary underline underline-offset-4 hover:opacity-80"
+                                    >
+                                        {credit.linkLabel}
+                                    </Link>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
                 </div>
-            </section>
-        </div>
+
+                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        {GENUARY.credits.followHeading}
+                    </span>
+                    <ul className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                        {GENUARY.follow.map((item) => (
+                            <li key={item.label}>
+                                <a
+                                    href={item.href}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-0.5 text-xs font-medium text-foreground underline underline-offset-4 hover:text-genuary"
+                                >
+                                    {item.label}
+                                    <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                                </a>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            </div>
+        </section>
     );
 }

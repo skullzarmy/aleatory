@@ -1,0 +1,505 @@
+/**
+ * Pure, zero-dependency Genuary 2027 draw, jury tally, and payout calculation core.
+ * Shared by the site (`src/lib/genuary-chain.ts`), the public standalone verification
+ * script (`scripts/genuary-draw.mjs`), and the admin console (`admin/`).
+ *
+ * Uses only `node:crypto` so `node scripts/genuary-draw.mjs` runs on Node 20+
+ * with zero install.
+ */
+import { createHash } from "node:crypto";
+
+export const GENUARY_YEAR = 2027;
+export const GENUARY_DAYS = 31;
+export const GENUARY_TAG = "genuary27";
+export const GENUARY_MAX_WINS = 2;
+export const GENUARY_DAILY_PRIZE_TEZ = 31;
+export const GENUARY_WEEKLY_PRIZE_TEZ = 250;
+export const GENUARY_GRAND_PRIZE_TEZ = 1000;
+export const MUTEZ_PER_TEZ = 1_000_000;
+
+export const GENUARY_START_ISO = "2027-01-01T00:00:00.000Z";
+export const GENUARY_END_ISO = "2027-02-01T00:00:00.000Z";
+const START_MS = Date.parse(GENUARY_START_ISO);
+const END_MS = Date.parse(GENUARY_END_ISO);
+
+const TEZOS_WALLET_RE = /^(tz1|tz2|tz3|tz4)[1-9A-HJ-NP-Za-km-z]{33}$/;
+const MAX_TAGS = 10;
+const MAX_TAG_CODEPOINTS = 32;
+
+export function isTezosWalletAddress(value) {
+    return typeof value === "string" && TEZOS_WALLET_RE.test(value.trim());
+}
+
+/** Lexicographic code-unit compare matching docs/genuary/draw.md. */
+export function compareAddresses(a, b) {
+    return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** UTC draw cutoff for day N: Jan (N + 1) 00:00:00.000Z (Feb 1 for day 31). */
+export function dayCutoffIso(day) {
+    if (!Number.isInteger(day) || day < 1 || day > GENUARY_DAYS) {
+        throw new RangeError(`Genuary day must be an integer between 1 and ${GENUARY_DAYS}`);
+    }
+    return new Date(Date.UTC(GENUARY_YEAR, 0, day + 1, 0, 0, 0)).toISOString();
+}
+
+/**
+ * Returns the UTC day (1..31) for a generator's sealing timestamp inside
+ * [2027-01-01T00:00:00Z, 2027-02-01T00:00:00Z), or null outside that window.
+ */
+export function genuaryEntryDayCore(sealedAtIso) {
+    if (typeof sealedAtIso !== "string" || !sealedAtIso) return null;
+    const ms = Date.parse(sealedAtIso);
+    if (!Number.isFinite(ms)) return null;
+    if (ms < START_MS || ms >= END_MS) return null;
+    return new Date(ms).getUTCDate();
+}
+
+/**
+ * Same tag normalization as `cleanTags` in `provider/metadata.ts`:
+ * trim, truncate to 32 Unicode code points, deduplicate case-insensitively,
+ * and cap at 10 per generator.
+ */
+export function cleanTagsCore(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of raw) {
+        if (typeof item !== "string") continue;
+        const trimmed = [...item.trim()].slice(0, MAX_TAG_CODEPOINTS).join("");
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(trimmed);
+        if (out.length >= MAX_TAGS) break;
+    }
+    return out;
+}
+
+export function hasGenuaryTagCore(rawTags) {
+    return cleanTagsCore(rawTags).some((t) => t.toLowerCase() === GENUARY_TAG);
+}
+
+/** SHA-256 hex digest of `${seed}:${day}` (UTF-8) and BigInt modulo index. */
+export function computeDigestAndIndex(seed, day, count) {
+    if (typeof seed !== "string" || !seed) {
+        throw new TypeError("seed must be a non-empty string");
+    }
+    if (!Number.isInteger(day) || day < 1 || day > GENUARY_DAYS) {
+        throw new RangeError(`day must be an integer between 1 and ${GENUARY_DAYS}`);
+    }
+    const digest = createHash("sha256").update(`${seed}:${day}`, "utf8").digest("hex");
+    if (!Number.isInteger(count) || count <= 0) {
+        return { digest, index: null };
+    }
+    const index = Number(BigInt(`0x${digest}`) % BigInt(count));
+    return { digest, index };
+}
+
+/**
+ * Builds deduplicated entrants and generator exclusions for day N from published
+ * chain entries and that day's free entries.
+ */
+export function buildDayEntrants({
+    day,
+    publishedEntries = [],
+    freeEntries = [],
+    blockedAddresses = new Set(),
+}) {
+    const blocked = blockedAddresses instanceof Set ? blockedAddresses : new Set(blockedAddresses);
+    const entrantMap = new Map();
+    const exclusions = [];
+    const matchingEntries = [];
+
+    for (const entry of publishedEntries) {
+        if (!entry || typeof entry.address !== "string") continue;
+        const entryDay = genuaryEntryDayCore(entry.sealedAt);
+        if (entryDay !== day) continue;
+
+        if (blocked.has(entry.address)) {
+            exclusions.push({
+                kind: "generator",
+                address: entry.address,
+                reason: "Blocklisted",
+            });
+            continue;
+        }
+
+        if (!hasGenuaryTagCore(entry.tagsAtCutoff)) continue;
+
+        const creators = Array.isArray(entry.creators)
+            ? [...new Set(entry.creators.filter((c) => typeof c === "string" && c.length > 0))]
+            : [];
+        if (creators.length === 0) continue;
+
+        matchingEntries.push({
+            address: entry.address,
+            name: typeof entry.name === "string" ? entry.name : undefined,
+            sealedAt: entry.sealedAt,
+            tags: cleanTagsCore(entry.tagsAtCutoff),
+            creators,
+        });
+
+        for (const wallet of creators) {
+            const existing = entrantMap.get(wallet);
+            if (existing) {
+                if (!existing.generators.includes(entry.address)) {
+                    existing.generators.push(entry.address);
+                }
+            } else {
+                entrantMap.set(wallet, {
+                    address: wallet,
+                    source: "Published",
+                    generators: [entry.address],
+                });
+            }
+        }
+    }
+
+    for (const fe of freeEntries) {
+        const wallet = typeof fe === "string" ? fe.trim() : fe?.address?.trim();
+        if (!wallet || !isTezosWalletAddress(wallet)) continue;
+        const existing = entrantMap.get(wallet);
+        if (existing) {
+            // Wallet already entered via a published generator; keep single entry.
+            continue;
+        }
+        entrantMap.set(wallet, {
+            address: wallet,
+            source: "Free entry",
+            generators: [],
+        });
+    }
+
+    const entrants = [...entrantMap.values()].sort((a, b) =>
+        compareAddresses(a.address, b.address),
+    );
+    return { entrants, exclusions, matchingEntries };
+}
+
+/**
+ * Counts prior daily draw wins per wallet and computes consecutive rolled-in
+ * tez from empty preceding days.
+ */
+export function summarizePriorResults(priorResults = [], upToDay) {
+    const winsByWallet = new Map();
+    const byDay = new Map();
+    for (const r of priorResults) {
+        if (!r || typeof r.day !== "number" || r.day >= upToDay) continue;
+        byDay.set(r.day, r);
+        if (typeof r.winner === "string" && r.winner) {
+            winsByWallet.set(r.winner, (winsByWallet.get(r.winner) ?? 0) + 1);
+        }
+    }
+
+    let rolloverInTez = 0;
+    for (let d = upToDay - 1; d >= 1; d--) {
+        const prev = byDay.get(d);
+        if (!prev) break;
+        if (prev.rolledTo && prev.rolledTo.kind === "day" && prev.rolledTo.day === d + 1) {
+            rolloverInTez += GENUARY_DAILY_PRIZE_TEZ;
+        } else {
+            break;
+        }
+    }
+
+    return { winsByWallet, rolloverInTez };
+}
+
+/**
+ * Computes the complete deterministic draw result for day N.
+ */
+export function computeDayDraw({
+    day,
+    seedBlock,
+    factories = [],
+    publishedEntries = [],
+    freeEntries = [],
+    blockedAddresses = new Set(),
+    priorResults = [],
+    closedAt = null,
+}) {
+    if (!Number.isInteger(day) || day < 1 || day > GENUARY_DAYS) {
+        throw new RangeError(`day must be an integer between 1 and ${GENUARY_DAYS}`);
+    }
+    if (!seedBlock || typeof seedBlock.hash !== "string" || !seedBlock.hash) {
+        throw new TypeError("seedBlock with a valid hash is required");
+    }
+
+    const cutoff = dayCutoffIso(day);
+    const { entrants, exclusions, matchingEntries } = buildDayEntrants({
+        day,
+        publishedEntries,
+        freeEntries,
+        blockedAddresses,
+    });
+    const { winsByWallet, rolloverInTez } = summarizePriorResults(priorResults, day);
+
+    const eligible = [];
+    const allExclusions = [...exclusions];
+
+    for (const entrant of entrants) {
+        const priorWins = winsByWallet.get(entrant.address) ?? 0;
+        if (priorWins >= GENUARY_MAX_WINS) {
+            allExclusions.push({
+                kind: "wallet",
+                address: entrant.address,
+                reason: "max-wins",
+            });
+            continue;
+        }
+        eligible.push(entrant.address);
+    }
+
+    eligible.sort(compareAddresses);
+
+    const { digest, index } = computeDigestAndIndex(seedBlock.hash, day, eligible.length);
+    const potTez = GENUARY_DAILY_PRIZE_TEZ + rolloverInTez;
+
+    if (eligible.length === 0 || index === null) {
+        const rolledTo =
+            day < GENUARY_DAYS
+                ? { kind: "day", day: day + 1, amountTez: potTez }
+                : { kind: "grand", amountTez: potTez };
+        return {
+            day,
+            cutoff,
+            closedAt,
+            factories: [...new Set(factories)],
+            seedBlock: {
+                level: seedBlock.level,
+                hash: seedBlock.hash,
+                timestamp: seedBlock.timestamp,
+            },
+            matchingEntries,
+            entrants,
+            exclusions: allExclusions,
+            eligible,
+            digest,
+            index: null,
+            winner: null,
+            winnerSource: null,
+            winnerGenerator: null,
+            prizeTez: 0,
+            rolloverInTez,
+            rolledTo,
+        };
+    }
+
+    const winner = eligible[index];
+    const winnerEntrant = entrants.find((e) => e.address === winner);
+    return {
+        day,
+        cutoff,
+        closedAt,
+        factories: [...new Set(factories)],
+        seedBlock: {
+            level: seedBlock.level,
+            hash: seedBlock.hash,
+            timestamp: seedBlock.timestamp,
+        },
+        matchingEntries,
+        entrants,
+        exclusions: allExclusions,
+        eligible,
+        digest,
+        index,
+        winner,
+        winnerSource: winnerEntrant?.source ?? "Published",
+        winnerGenerator: winnerEntrant?.generators?.[0] ?? null,
+        prizeTez: potTez,
+        rolloverInTez,
+        rolledTo: null,
+    };
+}
+
+/**
+ * Computes jury tally points with conflict scaling:
+ * - 1st = 3 pts, 2nd = 2 pts, 3rd = 1 pt.
+ * - A conflicted juror's points for an entry are excluded, and that entry's
+ *   score is scaled by (totalVotingJurors / nonConflictedJurors).
+ * - Ties break by more non-conflicted first-place votes; remaining ties at the
+ *   top set `tied: true`.
+ */
+export function computeJuryTally({ ballots = [], entries = [] }) {
+    const validBallots = Array.isArray(ballots) ? ballots : [];
+    const totalJurors = validBallots.length;
+    const entryIds = new Set(entries.map((e) => e.address));
+    for (const b of validBallots) {
+        for (const addr of b.ranking ?? []) entryIds.add(addr);
+        for (const addr of b.conflicts ?? []) entryIds.add(addr);
+    }
+
+    const entryMeta = new Map(entries.map((e) => [e.address, e]));
+    const rows = [];
+
+    for (const address of entryIds) {
+        let rawPoints = 0;
+        let firstPlaceVotes = 0;
+        let conflictCount = 0;
+
+        for (const b of validBallots) {
+            const conflicts = new Set(b.conflicts ?? []);
+            if (conflicts.has(address)) {
+                conflictCount++;
+                continue;
+            }
+            const ranking = Array.isArray(b.ranking) ? b.ranking : [];
+            const pos = ranking.indexOf(address);
+            if (pos === 0) {
+                rawPoints += 3;
+                firstPlaceVotes += 1;
+            } else if (pos === 1) {
+                rawPoints += 2;
+            } else if (pos === 2) {
+                rawPoints += 1;
+            }
+        }
+
+        const nonConflicted = totalJurors - conflictCount;
+        const scaledPoints =
+            totalJurors > 0 && nonConflicted > 0
+                ? Math.round(rawPoints * (totalJurors / nonConflicted) * 1_000_000) / 1_000_000
+                : 0;
+        const meta = entryMeta.get(address);
+
+        rows.push({
+            address,
+            name: meta?.name ?? address,
+            creators: meta?.creators ?? [],
+            rawPoints,
+            scaledPoints,
+            firstPlaceVotes,
+            conflictCount,
+            nonConflictedJurors: nonConflicted,
+        });
+    }
+
+    rows.sort((a, b) => {
+        if (b.scaledPoints !== a.scaledPoints) return b.scaledPoints - a.scaledPoints;
+        if (b.firstPlaceVotes !== a.firstPlaceVotes) return b.firstPlaceVotes - a.firstPlaceVotes;
+        return compareAddresses(a.address, b.address);
+    });
+
+    const top = rows[0];
+    const tiedTop =
+        top && top.scaledPoints > 0
+            ? rows.filter(
+                  (r) =>
+                      r.scaledPoints === top.scaledPoints &&
+                      r.firstPlaceVotes === top.firstPlaceVotes,
+              )
+            : [];
+
+    return {
+        totalJurors,
+        rows,
+        tied: tiedTop.length > 1,
+        tiedEntries: tiedTop.length > 1 ? tiedTop.map((r) => r.address) : [],
+    };
+}
+
+/**
+ * Splits a mutez amount equally across recipients, giving any leftover mutez
+ * to the first confirmed creator (`recipients[0]`).
+ */
+export function splitMutezEqually(totalMutez, recipients) {
+    if (!Number.isInteger(totalMutez) || totalMutez < 0) {
+        throw new RangeError("totalMutez must be a non-negative integer");
+    }
+    const clean = recipients.filter((r) => typeof r === "string" && r.length > 0);
+    if (clean.length === 0) return [];
+    const base = Math.floor(totalMutez / clean.length);
+    const remainder = totalMutez - base * clean.length;
+    return clean.map((recipient, i) => ({
+        recipient,
+        amountMutez: i === 0 ? base + remainder : base,
+    }));
+}
+
+/**
+ * Builds the batch payout transfer table for a weekly award (daily draw winners
+ * in that week plus the weekly pick) or the grand prize (plus any Day 31 rollover).
+ */
+export function computeAwardPayoutTransfers({
+    award,
+    startDay,
+    endDay,
+    prizeTez,
+    resultsByDay = {},
+    pick = null,
+    creatorsByGenerator = {},
+}) {
+    const transfers = [];
+
+    if (award !== "grand") {
+        for (let day = startDay; day <= endDay; day++) {
+            const res = resultsByDay[day] ?? resultsByDay[String(day)];
+            if (!res || !res.winner || !res.prizeTez) continue;
+            const amountMutez = Math.round(res.prizeTez * MUTEZ_PER_TEZ);
+            transfers.push({
+                recipient: res.winner,
+                amountMutez,
+                amountTez: res.prizeTez,
+                reason: `Day ${day} daily draw`,
+                kind: "daily",
+                day,
+            });
+        }
+    }
+
+    if (pick) {
+        let totalAwardTez = prizeTez;
+        if (award === "grand") {
+            const day31 = resultsByDay[31] ?? resultsByDay["31"];
+            if (day31?.rolledTo?.kind === "grand" && typeof day31.rolledTo.amountTez === "number") {
+                totalAwardTez += day31.rolledTo.amountTez;
+            }
+        }
+        const totalMutez = Math.round(totalAwardTez * MUTEZ_PER_TEZ);
+        const label = award === "grand" ? "Grand prize" : `Week ${award.replace("week-", "")} pick`;
+
+        if (Array.isArray(pick.splitWinners) && pick.splitWinners.length > 1) {
+            const perWinner = splitMutezEqually(
+                totalMutez,
+                pick.splitWinners.map((w) => w.generator),
+            );
+            for (let i = 0; i < pick.splitWinners.length; i++) {
+                const sw = pick.splitWinners[i];
+                const shareMutez = perWinner[i].amountMutez;
+                const creators =
+                    creatorsByGenerator[sw.generator]?.length > 0
+                        ? creatorsByGenerator[sw.generator]
+                        : [sw.wallet];
+                for (const part of splitMutezEqually(shareMutez, creators)) {
+                    transfers.push({
+                        recipient: part.recipient,
+                        amountMutez: part.amountMutez,
+                        amountTez: part.amountMutez / MUTEZ_PER_TEZ,
+                        reason: `${label} (split)`,
+                        kind: award === "grand" ? "grand" : "weekly",
+                        generator: sw.generator,
+                    });
+                }
+            }
+        } else {
+            const creators =
+                creatorsByGenerator[pick.generator]?.length > 0
+                    ? creatorsByGenerator[pick.generator]
+                    : [pick.wallet];
+            for (const part of splitMutezEqually(totalMutez, creators)) {
+                transfers.push({
+                    recipient: part.recipient,
+                    amountMutez: part.amountMutez,
+                    amountTez: part.amountMutez / MUTEZ_PER_TEZ,
+                    reason: label,
+                    kind: award === "grand" ? "grand" : "weekly",
+                    generator: pick.generator,
+                });
+            }
+        }
+    }
+
+    return transfers;
+}

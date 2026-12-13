@@ -29,6 +29,79 @@ export function typicalPublishCostRangeTez(): { readonly min: string; readonly m
 
 const PUBLISH_COST = typicalPublishCostRangeTez();
 
+export type GenuaryAwardId = "week-1" | "week-2" | "week-3" | "week-4" | "grand";
+
+export interface GenuaryAwardSchedule {
+    readonly id: GenuaryAwardId;
+    readonly label: string;
+    readonly startDay: number;
+    readonly endDay: number;
+    readonly votingStartIso: string;
+    readonly votingEndIso: string;
+    readonly announceDateLabel: string;
+    readonly prizeTez: number;
+}
+
+export const GENUARY_DAILY_PRIZE_TEZ = 31;
+export const GENUARY_WEEKLY_PRIZE_TEZ = 250;
+export const GENUARY_GRAND_PRIZE_TEZ = 1_000;
+
+export const GENUARY_AWARDS: readonly GenuaryAwardSchedule[] = [
+    {
+        id: "week-1",
+        label: "Week 1",
+        startDay: 1,
+        endDay: 7,
+        votingStartIso: "2027-01-08T00:00:00Z",
+        votingEndIso: "2027-01-11T00:00:00Z",
+        announceDateLabel: "January 11",
+        prizeTez: GENUARY_WEEKLY_PRIZE_TEZ,
+    },
+    {
+        id: "week-2",
+        label: "Week 2",
+        startDay: 8,
+        endDay: 14,
+        votingStartIso: "2027-01-15T00:00:00Z",
+        votingEndIso: "2027-01-18T00:00:00Z",
+        announceDateLabel: "January 18",
+        prizeTez: GENUARY_WEEKLY_PRIZE_TEZ,
+    },
+    {
+        id: "week-3",
+        label: "Week 3",
+        startDay: 15,
+        endDay: 21,
+        votingStartIso: "2027-01-22T00:00:00Z",
+        votingEndIso: "2027-01-25T00:00:00Z",
+        announceDateLabel: "January 25",
+        prizeTez: GENUARY_WEEKLY_PRIZE_TEZ,
+    },
+    {
+        id: "week-4",
+        label: "Week 4",
+        startDay: 22,
+        endDay: 31,
+        votingStartIso: "2027-02-01T00:00:00Z",
+        votingEndIso: "2027-02-04T00:00:00Z",
+        announceDateLabel: "February 4",
+        prizeTez: GENUARY_WEEKLY_PRIZE_TEZ,
+    },
+    {
+        id: "grand",
+        label: "Grand prize",
+        startDay: 1,
+        endDay: 31,
+        votingStartIso: "2027-02-04T00:00:00Z",
+        votingEndIso: "2027-02-08T00:00:00Z",
+        announceDateLabel: "February 8",
+        prizeTez: GENUARY_GRAND_PRIZE_TEZ,
+    },
+] as const;
+
+export const GENUARY_FREE_ENTRY_COPY =
+    "Free entry to the daily draw: email genuary27@aleatory.art with your Tezos address and a link to a work you made for that day's prompt, before that day's cutoff (00:00 UTC the next day). One free entry per address per day. Free entries are drawn exactly like published entries. Weekly picks and the grand prize are judged on published work.";
+
 export interface GenuaryPrizeTier {
     readonly id: "daily" | "weekly" | "grand";
     readonly label: string;
@@ -169,7 +242,7 @@ export const GENUARY = {
                 id: "daily",
                 label: "Daily draw",
                 summary: "One entrant each day wins at random. Every entry has a chance.",
-                amount: "30 tez / day",
+                amount: "31 tez / day",
             },
             {
                 id: "weekly",
@@ -181,7 +254,7 @@ export const GENUARY = {
                 id: "grand",
                 label: "Grand prize",
                 summary: "One award for the best work of the month.",
-                amount: "1,050 tez",
+                amount: "1,000 tez",
             },
         ] as readonly GenuaryPrizeTier[],
     },
@@ -209,6 +282,7 @@ export const GENUARY = {
         exampleTags: [GENUARY_TAG] as const,
         tipLabel: "Tip",
         tip: "your piece counts for the UTC day you publish it. A day tag like day-01 is optional and helps people browse.",
+        freeEntry: GENUARY_FREE_ENTRY_COPY,
     },
 
     grid: {
@@ -378,48 +452,67 @@ export function evaluateGenuaryEntry(input: {
 }
 
 /**
+ * Returns the clamped Genuary day (1..31) for Studio tag pre-fill:
+ * before Jan 1, 2027 UTC -> 1, after Jan 31, 2027 UTC -> 31, during Jan 2027 -> UTC day.
+ */
+export function genuaryPrefillDay(now: Date = new Date()): number {
+    const ms = now.getTime();
+    if (ms < START_MS) return 1;
+    if (ms >= END_MS) return GENUARY_DAYS;
+    return Math.min(GENUARY_DAYS, Math.max(1, now.getUTCDate()));
+}
+
+/**
  * Applies the Studio "This is a Genuary 2027 entry" checkbox to a tag list.
- * Adds `genuary27` and today's UTC day tag when 2+ slots are free, `genuary27`
- * alone when 1 slot is free, and reports an error when all 10 slots are taken.
+ * Adds `genuary27` and the clamped UTC day tag (`day-01` before Jan 1, `day-31`
+ * after Jan 31) when 2+ slots are free, `genuary27` alone when 1 slot is free,
+ * and reports an error when all 10 slots are taken. Unchecking removes `genuary27`
+ * and `addedDayTag` when supplied.
  */
 export function applyGenuaryPrefill(
     existingTags: readonly string[],
     checked: boolean,
     now: Date = new Date(),
     maxTags = 10,
-): { readonly tags: string[]; readonly error: string | null } {
+    addedDayTag: string | null = null,
+): { readonly tags: string[]; readonly addedDayTag: string | null; readonly error: string | null } {
     const current = [...existingTags];
     if (!checked) {
+        const dropDay = addedDayTag?.trim().toLowerCase() ?? null;
         return {
-            tags: current.filter((t) => t.trim().toLowerCase() !== GENUARY_TAG),
+            tags: current.filter((t) => {
+                const l = t.trim().toLowerCase();
+                return l !== GENUARY_TAG && (dropDay === null || l !== dropDay);
+            }),
+            addedDayTag: null,
             error: null,
         };
     }
 
     const lower = new Set(current.map((t) => t.trim().toLowerCase()));
-    const day = Math.min(GENUARY_DAYS, Math.max(1, now.getUTCDate()));
-    const dayTag = formatDayTag(day);
+    const dayTag = formatDayTag(genuaryPrefillDay(now));
 
     if (lower.has(GENUARY_TAG)) {
         if (!lower.has(dayTag) && current.length < maxTags) {
-            return { tags: [...current, dayTag], error: null };
+            return { tags: [...current, dayTag], addedDayTag: dayTag, error: null };
         }
-        return { tags: current, error: null };
+        return { tags: current, addedDayTag: null, error: null };
     }
 
     const freeSlots = maxTags - current.length;
     if (freeSlots <= 0) {
         return {
             tags: current,
+            addedDayTag: null,
             error: "Genuary needs 1 tag slot. Remove a tag to add genuary27.",
         };
     }
 
     if (freeSlots === 1 || lower.has(dayTag)) {
-        return { tags: [...current, GENUARY_TAG], error: null };
+        return { tags: [...current, GENUARY_TAG], addedDayTag: null, error: null };
     }
 
-    return { tags: [...current, GENUARY_TAG, dayTag], error: null };
+    return { tags: [...current, GENUARY_TAG, dayTag], addedDayTag: dayTag, error: null };
 }
 
 /**

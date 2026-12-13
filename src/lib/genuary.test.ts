@@ -95,9 +95,9 @@ test("totalPool is shown via showTotal while per-tier amounts stay hidden behind
     assert.deepEqual(
         GENUARY.prizes.tiers.map((t) => [t.id, t.amount]),
         [
-            ["daily", "30 tez / day"],
+            ["daily", "31 tez / day"],
             ["weekly", "250 tez / week"],
-            ["grand", "1,050 tez"],
+            ["grand", "1,000 tez"],
         ],
     );
     assert.deepEqual(
@@ -241,9 +241,28 @@ test("applyGenuaryPrefill handles 2+ free slots, 1 free slot, 0 free slots, and 
     assert.equal(zeroFree.error, "Genuary needs 1 tag slot. Remove a tag to add genuary27.");
     assert.deepEqual(zeroFree.tags, tenTags);
 
-    const unchecked = applyGenuaryPrefill(["generative", "genuary27", "day-07"], false, jan7);
+    const unchecked = applyGenuaryPrefill(
+        ["generative", "genuary27", "day-07"],
+        false,
+        jan7,
+        10,
+        "day-07",
+    );
     assert.equal(unchecked.error, null);
-    assert.deepEqual(unchecked.tags, ["generative", "day-07"]);
+    assert.deepEqual(unchecked.tags, ["generative"]);
+
+    // Before Jan 1 UTC clamps to day-01; after Jan 31 UTC clamps to day-31.
+    const dec = applyGenuaryPrefill([], true, new Date("2026-12-15T12:00:00Z"));
+    assert.deepEqual(dec.tags, ["genuary27", "day-01"]);
+    assert.equal(dec.addedDayTag, "day-01");
+
+    const feb = applyGenuaryPrefill([], true, new Date("2027-02-10T12:00:00Z"));
+    assert.deepEqual(feb.tags, ["genuary27", "day-31"]);
+    assert.equal(feb.addedDayTag, "day-31");
+
+    // Unchecking preserves a pre-existing day tag that the checkbox did not add.
+    const keptExisting = applyGenuaryPrefill(["day-03", "genuary27"], false, jan7, 10, null);
+    assert.deepEqual(keptExisting.tags, ["day-03"]);
 });
 
 test("formatDayTag zero-pads days 1 through 31", () => {

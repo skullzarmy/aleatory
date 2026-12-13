@@ -1,0 +1,572 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import type { GenuaryConsoleState } from "./types";
+
+export function TodayScreen({ state }: { state: GenuaryConsoleState }) {
+    const todayDay = state.todayDay;
+    const prompt = todayDay ? state.prompts?.[todayDay] : undefined;
+    const todayEntries = todayDay ? state.entries.filter((e) => e.day === todayDay).length : 0;
+
+    return (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="card">
+                <p className="label">Current UTC day</p>
+                <p className="num mt-1">{todayDay ? `Day ${todayDay}` : "Outside Jan 1–31"}</p>
+                <p className="mt-1 font-mono text-xs text-dim">{state.nowIso}</p>
+            </div>
+            <div className="card">
+                <p className="label">Today&apos;s prompt</p>
+                <p className="mt-1 text-base font-semibold text-fg">{prompt?.title ?? "Not set"}</p>
+                {prompt?.credit && <p className="mt-0.5 text-xs text-dim">by {prompt.credit}</p>}
+            </div>
+            <div className="card">
+                <p className="label">Today&apos;s entries</p>
+                <p className="num mt-1">{todayEntries}</p>
+                <p className="mt-1 text-xs text-dim">{state.entries.length} total this month</p>
+            </div>
+            <div className="card">
+                <p className="label">Next action due</p>
+                <p className="mt-1 text-base font-semibold text-warn">
+                    {state.nextAction ?? "None"}
+                </p>
+            </div>
+        </div>
+    );
+}
+
+export function DrawAuditScreen({ state }: { state: GenuaryConsoleState }) {
+    const comparisons = state.drawComparisons ?? {};
+    const days = Object.keys(comparisons)
+        .map((k) => Number(k))
+        .sort((a, b) => b - a);
+
+    if (days.length === 0) {
+        return (
+            <section className="card">
+                <h2 className="text-lg font-semibold text-fg">Draw recount</h2>
+                <p className="mt-2 text-sm text-dim">No days have been closed yet.</p>
+            </section>
+        );
+    }
+
+    return (
+        <div className="space-y-4">
+            {days.map((day) => {
+                const c = comparisons[day];
+                return (
+                    <section key={day} className="card space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h2 className="text-base font-semibold text-fg">Day {day}</h2>
+                            {c.matches ? (
+                                <span className="rounded border border-ok/50 bg-ok/10 px-2.5 py-0.5 text-xs font-semibold text-ok">
+                                    Matches a fresh recount
+                                </span>
+                            ) : (
+                                <span className="rounded border border-bad/60 bg-bad/10 px-2.5 py-0.5 text-xs font-semibold text-bad">
+                                    Recount differs
+                                </span>
+                            )}
+                        </div>
+                        <div className="grid gap-3 text-xs sm:grid-cols-2">
+                            <div className="rounded border border-line/60 p-3">
+                                <p className="label">Frozen result</p>
+                                <p className="mt-1 font-mono text-fg">
+                                    Winner: {c.frozen.winner ?? "none (rollover)"}
+                                </p>
+                                <p className="mt-0.5 break-all font-mono text-dim">
+                                    Digest: {c.frozen.digest}
+                                </p>
+                                <p className="mt-0.5 font-mono text-dim">
+                                    Eligible: {c.frozen.eligible.length}
+                                </p>
+                            </div>
+                            <div className="rounded border border-line/60 p-3">
+                                <p className="label">Live recomputation</p>
+                                <p className="mt-1 font-mono text-fg">
+                                    Winner: {c.live ? (c.live.winner ?? "none (rollover)") : "n/a"}
+                                </p>
+                                <p className="mt-0.5 break-all font-mono text-dim">
+                                    Digest: {c.live?.digest ?? "n/a"}
+                                </p>
+                                <p className="mt-0.5 font-mono text-dim">
+                                    Eligible: {c.live ? c.live.eligible.length : "n/a"}
+                                </p>
+                            </div>
+                        </div>
+                        {!c.matches && (
+                            <ul className="list-disc space-y-1 pl-5 text-xs text-bad">
+                                {c.diffs.map((d, i) => (
+                                    <li key={i}>{d}</li>
+                                ))}
+                            </ul>
+                        )}
+                    </section>
+                );
+            })}
+        </div>
+    );
+}
+
+export function BlocklistScreen({
+    state,
+    onRefresh,
+}: {
+    state: GenuaryConsoleState;
+    onRefresh: () => Promise<void>;
+}) {
+    const [address, setAddress] = useState("");
+    const [reason, setReason] = useState("");
+    const [unblockAddr, setUnblockAddr] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [notice, setNotice] = useState<string | null>(null);
+
+    const items = Object.entries(state.blocklist ?? {});
+
+    async function handleBlock(e: FormEvent) {
+        e.preventDefault();
+        setError(null);
+        setNotice(null);
+        setBusy(true);
+        try {
+            const res = await fetch("/api/genuary/blocklist", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ address, reason }),
+            });
+            const body = (await res.json()) as { error?: string };
+            if (!res.ok) {
+                setError(body.error ?? "Could not block generator.");
+                return;
+            }
+            setAddress("");
+            setReason("");
+            setNotice("Generator blocked immediately.");
+            await onRefresh();
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function handleUnblock(target: string) {
+        setBusy(true);
+        setError(null);
+        try {
+            const res = await fetch("/api/genuary/blocklist", {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ address: target }),
+            });
+            const body = (await res.json()) as { error?: string };
+            if (!res.ok) {
+                setError(body.error ?? "Could not unblock generator.");
+                return;
+            }
+            setNotice(`Unblocked ${target}.`);
+            await onRefresh();
+        } finally {
+            setBusy(false);
+            setUnblockAddr(null);
+        }
+    }
+
+    return (
+        <div className="space-y-6">
+            <section className="card space-y-4">
+                <h2 className="text-lg font-semibold text-fg">Block a generator</h2>
+                <form onSubmit={(e) => void handleBlock(e)} className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                        <label htmlFor="bl-addr" className="label block">
+                            Generator address
+                        </label>
+                        <input
+                            id="bl-addr"
+                            type="text"
+                            required
+                            value={address}
+                            onChange={(e) => setAddress(e.target.value)}
+                            placeholder="KT1…"
+                            className="field mt-1 font-mono"
+                        />
+                    </div>
+                    <div>
+                        <label htmlFor="bl-reason" className="label block">
+                            Reason
+                        </label>
+                        <input
+                            id="bl-reason"
+                            type="text"
+                            required
+                            value={reason}
+                            onChange={(e) => setReason(e.target.value)}
+                            placeholder="Broken output, spam, etc."
+                            className="field mt-1"
+                        />
+                    </div>
+                    <div className="sm:col-span-2">
+                        <button type="submit" disabled={busy} className="btn btn-go">
+                            Block a generator
+                        </button>
+                    </div>
+                </form>
+                {error && (
+                    <p role="alert" className="text-sm text-bad">
+                        {error}
+                    </p>
+                )}
+                {notice && (
+                    <p role="status" className="text-sm text-ok">
+                        {notice}
+                    </p>
+                )}
+            </section>
+
+            <section className="card space-y-3">
+                <h3 className="text-base font-semibold text-fg">
+                    Store blocklist ({items.length})
+                </h3>
+                {items.length === 0 ? (
+                    <p className="text-sm text-dim">No dynamic blocklist additions.</p>
+                ) : (
+                    <ul className="divide-y divide-line/60">
+                        {items.map(([addr, info]) => (
+                            <li
+                                key={addr}
+                                className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
+                            >
+                                <div>
+                                    <p className="font-mono text-xs text-fg">{addr}</p>
+                                    <p className="text-xs text-dim">
+                                        {info.reason} · {info.addedAt}
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => setUnblockAddr(addr)}
+                                    className="btn text-xs"
+                                >
+                                    Unblock
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </section>
+
+            <ConfirmDialog
+                open={unblockAddr !== null}
+                title="Unblock generator?"
+                message={`Remove ${unblockAddr ?? ""} from the Genuary blocklist immediately?`}
+                confirmLabel="Unblock"
+                busy={busy}
+                onCancel={() => setUnblockAddr(null)}
+                onConfirm={() => {
+                    if (unblockAddr) return handleUnblock(unblockAddr);
+                }}
+            />
+        </div>
+    );
+}
+
+export function PromptsScreen({
+    state,
+    onRefresh,
+}: {
+    state: GenuaryConsoleState;
+    onRefresh: () => Promise<void>;
+}) {
+    const [drafts, setDrafts] = useState<Record<number, { title: string; credit: string }>>(() => {
+        const init: Record<number, { title: string; credit: string }> = {};
+        for (let d = 1; d <= 31; d++) {
+            init[d] = {
+                title: state.prompts?.[d]?.title ?? "",
+                credit: state.prompts?.[d]?.credit ?? "",
+            };
+        }
+        return init;
+    });
+    const [savingDay, setSavingDay] = useState<number | null>(null);
+    const [notice, setNotice] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
+
+    const nowMs = Date.parse(state.nowIso);
+
+    async function handleSave(day: number) {
+        setSavingDay(day);
+        setError(null);
+        setNotice(null);
+        try {
+            const res = await fetch("/api/genuary/prompts", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    day,
+                    title: drafts[day]?.title ?? "",
+                    credit: drafts[day]?.credit ?? "",
+                }),
+            });
+            const body = (await res.json()) as { error?: string };
+            if (!res.ok) {
+                setError(body.error ?? `Could not save Day ${day}.`);
+                return;
+            }
+            setNotice(`Saved Day ${day} prompt.`);
+            await onRefresh();
+        } finally {
+            setSavingDay(null);
+        }
+    }
+
+    return (
+        <section className="card space-y-4">
+            <h2 className="text-lg font-semibold text-fg">Prompts (31 days)</h2>
+            {error && (
+                <p role="alert" className="text-sm text-bad">
+                    {error}
+                </p>
+            )}
+            {notice && (
+                <p role="status" className="text-sm text-ok">
+                    {notice}
+                </p>
+            )}
+            <div className="space-y-3">
+                {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => {
+                    const openMs = Date.UTC(2027, 0, day, 0, 0, 0);
+                    const hidden = nowMs < openMs;
+                    return (
+                        <div
+                            key={day}
+                            className="grid items-end gap-2 border-b border-line/50 pb-3 sm:grid-cols-[80px_1fr_180px_auto]"
+                        >
+                            <div>
+                                <span className="font-mono text-sm font-semibold text-fg">
+                                    Day {day}
+                                </span>
+                                {hidden && (
+                                    <p className="text-[11px] text-dim">
+                                        Hidden until Jan {day}, 00:00 UTC
+                                    </p>
+                                )}
+                            </div>
+                            <div>
+                                <label htmlFor={`prompt-title-${day}`} className="label block">
+                                    Title
+                                </label>
+                                <input
+                                    id={`prompt-title-${day}`}
+                                    type="text"
+                                    value={drafts[day]?.title ?? ""}
+                                    onChange={(e) =>
+                                        setDrafts((p) => ({
+                                            ...p,
+                                            [day]: { ...p[day], title: e.target.value },
+                                        }))
+                                    }
+                                    className="field mt-1"
+                                />
+                            </div>
+                            <div>
+                                <label htmlFor={`prompt-credit-${day}`} className="label block">
+                                    Credit (optional)
+                                </label>
+                                <input
+                                    id={`prompt-credit-${day}`}
+                                    type="text"
+                                    value={drafts[day]?.credit ?? ""}
+                                    onChange={(e) =>
+                                        setDrafts((p) => ({
+                                            ...p,
+                                            [day]: { ...p[day], credit: e.target.value },
+                                        }))
+                                    }
+                                    className="field mt-1"
+                                />
+                            </div>
+                            <button
+                                type="button"
+                                disabled={savingDay === day}
+                                onClick={() => void handleSave(day)}
+                                className="btn"
+                            >
+                                {savingDay === day ? "Saving…" : "Save"}
+                            </button>
+                        </div>
+                    );
+                })}
+            </div>
+        </section>
+    );
+}
+
+export function JurorsScreen({
+    state,
+    onRefresh,
+}: {
+    state: GenuaryConsoleState;
+    onRefresh: () => Promise<void>;
+}) {
+    const [address, setAddress] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [notice, setNotice] = useState<string | null>(null);
+
+    const jurors = state.jurors ?? [];
+
+    async function handleAdd(e: FormEvent) {
+        e.preventDefault();
+        setBusy(true);
+        setError(null);
+        setNotice(null);
+        try {
+            const res = await fetch("/api/genuary/jurors", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ address }),
+            });
+            const body = (await res.json()) as { error?: string };
+            if (!res.ok) {
+                setError(body.error ?? "Could not add juror.");
+                return;
+            }
+            setAddress("");
+            setNotice("Juror added.");
+            await onRefresh();
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function handleRemove(target: string) {
+        setBusy(true);
+        setError(null);
+        try {
+            const res = await fetch("/api/genuary/jurors", {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ address: target }),
+            });
+            if (res.ok) {
+                setNotice(`Removed ${target}.`);
+                await onRefresh();
+            }
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    return (
+        <section className="card space-y-4">
+            <h2 className="text-lg font-semibold text-fg">Jurors ({jurors.length})</h2>
+            <form onSubmit={(e) => void handleAdd(e)} className="flex flex-col gap-3 sm:flex-row">
+                <div className="flex-1">
+                    <label htmlFor="juror-addr" className="label block">
+                        Juror wallet address
+                    </label>
+                    <input
+                        id="juror-addr"
+                        type="text"
+                        required
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        placeholder="tz1…"
+                        className="field mt-1 font-mono"
+                    />
+                </div>
+                <div className="flex items-end">
+                    <button type="submit" disabled={busy} className="btn btn-go">
+                        Add juror
+                    </button>
+                </div>
+            </form>
+            {error && (
+                <p role="alert" className="text-sm text-bad">
+                    {error}
+                </p>
+            )}
+            {notice && (
+                <p role="status" className="text-sm text-ok">
+                    {notice}
+                </p>
+            )}
+            {jurors.length === 0 ? (
+                <p className="text-sm text-dim">No jurors configured yet.</p>
+            ) : (
+                <ul className="divide-y divide-line/60">
+                    {jurors.map((j) => (
+                        <li
+                            key={j}
+                            className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                        >
+                            <span className="font-mono text-xs text-fg">{j}</span>
+                            <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleRemove(j)}
+                                className="btn text-xs"
+                            >
+                                Remove
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </section>
+    );
+}
+
+export function AuditLogScreen({ state }: { state: GenuaryConsoleState }) {
+    const [filter, setFilter] = useState("all");
+    const items = state.audit ?? [];
+    const actions = [...new Set(items.map((i) => i.action))].sort();
+    const visible = filter === "all" ? items : items.filter((i) => i.action === filter);
+
+    return (
+        <section className="card space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold text-fg">Audit log ({visible.length})</h2>
+                <div className="flex items-center gap-2">
+                    <label htmlFor="audit-filter" className="label">
+                        Action
+                    </label>
+                    <select
+                        id="audit-filter"
+                        value={filter}
+                        onChange={(e) => setFilter(e.target.value)}
+                        className="field w-auto"
+                    >
+                        <option value="all">All actions</option>
+                        {actions.map((a) => (
+                            <option key={a} value={a}>
+                                {a}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+            </div>
+            {visible.length === 0 ? (
+                <p className="text-sm text-dim">No audit entries yet.</p>
+            ) : (
+                <ol className="divide-y divide-line/60">
+                    {visible.map((entry, idx) => (
+                        <li key={`${entry.at}-${idx}`} className="py-3 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-mono font-semibold text-warn">
+                                    {entry.action}
+                                </span>
+                                <span className="font-mono text-dim">{entry.at}</span>
+                            </div>
+                            <p className="mt-1 text-fg">
+                                Target: <span className="font-mono">{entry.target}</span> · Actor:{" "}
+                                <span className="font-mono">{entry.actor}</span>
+                            </p>
+                        </li>
+                    ))}
+                </ol>
+            )}
+        </section>
+    );
+}
