@@ -176,6 +176,11 @@ test("copy constraints: hero <= 20 words, no jargon above FAQ, no em dashes", ()
     assert.ok(payoutsFaq?.answer.includes("January 11, 18 and 25, and February 4"));
     assert.ok(payoutsFaq?.answer.includes("February 8"));
     assert.ok(!payoutsFaq?.answer.includes("within 7 days"));
+    assert.equal(GENUARY.hero.secondaryCta, "Follow for the prompts");
+    assert.equal(GENUARY.grid.leadPrefix, "All 31 prompts drop together.");
+    assert.equal(GENUARY.grid.leadLinkLabel, "Follow us");
+    assert.equal(GENUARY.grid.leadSuffix, "to catch them when they land.");
+    assert.ok(!("tileHoverPrefix" in GENUARY.grid));
 });
 
 test("currentGenuaryDayTag returns day-01 before Jan, day-NN in Jan, and day-31 after Jan", () => {

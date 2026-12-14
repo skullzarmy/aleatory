@@ -203,7 +203,7 @@ export const GENUARY = {
             "A daily generative art prompt in January. Make something, publish on chain, win from a 3,000 tez prize pool.",
         primaryCtaBefore: "How to enter",
         primaryCtaLive: "Enter today's prompt",
-        secondaryCta: "Follow for daily prompts",
+        secondaryCta: "Follow for the prompts",
         newSeedLabel: "New seed",
     },
 
@@ -294,10 +294,9 @@ export const GENUARY = {
 
     grid: {
         heading: "The month",
-        leadPrefix: "Prompts drop at 00:00 UTC each day.",
+        leadPrefix: "All 31 prompts drop together.",
         leadLinkLabel: "Follow us",
-        leadSuffix: "so you don't miss one.",
-        tileHoverPrefix: "Prompt drops Jan",
+        leadSuffix: "to catch them when they land.",
     },
 
     faq: {

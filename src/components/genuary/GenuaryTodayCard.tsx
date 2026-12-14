@@ -14,7 +14,7 @@ function formatRemaining(targetMs: number, nowMs: number): { hours: number; minu
 /**
  * Live Today card shown during Jan 1..31 UTC on `/genuary`.
  * Countdown updates visually each minute and announces to screen readers only
- * when the user presses "Announce time left".
+ * when the user presses "Announce time until this day closes".
  */
 export function GenuaryTodayCard({
     day,
@@ -46,7 +46,7 @@ export function GenuaryTodayCard({
         return () => window.clearInterval(id);
     }, [targetMs, initialNowIso]);
 
-    const countdownText = `Next prompt in ${remaining.hours}h ${remaining.minutes}m (UTC)`;
+    const countdownText = `Day ${day} closes in ${remaining.hours}h ${remaining.minutes}m (UTC)`;
 
     return (
         <section
@@ -98,7 +98,7 @@ export function GenuaryTodayCard({
                         onClick={() => setAnnouncement(countdownText)}
                         className="sr-only focus:not-sr-only focus:rounded focus:border focus:border-border focus:bg-background focus:px-2 focus:py-1 focus:text-foreground"
                     >
-                        Announce time until next prompt
+                        Announce time until this day closes
                     </button>
                     <span className="sr-only" aria-live="polite">
                         {announcement}
