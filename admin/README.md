@@ -15,13 +15,15 @@ npm test                 # encodes every operation against the live contracts
 
 ## It holds no keys
 
-There is no server-side signer, no private key in the environment, and no
-session. Every privileged action is authorised on chain by whichever address
-signs it, so this app being reachable is not a security boundary and being
-logged in to it grants nothing.
+There is no server-side signer and no private key in the environment. Every
+on-chain action is authorised by whichever address signs it, so this app being
+reachable is not a security boundary for funds.
 
-That is why the console is safe to deploy without an auth layer, and why it
-still sets `noindex`: there is nothing to steal here, and nothing to find.
+The Genuary pages are the one exception to "no session": they sign in the admin
+wallet (`ALEATORY_ADMIN_ADDRESS`) and jurors with a wallet signature, and keep a
+session cookie signed with `ADMIN_SESSION_SECRET`. That session gates console
+data such as prompts, jurors and votes; it never holds or moves funds. The app
+still sets `noindex`.
 
 ## Where the money is
 
