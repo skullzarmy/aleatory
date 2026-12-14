@@ -79,6 +79,14 @@ NEXT_PUBLIC_SITE_URL=https://…         this site's own URL
 holds the current factory, marketplace, registry and resolver, and every
 retired factory, so generators from an old one stay visible.
 
+Genuary 2027 adds a store and a cache purge. The public site needs
+`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` and `REVALIDATE_TOKEN`
+(the same value as its admin console's), plus `NETLIFY_SITE_ID` and
+`NETLIFY_PURGE_TOKEN` for edge purges. The admin console refuses to start in
+production, deploy previews and branch deploys without the Upstash pair and
+`ADMIN_SESSION_SECRET`; see `admin/.env.example`. To rehearse on a preview, set
+`GENUARY_REHEARSAL_START` in the deploy-preview context only.
+
 Security headers live in `next.config.ts`, not in `netlify.toml`, because they
 name hosts that are environment variables. A browser enforces the intersection
 of two policies, so a second copy in `netlify.toml` would silently win wherever
