@@ -4,6 +4,12 @@
  */
 import type { AdminGenuaryEntry } from "./genuary-chain";
 import {
+    activeCupWinner,
+    CUP_PRIZE_MUTEZ,
+    CUP_PRIZE_TEZ,
+    type CupFinalResult,
+} from "./genuary-cup-core.mjs";
+import {
     computeAwardPayoutTransfers,
     computeGrandRolloverTez,
     type DrawForfeitRecord,
@@ -15,6 +21,7 @@ import {
     getGenuaryWindowStartIso,
     type GenuaryAwardId,
     type GenuaryAwardSchedule,
+    type GenuaryPayoutKey,
     type StoredPayout,
     type StoredPick,
 } from "./genuary-store";
@@ -67,14 +74,19 @@ function formatDayList(days: readonly number[]): string {
 export function getPendingGrandCarryoverTez(
     results: Readonly<Record<number, FrozenDrawResult | undefined>>,
     picks: Readonly<Partial<Record<GenuaryAwardId, StoredPick>>>,
-    payouts: Readonly<Partial<Record<GenuaryAwardId, StoredPayout>>>,
+    payouts: Readonly<Partial<Record<GenuaryPayoutKey, StoredPayout>>>,
     forfeits: readonly DrawForfeitRecord[] = [],
 ): number {
     if (!picks.grand?.declined) return 0;
     const totalRollover = computeGrandRolloverTez(results, forfeits);
     if (totalRollover <= 0) return 0;
-    const alreadyCarried = Object.values(payouts).some(
-        (p) => p && p.status !== "cancelled" && (p.includesGrandCarryoverTez ?? 0) > 0,
+    // Never count the Collector's Cup payout toward the Art on Tezos prize pool.
+    const alreadyCarried = Object.entries(payouts).some(
+        ([key, p]) =>
+            key !== "cup" &&
+            p &&
+            p.status !== "cancelled" &&
+            (p.includesGrandCarryoverTez ?? 0) > 0,
     );
     return alreadyCarried ? 0 : totalRollover;
 }
@@ -179,4 +191,58 @@ export function findAwardSchedule(
     windowStartIso: string = getGenuaryWindowStartIso(),
 ): GenuaryAwardSchedule | null {
     return getGenuaryAwardsForWindow(windowStartIso).find((a) => a.id === awardId) ?? null;
+}
+
+export interface CupPayoutReadiness {
+    readonly ready: boolean;
+    readonly winnerWallet: string | null;
+    readonly message: string | null;
+}
+
+export function checkCupPayoutReadiness(
+    finalResult: CupFinalResult | null | undefined,
+): CupPayoutReadiness {
+    if (!finalResult) {
+        return {
+            ready: false,
+            winnerWallet: null,
+            message: "Finalize the Collector's Cup count before preparing a payout.",
+        };
+    }
+    const winner = activeCupWinner(finalResult);
+    if (!winner) {
+        return {
+            ready: false,
+            winnerWallet: null,
+            message: "No eligible Collector's Cup winner in the finalized standings.",
+        };
+    }
+    if (!finalResult.eligibilityConfirmedAt) {
+        return {
+            ready: false,
+            winnerWallet: winner.wallet,
+            message: "Mark the winner's eligibility confirmed before preparing the Cup payout.",
+        };
+    }
+    return {
+        ready: true,
+        winnerWallet: winner.wallet,
+        message: null,
+    };
+}
+
+export function computeCupPayoutTransfers(
+    finalResult: CupFinalResult | null | undefined,
+): PayoutTransfer[] {
+    const readiness = checkCupPayoutReadiness(finalResult);
+    if (!readiness.ready || !readiness.winnerWallet) return [];
+    return [
+        {
+            recipient: readiness.winnerWallet,
+            amountMutez: CUP_PRIZE_MUTEZ,
+            amountTez: CUP_PRIZE_TEZ,
+            reason: "Collector's Cup winner (FAFOlab)",
+            kind: "cup",
+        },
+    ];
 }

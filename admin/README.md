@@ -25,6 +25,12 @@ session cookie signed with `ADMIN_SESSION_SECRET`. That session gates console
 data such as prompts, jurors and votes; it never holds or moves funds. The app
 still sets `noindex`.
 
+Art on Tezos prize payouts use `GENUARY_PAYOUT_WALLET` (falling back to
+`ALEATORY_ADMIN_ADDRESS` when unset). The Collector's Cup is funded by FAFOlab
+and paid from Aleatory's administrative wallet configured in `CUP_PAYOUT_WALLET`
+(also falling back to `ALEATORY_ADMIN_ADDRESS` when unset, never to
+`GENUARY_PAYOUT_WALLET`).
+
 ## Where the money is
 
 | Holder | Contains | Moved by |

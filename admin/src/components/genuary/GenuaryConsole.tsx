@@ -12,6 +12,7 @@ import {
     TodayScreen,
 } from "./AdminMiscScreens";
 import { BallotScreen } from "./BallotScreen";
+import { CupScreen } from "./CupScreen";
 import { FreeEntriesScreen } from "./FreeEntriesScreen";
 import { PayoutsScreen } from "./PayoutsScreen";
 import { TallyScreen } from "./TallyScreen";
@@ -24,6 +25,7 @@ type AdminTab =
     | "ballot"
     | "tally"
     | "payouts"
+    | "cup"
     | "blocklist"
     | "ineligible"
     | "prompts"
@@ -37,6 +39,7 @@ const ADMIN_TABS: readonly { id: AdminTab; label: string }[] = [
     { id: "ballot", label: "Ballot" },
     { id: "tally", label: "Jury tally" },
     { id: "payouts", label: "Payouts" },
+    { id: "cup", label: "Collector's Cup" },
     { id: "blocklist", label: "Blocklist" },
     { id: "ineligible", label: "Ineligible wallets" },
     { id: "prompts", label: "Prompts" },
@@ -217,6 +220,13 @@ export function GenuaryConsole() {
                         {tab === "ballot" && <BallotScreen state={state} onRefresh={loadState} />}
                         {tab === "tally" && <TallyScreen state={state} onRefresh={loadState} />}
                         {tab === "payouts" && <PayoutsScreen state={state} onRefresh={loadState} />}
+                        {tab === "cup" && (
+                            <CupScreen
+                                state={state}
+                                onRefresh={loadState}
+                                onOpenPayouts={() => setTab("payouts")}
+                            />
+                        )}
                         {tab === "blocklist" && (
                             <BlocklistScreen state={state} onRefresh={loadState} />
                         )}

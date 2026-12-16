@@ -12,6 +12,12 @@ import { BLOCKED_GENERATORS } from "./blocklist";
 import { getRedis } from "./cache";
 import { GENUARY_DAYS, getGenuaryClockState, type GenuaryAwardId } from "./genuary";
 import {
+    canonicalWalletPairKey,
+    cupTransactionKey,
+    type CupConsoleInputs,
+    type CupFinalResult,
+} from "./genuary-cup-core.mjs";
+import {
     GENUARY_START_ISO,
     compareAddresses,
     filterActiveEntriesAt,
@@ -108,6 +114,21 @@ export const GENUARY_STORE_KEYS = {
     },
     get audit() {
         return `${getGenuaryStorePrefix()}audit`;
+    },
+    get cupIneligible() {
+        return `${getGenuaryStorePrefix()}cup-ineligible`;
+    },
+    get cupLinks() {
+        return `${getGenuaryStorePrefix()}cup-links`;
+    },
+    get cupDisqualified() {
+        return `${getGenuaryStorePrefix()}cup-disqualified`;
+    },
+    get cupExcluded() {
+        return `${getGenuaryStorePrefix()}cup-excluded`;
+    },
+    get cupResult() {
+        return `${getGenuaryStorePrefix()}cup-result`;
     },
 };
 
@@ -248,6 +269,37 @@ export interface AuditLogEntry {
     readonly after: unknown;
 }
 
+export type GenuaryPayoutKey = GenuaryAwardId | "cup";
+
+export interface StoredCupLink {
+    readonly walletA: string;
+    readonly walletB: string;
+    readonly reason: string;
+    readonly addedAt: string;
+    readonly removedAt?: string;
+    readonly removedReason?: string;
+}
+
+export interface StoredCupDisqualification {
+    readonly address: string;
+    readonly reason: string;
+    readonly addedAt: string;
+    readonly removedAt?: string;
+    readonly removedReason?: string;
+}
+
+export interface StoredCupExclusion {
+    readonly key: string;
+    readonly opHash: string;
+    readonly contentIndex?: number | null;
+    readonly reason: string;
+    readonly addedAt: string;
+    readonly removedAt?: string;
+    readonly removedReason?: string;
+}
+
+export type StoredCupFinalResult = CupFinalResult;
+
 export interface PublicChangeEntry {
     readonly at: string;
     readonly action:
@@ -262,7 +314,18 @@ export interface PublicChangeEntry {
         | "pick.decline"
         | "payout.record"
         | "payout.resolve"
-        | "prompts.publish";
+        | "prompts.publish"
+        | "cup.ineligible.add"
+        | "cup.ineligible.remove"
+        | "cup.link"
+        | "cup.unlink"
+        | "cup.disqualify"
+        | "cup.reinstate"
+        | "cup.exclude"
+        | "cup.restore"
+        | "cup.finalize"
+        | "cup.reopen"
+        | "cup.forfeit";
     readonly target: string;
     readonly summary: string;
     readonly detail?: string;
@@ -271,6 +334,8 @@ export interface PublicChangeEntry {
 
 const VALID_AWARDS: readonly GenuaryAwardId[] = ["week-1", "week-2", "week-3", "week-4", "grand"];
 const VALID_AWARD_SET = new Set<string>(VALID_AWARDS);
+const VALID_PAYOUT_KEYS: readonly GenuaryPayoutKey[] = [...VALID_AWARDS, "cup"];
+const VALID_PAYOUT_KEY_SET = new Set<string>(VALID_PAYOUT_KEYS);
 const KT1_RE = /^KT1[1-9A-HJ-NP-Za-km-z]{33}$/;
 
 // Process-local fallback store for offline dev and unit tests when Redis is unset.
@@ -1190,11 +1255,11 @@ export async function setPick(award: GenuaryAwardId, pick: StoredPick): Promise<
     await hsetField(GENUARY_STORE_KEYS.picks, award, pick);
 }
 
-export async function getAllPayouts(): Promise<Partial<Record<GenuaryAwardId, StoredPayout>>> {
+export async function getAllPayouts(): Promise<Partial<Record<GenuaryPayoutKey, StoredPayout>>> {
     const raw = await hgetAll(GENUARY_STORE_KEYS.payouts);
-    const out: Partial<Record<GenuaryAwardId, StoredPayout>> = {};
+    const out: Partial<Record<GenuaryPayoutKey, StoredPayout>> = {};
     for (const [award, p] of Object.entries(raw)) {
-        if (!VALID_AWARD_SET.has(award) || !isRecord(p) || !Array.isArray(p.transfers)) {
+        if (!VALID_PAYOUT_KEY_SET.has(award) || !isRecord(p) || !Array.isArray(p.transfers)) {
             continue;
         }
         const status: PayoutStatus =
@@ -1205,7 +1270,7 @@ export async function getAllPayouts(): Promise<Partial<Record<GenuaryAwardId, St
             p.status === "cancelled"
                 ? p.status
                 : "paid";
-        out[award as GenuaryAwardId] = {
+        out[award as GenuaryPayoutKey] = {
             ...(p as unknown as StoredPayout),
             status,
         };
@@ -1213,7 +1278,7 @@ export async function getAllPayouts(): Promise<Partial<Record<GenuaryAwardId, St
     return out;
 }
 
-export async function setPayout(award: GenuaryAwardId, payout: StoredPayout): Promise<void> {
+export async function setPayout(award: GenuaryPayoutKey, payout: StoredPayout): Promise<void> {
     await hsetField(GENUARY_STORE_KEYS.payouts, award, payout);
 }
 
@@ -1640,6 +1705,17 @@ const PUBLIC_ACTIONS = new Set([
     "payout.record",
     "payout.resolve",
     "prompts.publish",
+    "cup.ineligible.add",
+    "cup.ineligible.remove",
+    "cup.link",
+    "cup.unlink",
+    "cup.disqualify",
+    "cup.reinstate",
+    "cup.exclude",
+    "cup.restore",
+    "cup.finalize",
+    "cup.reopen",
+    "cup.forfeit",
 ]);
 
 /** Derives the public `/genuary/changes` log from the append-only audit log, newest first. */
@@ -1751,14 +1827,35 @@ export async function getPublicChangesLog(): Promise<PublicChangeEntry[]> {
             });
         } else if (item.action === "payout.record") {
             const opHash = typeof after?.opHash === "string" ? after.opHash : undefined;
-            const count = Array.isArray(after?.transfers) ? after.transfers.length : 0;
-            out.push({
-                at: item.at,
-                action: "payout.record",
-                target: item.target,
-                summary: `Paid ${item.target} (${count} ${count === 1 ? "transfer" : "transfers"})`,
-                opHash,
-            });
+            const transfers = Array.isArray(after?.transfers) ? after.transfers : [];
+            const isCup =
+                item.target === "Collector's Cup" ||
+                item.target === "Collector's Cup (FAFOlab)" ||
+                item.target === "cup";
+            if (isCup) {
+                const firstRecipient =
+                    isRecord(transfers[0]) && typeof transfers[0].recipient === "string"
+                        ? transfers[0].recipient
+                        : "";
+                out.push({
+                    at: item.at,
+                    action: "payout.record",
+                    target: item.target,
+                    summary: firstRecipient
+                        ? `Paid the Collector's Cup to ${firstRecipient}`
+                        : "Paid the Collector's Cup",
+                    opHash,
+                });
+            } else {
+                const count = transfers.length;
+                out.push({
+                    at: item.at,
+                    action: "payout.record",
+                    target: item.target,
+                    summary: `Paid ${item.target} (${count} ${count === 1 ? "transfer" : "transfers"})`,
+                    opHash,
+                });
+            }
         } else if (item.action === "payout.resolve") {
             const reason = typeof after?.reason === "string" ? after.reason : undefined;
             const outcome = typeof after?.outcome === "string" ? after.outcome : "resolved";
@@ -1776,7 +1873,431 @@ export async function getPublicChangesLog(): Promise<PublicChangeEntry[]> {
                 target: "All 31 prompts",
                 summary: "Published all 31 Genuary 2027 prompts",
             });
+        } else if (item.action === "cup.ineligible.add") {
+            const reason = typeof after?.reason === "string" ? after.reason : undefined;
+            out.push({
+                at: item.at,
+                action: "cup.ineligible.add",
+                target: item.target,
+                summary: `Marked wallet ${item.target} ineligible for the Collector's Cup`,
+                detail: reason ? `Reason: ${reason}` : undefined,
+            });
+        } else if (item.action === "cup.ineligible.remove") {
+            const reason =
+                typeof after?.removedReason === "string"
+                    ? after.removedReason
+                    : typeof after?.reason === "string"
+                      ? after.reason
+                      : undefined;
+            out.push({
+                at: item.at,
+                action: "cup.ineligible.remove",
+                target: item.target,
+                summary: `Removed wallet ${item.target} from the Collector's Cup ineligible list`,
+                detail: reason ? `Reason: ${reason}` : undefined,
+            });
+        } else if (item.action === "cup.link") {
+            const reason = typeof after?.reason === "string" ? after.reason : undefined;
+            const a = typeof after?.walletA === "string" ? after.walletA : item.target;
+            const b = typeof after?.walletB === "string" ? after.walletB : "";
+            out.push({
+                at: item.at,
+                action: "cup.link",
+                target: item.target,
+                summary: b
+                    ? `Linked wallets ${a} and ${b} for the Collector's Cup`
+                    : `Linked wallets ${item.target} for the Collector's Cup`,
+                detail: reason ? `Reason: ${reason}` : undefined,
+            });
+        } else if (item.action === "cup.unlink") {
+            const reason =
+                typeof after?.removedReason === "string"
+                    ? after.removedReason
+                    : typeof after?.reason === "string"
+                      ? after.reason
+                      : undefined;
+            const a = typeof after?.walletA === "string" ? after.walletA : item.target;
+            const b = typeof after?.walletB === "string" ? after.walletB : "";
+            out.push({
+                at: item.at,
+                action: "cup.unlink",
+                target: item.target,
+                summary: b ? `Unlinked wallets ${a} and ${b}` : `Unlinked wallets ${item.target}`,
+                detail: reason ? `Reason: ${reason}` : undefined,
+            });
+        } else if (item.action === "cup.disqualify") {
+            const reason = typeof after?.reason === "string" ? after.reason : undefined;
+            out.push({
+                at: item.at,
+                action: "cup.disqualify",
+                target: item.target,
+                summary: `Disqualified wallet ${item.target} from the Collector's Cup`,
+                detail: reason ? `Reason: ${reason}` : undefined,
+            });
+        } else if (item.action === "cup.reinstate") {
+            const reason =
+                typeof after?.removedReason === "string"
+                    ? after.removedReason
+                    : typeof after?.reason === "string"
+                      ? after.reason
+                      : undefined;
+            out.push({
+                at: item.at,
+                action: "cup.reinstate",
+                target: item.target,
+                summary: `Reinstated wallet ${item.target} in the Collector's Cup`,
+                detail: reason ? `Reason: ${reason}` : undefined,
+            });
+        } else if (item.action === "cup.exclude") {
+            const reason = typeof after?.reason === "string" ? after.reason : undefined;
+            const opHash = typeof after?.opHash === "string" ? after.opHash : item.target;
+            out.push({
+                at: item.at,
+                action: "cup.exclude",
+                target: item.target,
+                summary: `Excluded transaction ${opHash} from the Collector's Cup`,
+                detail: reason ? `Reason: ${reason}` : undefined,
+                opHash,
+            });
+        } else if (item.action === "cup.restore") {
+            const reason =
+                typeof after?.removedReason === "string"
+                    ? after.removedReason
+                    : typeof after?.reason === "string"
+                      ? after.reason
+                      : undefined;
+            const opHash = typeof after?.opHash === "string" ? after.opHash : item.target;
+            out.push({
+                at: item.at,
+                action: "cup.restore",
+                target: item.target,
+                summary: `Restored transaction ${opHash} to the Collector's Cup`,
+                detail: reason ? `Reason: ${reason}` : undefined,
+                opHash,
+            });
+        } else if (item.action === "cup.finalize") {
+            const reason = typeof after?.reason === "string" ? after.reason : undefined;
+            out.push({
+                at: item.at,
+                action: "cup.finalize",
+                target: item.target,
+                summary: "Finalized the Collector's Cup count",
+                detail: reason ? `Reason: ${reason}` : undefined,
+            });
+        } else if (item.action === "cup.reopen") {
+            const reason = typeof after?.reason === "string" ? after.reason : undefined;
+            out.push({
+                at: item.at,
+                action: "cup.reopen",
+                target: item.target,
+                summary: "Reopened the Collector's Cup count",
+                detail: reason ? `Reason: ${reason}` : undefined,
+            });
+        } else if (item.action === "cup.forfeit") {
+            const reason = typeof after?.reason === "string" ? after.reason : undefined;
+            const wallet = typeof after?.wallet === "string" ? after.wallet : item.target;
+            out.push({
+                at: item.at,
+                action: "cup.forfeit",
+                target: item.target,
+                summary: `Passed the Collector's Cup from ${wallet} to the next eligible wallet`,
+                detail: reason ? `Reason: ${reason}` : undefined,
+            });
         }
     }
     return out;
+}
+
+// ---------------------------------------------------------------------------
+// Collector's Cup store readers/writers
+// ---------------------------------------------------------------------------
+
+/** Returns the Cup payout wallet configured on the site, or from stored Cup metadata. */
+export function getCupPayoutWalletEnv(): string {
+    const raw = process.env.CUP_PAYOUT_WALLET?.trim() ?? "";
+    return isTezosWalletAddress(raw) ? raw : "";
+}
+
+export async function getPublishedCupPayoutWallet(): Promise<string> {
+    const fromEnv = getCupPayoutWalletEnv();
+    if (fromEnv) return fromEnv;
+    const [finalResult, storedWallet, payouts] = await Promise.all([
+        getCupFinalResult().catch(() => null),
+        hgetField(GENUARY_STORE_KEYS.cupResult, "payout-wallet").catch(() => null),
+        getAllPayouts().catch(() => ({}) as Partial<Record<GenuaryPayoutKey, StoredPayout>>),
+    ]);
+    if (finalResult?.payoutWallet && isTezosWalletAddress(finalResult.payoutWallet)) {
+        return finalResult.payoutWallet;
+    }
+    if (typeof storedWallet === "string" && isTezosWalletAddress(storedWallet)) {
+        return storedWallet;
+    }
+    if (payouts.cup?.payoutWallet && isTezosWalletAddress(payouts.cup.payoutWallet)) {
+        return payouts.cup.payoutWallet;
+    }
+    return "";
+}
+
+export async function getCupIneligibleAdditions(): Promise<Record<string, StoredIneligibleEntry>> {
+    const raw = await hgetAll(GENUARY_STORE_KEYS.cupIneligible);
+    const out: Record<string, StoredIneligibleEntry> = {};
+    for (const [addr, v] of Object.entries(raw)) {
+        if (
+            !isTezosWalletAddress(addr) ||
+            !isRecord(v) ||
+            typeof v.reason !== "string" ||
+            typeof v.addedAt !== "string"
+        ) {
+            continue;
+        }
+        const periods = parseExclusionPeriods(v, v.reason);
+        const latest = periods[periods.length - 1];
+        out[addr] = {
+            reason: latest?.reason ?? v.reason,
+            addedAt: latest?.addedAt ?? v.addedAt,
+            ...(latest?.removedAt ? { removedAt: latest.removedAt } : {}),
+            ...(latest?.removedReason ? { removedReason: latest.removedReason } : {}),
+            periods,
+        };
+    }
+    return out;
+}
+
+export async function addCupIneligibleWallet(
+    address: string,
+    reason: string,
+    addedAtIso?: string,
+): Promise<void> {
+    if (!isTezosWalletAddress(address)) throw new Error("Invalid Tezos wallet address");
+    const cleanReason = reason.trim();
+    const ts = addedAtIso ?? getGenuaryNow().toISOString();
+    const existing = (await getCupIneligibleAdditions())[address];
+    const prior = existing?.periods ? [...existing.periods] : [];
+    const last = prior[prior.length - 1];
+    let periods: ExclusionPeriod[];
+    if (last && !last.removedAt) {
+        periods = [...prior.slice(0, -1), { ...last, reason: cleanReason }];
+    } else {
+        periods = [...prior, { addedAt: ts, reason: cleanReason }];
+    }
+    const latest = periods[periods.length - 1];
+    await hsetField(GENUARY_STORE_KEYS.cupIneligible, address, {
+        reason: latest.reason ?? cleanReason,
+        addedAt: latest.addedAt,
+        periods,
+    });
+}
+
+export async function removeCupIneligibleWallet(
+    address: string,
+    removedReason = "Removed",
+    removedAtIso?: string,
+): Promise<void> {
+    const existing = (await getCupIneligibleAdditions())[address];
+    if (!existing) return;
+    const ts = removedAtIso ?? getGenuaryNow().toISOString();
+    const cleanRemovedReason = removedReason.trim() || "Removed";
+    const prior = existing.periods
+        ? [...existing.periods]
+        : [
+              {
+                  addedAt: existing.addedAt,
+                  reason: existing.reason,
+                  ...(existing.removedAt ? { removedAt: existing.removedAt } : {}),
+                  ...(existing.removedReason ? { removedReason: existing.removedReason } : {}),
+              },
+          ];
+    let closedIdx = -1;
+    for (let i = prior.length - 1; i >= 0; i--) {
+        if (!prior[i].removedAt) {
+            closedIdx = i;
+            break;
+        }
+    }
+    if (closedIdx >= 0) {
+        prior[closedIdx] = {
+            ...prior[closedIdx],
+            removedAt: ts,
+            removedReason: cleanRemovedReason,
+        };
+    }
+    const latest = prior[prior.length - 1];
+    await hsetField(GENUARY_STORE_KEYS.cupIneligible, address, {
+        reason: latest?.reason ?? existing.reason,
+        addedAt: latest?.addedAt ?? existing.addedAt,
+        removedAt: latest?.removedAt ?? ts,
+        removedReason: latest?.removedReason ?? cleanRemovedReason,
+        periods: prior,
+    });
+}
+
+export async function getCupLinks(): Promise<Record<string, StoredCupLink>> {
+    const raw = await hgetAll(GENUARY_STORE_KEYS.cupLinks);
+    const out: Record<string, StoredCupLink> = {};
+    for (const [key, v] of Object.entries(raw)) {
+        if (
+            !isRecord(v) ||
+            typeof v.walletA !== "string" ||
+            typeof v.walletB !== "string" ||
+            typeof v.reason !== "string" ||
+            typeof v.addedAt !== "string"
+        ) {
+            continue;
+        }
+        out[key] = {
+            walletA: v.walletA,
+            walletB: v.walletB,
+            reason: v.reason,
+            addedAt: v.addedAt,
+            ...(typeof v.removedAt === "string" ? { removedAt: v.removedAt } : {}),
+            ...(typeof v.removedReason === "string" ? { removedReason: v.removedReason } : {}),
+        };
+    }
+    return out;
+}
+
+export async function addCupLink(
+    walletA: string,
+    walletB: string,
+    reason: string,
+    addedAtIso?: string,
+): Promise<StoredCupLink> {
+    const pairKey = canonicalWalletPairKey(walletA, walletB);
+    const [a, b] = pairKey.split("|");
+    const entry: StoredCupLink = {
+        walletA: a,
+        walletB: b,
+        reason: reason.trim(),
+        addedAt: addedAtIso ?? getGenuaryNow().toISOString(),
+    };
+    await hsetField(GENUARY_STORE_KEYS.cupLinks, pairKey, entry);
+    return entry;
+}
+
+export async function getCupDisqualifications(): Promise<
+    Record<string, StoredCupDisqualification>
+> {
+    const raw = await hgetAll(GENUARY_STORE_KEYS.cupDisqualified);
+    const out: Record<string, StoredCupDisqualification> = {};
+    for (const [addr, v] of Object.entries(raw)) {
+        if (
+            !isTezosWalletAddress(addr) ||
+            !isRecord(v) ||
+            typeof v.reason !== "string" ||
+            typeof v.addedAt !== "string"
+        ) {
+            continue;
+        }
+        out[addr] = {
+            address: addr,
+            reason: v.reason,
+            addedAt: v.addedAt,
+            ...(typeof v.removedAt === "string" ? { removedAt: v.removedAt } : {}),
+            ...(typeof v.removedReason === "string" ? { removedReason: v.removedReason } : {}),
+        };
+    }
+    return out;
+}
+
+export async function getCupExclusions(): Promise<Record<string, StoredCupExclusion>> {
+    const raw = await hgetAll(GENUARY_STORE_KEYS.cupExcluded);
+    const out: Record<string, StoredCupExclusion> = {};
+    for (const [key, v] of Object.entries(raw)) {
+        if (
+            !isRecord(v) ||
+            typeof v.opHash !== "string" ||
+            typeof v.reason !== "string" ||
+            typeof v.addedAt !== "string"
+        ) {
+            continue;
+        }
+        const contentIndex =
+            typeof v.contentIndex === "number" && Number.isInteger(v.contentIndex)
+                ? v.contentIndex
+                : null;
+        out[key] = {
+            key: cupTransactionKey(v.opHash, contentIndex),
+            opHash: v.opHash,
+            contentIndex,
+            reason: v.reason,
+            addedAt: v.addedAt,
+            ...(typeof v.removedAt === "string" ? { removedAt: v.removedAt } : {}),
+            ...(typeof v.removedReason === "string" ? { removedReason: v.removedReason } : {}),
+        };
+    }
+    return out;
+}
+
+export async function getCupFinalResult(): Promise<StoredCupFinalResult | null> {
+    const raw = await hgetField(GENUARY_STORE_KEYS.cupResult, "final");
+    if (!isRecord(raw) || raw.finalized !== true || !Array.isArray(raw.standings)) return null;
+    return raw as unknown as StoredCupFinalResult;
+}
+
+export async function setCupFinalResult(result: StoredCupFinalResult): Promise<void> {
+    await hsetField(GENUARY_STORE_KEYS.cupResult, "final", result);
+}
+
+export async function deleteCupFinalResult(): Promise<void> {
+    await hdelField(GENUARY_STORE_KEYS.cupResult, "final");
+}
+
+/**
+ * Returns the full set of console inputs that enter the Collector's Cup calculation
+ * (used both by the site's live count and published at `/genuary/cup/inputs.json`).
+ */
+export async function getCupConsoleInputs(): Promise<CupConsoleInputs> {
+    const [blocklist, genuaryIneligible, cupIneligibleMap, linksMap, disqualifiedMap, excludedMap] =
+        await Promise.all([
+            getEffectiveBlocklistEntries(),
+            getEffectiveIneligibleEntries(),
+            getCupIneligibleAdditions(),
+            getCupLinks(),
+            getCupDisqualifications(),
+            getCupExclusions(),
+        ]);
+
+    return {
+        blocklist,
+        genuaryIneligible: genuaryIneligible.map((e) => ({
+            address: e.address,
+            reason: e.reason,
+            source: e.source,
+            addedAt: e.addedAt,
+            removedAt: e.removedAt ?? null,
+        })),
+        cupIneligible: Object.entries(cupIneligibleMap)
+            .sort(([a], [b]) => compareAddresses(a, b))
+            .map(([address, e]) => ({
+                address,
+                reason: e.reason,
+                source: "cup" as const,
+                addedAt: e.addedAt,
+                removedAt: e.removedAt ?? null,
+                periods: e.periods?.map((p) => ({
+                    addedAt: p.addedAt,
+                    removedAt: p.removedAt ?? null,
+                })),
+            })),
+        links: Object.values(linksMap).map((l) => ({
+            walletA: l.walletA,
+            walletB: l.walletB,
+            reason: l.reason,
+            addedAt: l.addedAt,
+            removedAt: l.removedAt ?? null,
+        })),
+        disqualified: Object.values(disqualifiedMap).map((d) => ({
+            address: d.address,
+            reason: d.reason,
+            addedAt: d.addedAt,
+            removedAt: d.removedAt ?? null,
+        })),
+        excluded: Object.values(excludedMap).map((e) => ({
+            opHash: e.opHash,
+            contentIndex: e.contentIndex ?? null,
+            reason: e.reason,
+            addedAt: e.addedAt,
+            removedAt: e.removedAt ?? null,
+        })),
+    };
 }

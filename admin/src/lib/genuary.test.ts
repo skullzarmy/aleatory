@@ -22,27 +22,35 @@ import {
     verifyStoredBallotSignature,
 } from "./auth";
 import { findMatchingPayoutOperationOnChain, verifyPayoutOperationOnChain } from "./genuary-chain";
+import { activeCupWinner, computeCollectorsCup, CUP_PRIZE_MUTEZ } from "./genuary-cup-core.mjs";
 import { computeDayDraw } from "./genuary-draw-core.mjs";
 import {
     OperationError,
     PAYOUT_PREPARE_TTL_MS,
     buildPayoutExportBatch,
     cancelPreparedPayout,
+    confirmCupWinnerEligibility,
     executeAtomicCloseDay,
+    finalizeCollectorsCup,
     forfeitDayPrize,
+    passCupWinnerToNext,
     prepareAwardPayout,
     recordPreparedPayout,
+    reopenCollectorsCup,
     resolveNeedsReviewPayout,
     validateFreeEntryReceivedAt,
 } from "./genuary-ops";
 import {
     checkAwardPayoutReadiness,
+    checkCupPayoutReadiness,
     computeServerAwardTransfers,
     findAwardSchedule,
     getPendingGrandCarryoverTez,
 } from "./genuary-rules";
 import {
     GENUARY_STORE_KEYS,
+    getCupFinalResult,
+    getCupPayoutWalletConfig,
     addJuror,
     getAllDrawResults,
     getAllForfeits,
@@ -1181,6 +1189,318 @@ async function run() {
             assert.equal((await getEffectiveIneligibleSet("2027-01-16T01:00:00Z")).has(W2), true);
         } finally {
             resetAdminStoreForTesting();
+        }
+    });
+
+    await test("Collector's Cup payout: gated by finalize + eligibility, uses CUP_PAYOUT_WALLET apart from GENUARY_PAYOUT_WALLET, verifies sender/amount, and supports forfeit pass", async () => {
+        resetAdminStoreForTesting();
+        const prevGenuaryWallet = process.env.GENUARY_PAYOUT_WALLET;
+        const prevCupWallet = process.env.CUP_PAYOUT_WALLET;
+        const prevAdmin = process.env.ALEATORY_ADMIN_ADDRESS;
+        const noopReval = async () => {};
+        const emptyChain = async () => ({
+            factories: [],
+            publishedEntries: [],
+            eligibleEntries: [],
+        });
+        const settledEnd = async () => ({
+            settled: true as const,
+            seedBlock: {
+                level: 9000,
+                hash: "BLCupEnd1111111111111111111111111111111111111111111",
+                timestamp: "2027-02-01T00:00:05Z",
+            },
+            headLevel: 9005,
+        });
+        const sampleCount = computeCollectorsCup({
+            stateLevel: 8999,
+            generators: [{ address: G1, name: "Gen1", creators: [W1] }],
+            transactions: [
+                {
+                    wallet: W2,
+                    generator: G1,
+                    tokenId: "0",
+                    kind: "mint",
+                    amountMutez: "5000000",
+                    feesMutez: "2000",
+                    opHash: "ooCupTestA11111111111111111111111111111111111111111",
+                    opId: 10,
+                    timestamp: "2027-01-05T00:00:00Z",
+                    level: 8100,
+                },
+                {
+                    wallet: W3,
+                    generator: G1,
+                    tokenId: "1",
+                    kind: "mint",
+                    amountMutez: "3000000",
+                    feesMutez: "2000",
+                    opHash: "ooCupTestB11111111111111111111111111111111111111111",
+                    opId: 11,
+                    timestamp: "2027-01-06T00:00:00Z",
+                    level: 8200,
+                },
+            ],
+        });
+
+        const ART_POOL_WALLET = "tz1burnburnburnburnburnburnburjAYjjX";
+        const CUP_WALLET = "tz1KqTpEZ7Yob7QbPE4Hy4Wo8fHG8LhKxZSx";
+
+        try {
+            process.env.ALEATORY_ADMIN_ADDRESS = W1;
+            process.env.GENUARY_PAYOUT_WALLET = ART_POOL_WALLET;
+            process.env.CUP_PAYOUT_WALLET = "not-a-wallet";
+
+            // Invalid CUP_PAYOUT_WALLET returns error and never falls back.
+            const invalidCfg = getCupPayoutWalletConfig();
+            assert.equal(invalidCfg.address, "");
+            assert.ok(invalidCfg.error?.includes("CUP_PAYOUT_WALLET"));
+
+            process.env.CUP_PAYOUT_WALLET = CUP_WALLET;
+            assert.equal(getCupPayoutWalletConfig().address, CUP_WALLET);
+
+            // 1. Refused before finalize.
+            assert.equal(checkCupPayoutReadiness(null).ready, false);
+            await assert.rejects(
+                () => prepareAwardPayout("cup", W1, { revalidate: noopReval }),
+                /Finalize the Collector's Cup/,
+            );
+
+            // 2. Finalize freezes result at stateLevel 8999.
+            const frozen = await finalizeCollectorsCup(W1, {
+                checkFinality: settledEnd,
+                computeCup: async () => sampleCount,
+                revalidate: noopReval,
+                now: () => new Date("2027-02-01T00:10:00Z"),
+            });
+            assert.equal(frozen.finalized, true);
+            assert.equal(frozen.stateLevel, 8999);
+            assert.equal(activeCupWinner(frozen)?.wallet, W2);
+
+            // 3. Refused before winner eligibility is confirmed.
+            await assert.rejects(
+                () => prepareAwardPayout("cup", W1, { revalidate: noopReval }),
+                /eligibility confirmed/,
+            );
+
+            // 4. Reopen works before payout is prepared, then re-finalize.
+            await reopenCollectorsCup("Rechecking link", W1, { revalidate: noopReval });
+            assert.equal(await getCupFinalResult(), null);
+            await finalizeCollectorsCup(W1, {
+                checkFinality: settledEnd,
+                computeCup: async () => sampleCount,
+                revalidate: noopReval,
+                now: () => new Date("2027-02-01T00:15:00Z"),
+            });
+
+            // 5. Pass to next wallet moves winner from W2 -> W3 and clears eligibility confirmation.
+            await confirmCupWinnerEligibility("Checked W2", W1, { revalidate: noopReval });
+            const passed = await passCupWinnerToNext("No response in 14 days", W1, {
+                revalidate: noopReval,
+                now: () => new Date("2027-02-22T00:00:00Z"),
+            });
+            assert.equal(passed.nextWinner, W3);
+            assert.equal(passed.result.eligibilityConfirmedAt, null);
+            assert.equal(activeCupWinner(passed.result)?.wallet, W3);
+
+            // Still requires confirming W3 before preparing payout.
+            await assert.rejects(
+                () => prepareAwardPayout("cup", W1, { revalidate: noopReval }),
+                /eligibility confirmed/,
+            );
+
+            await confirmCupWinnerEligibility("W3 confirmed", W1, { revalidate: noopReval });
+
+            // 6. Cup payout uses CUP_PAYOUT_WALLET (400 tez to W3), while Week 1 uses GENUARY_PAYOUT_WALLET!
+            const cupPrepared = await prepareAwardPayout("cup", W1, {
+                revalidate: noopReval,
+                nowMs: () => 1_800_000_000_000,
+            });
+            assert.equal(cupPrepared.payoutWallet, CUP_WALLET);
+            assert.equal(cupPrepared.externalSigning, true);
+            assert.equal(cupPrepared.transfers.length, 1);
+            assert.equal(cupPrepared.transfers[0].recipient, W3);
+            assert.equal(cupPrepared.transfers[0].amountMutez, CUP_PRIZE_MUTEZ);
+
+            // Reopen is refused once a Cup payout is prepared.
+            await assert.rejects(
+                () => reopenCollectorsCup("Too late", W1, { revalidate: noopReval }),
+                /Cannot reopen/,
+            );
+
+            // Prepare a weekly Art on Tezos payout alongside it and verify separate wallets.
+            for (let d = 1; d <= 7; d++) {
+                await saveDrawResult(
+                    d,
+                    computeDayDraw({
+                        day: d,
+                        seedBlock: {
+                            level: 5000 + d,
+                            hash: `BLWeek${d}111111111111111111111111111111111111111111`,
+                            timestamp: `2027-01-0${d + 1}T00:00:01Z`,
+                        },
+                        factories: [],
+                        publishedEntries: [],
+                        freeEntries: [
+                            {
+                                address: W2,
+                                workUrl: "https://example.com",
+                                receivedAt: `2027-01-0${d}T12:00:00Z`,
+                            },
+                        ],
+                        blockedAddresses: new Set(),
+                        ineligibleAddresses: new Set(),
+                        priorResults: [],
+                    }),
+                );
+            }
+            await savePick("week-1", {
+                generator: G1,
+                wallet: W2,
+                creators: [W2],
+                announcement: "Week 1",
+                publishedAt: "2027-01-11T00:00:00Z",
+            });
+            const week1Prepared = await prepareAwardPayout("week-1", W1, {
+                scanChain: emptyChain,
+                revalidate: noopReval,
+                nowMs: () => 1_800_000_000_000,
+            });
+            assert.equal(week1Prepared.payoutWallet, ART_POOL_WALLET);
+            assert.notEqual(week1Prepared.payoutWallet, cupPrepared.payoutWallet);
+
+            // 7. Confirmation refused when sender is GENUARY_PAYOUT_WALLET (wrong wallet) or amount != 400 tez.
+            await assert.rejects(
+                () =>
+                    recordPreparedPayout(
+                        "cup",
+                        "ooWrongSender1111111111111111111111111111111111111",
+                        W1,
+                        {
+                            revalidate: noopReval,
+                            verifyOnChain: async ({ expectedSender, expectedTransfers }) =>
+                                verifyPayoutOperationOnChain({
+                                    opHash: "ooWrongSender1111111111111111111111111111111111111",
+                                    expectedSender,
+                                    expectedTransfers,
+                                    fetcher: async () =>
+                                        [
+                                            {
+                                                status: "applied",
+                                                sender: { address: ART_POOL_WALLET },
+                                                target: { address: W3 },
+                                                amount: CUP_PRIZE_MUTEZ,
+                                            },
+                                        ] as never,
+                                }),
+                        },
+                    ),
+                /Operation doesn't match/,
+            );
+            assert.equal((await getAllPayouts()).cup?.status, "needs-review");
+
+            // Clear mismatch and test wrong amount (399 tez instead of 400 tez).
+            await resolveNeedsReviewPayout("cup", "clear", "Wrong sender op", W1, {
+                revalidate: noopReval,
+            });
+            await prepareAwardPayout("cup", W1, {
+                revalidate: noopReval,
+                nowMs: () => 1_800_000_000_000,
+            });
+            await assert.rejects(
+                () =>
+                    recordPreparedPayout(
+                        "cup",
+                        "ooWrongAmt1111111111111111111111111111111111111111",
+                        W1,
+                        {
+                            revalidate: noopReval,
+                            verifyOnChain: async ({ expectedSender, expectedTransfers }) =>
+                                verifyPayoutOperationOnChain({
+                                    opHash: "ooWrongAmt1111111111111111111111111111111111111111",
+                                    expectedSender,
+                                    expectedTransfers,
+                                    fetcher: async () =>
+                                        [
+                                            {
+                                                status: "applied",
+                                                sender: { address: CUP_WALLET },
+                                                target: { address: W3 },
+                                                amount: 399_000_000,
+                                            },
+                                        ] as never,
+                                }),
+                        },
+                    ),
+                /Operation doesn't match/,
+            );
+
+            // Clear and confirm valid 400 tez transfer from CUP_WALLET to W3 -> paid!
+            await resolveNeedsReviewPayout("cup", "clear", "Retry with exact 400 tez", W1, {
+                revalidate: noopReval,
+            });
+            await prepareAwardPayout("cup", W1, {
+                revalidate: noopReval,
+                nowMs: () => 1_800_000_000_000,
+            });
+            const paid = await recordPreparedPayout(
+                "cup",
+                "ooCupValidPaid1111111111111111111111111111111111111",
+                W1,
+                {
+                    revalidate: noopReval,
+                    verifyOnChain: async ({ expectedSender, expectedTransfers }) =>
+                        verifyPayoutOperationOnChain({
+                            opHash: "ooCupValidPaid1111111111111111111111111111111111111",
+                            expectedSender,
+                            expectedTransfers,
+                            fetcher: async () =>
+                                [
+                                    {
+                                        status: "applied",
+                                        sender: { address: CUP_WALLET },
+                                        target: { address: W3 },
+                                        amount: CUP_PRIZE_MUTEZ,
+                                    },
+                                ] as never,
+                        }),
+                },
+            );
+            assert.equal(paid.status, "paid");
+            assert.equal(paid.opHash, "ooCupValidPaid1111111111111111111111111111111111111");
+        } finally {
+            if (prevGenuaryWallet === undefined) delete process.env.GENUARY_PAYOUT_WALLET;
+            else process.env.GENUARY_PAYOUT_WALLET = prevGenuaryWallet;
+            if (prevCupWallet === undefined) delete process.env.CUP_PAYOUT_WALLET;
+            else process.env.CUP_PAYOUT_WALLET = prevCupWallet;
+            if (prevAdmin === undefined) delete process.env.ALEATORY_ADMIN_ADDRESS;
+            else process.env.ALEATORY_ADMIN_ADDRESS = prevAdmin;
+            resetAdminStoreForTesting();
+        }
+    });
+
+    await test("Cup console API route files all enforce admin session auth before mutating state", async () => {
+        const { readFileSync } = await import("node:fs");
+        const cupRoutes = [
+            "src/app/api/genuary/cup/ineligible/route.ts",
+            "src/app/api/genuary/cup/links/route.ts",
+            "src/app/api/genuary/cup/disqualified/route.ts",
+            "src/app/api/genuary/cup/excluded/route.ts",
+            "src/app/api/genuary/cup/finalize/route.ts",
+            "src/app/api/genuary/cup/winner/route.ts",
+            "src/app/api/genuary/cup/refresh/route.ts",
+        ];
+        for (const relPath of cupRoutes) {
+            const src = readFileSync(relPath, "utf8");
+            assert.ok(
+                src.includes("getSessionFromCookies"),
+                `${relPath} must check getSessionFromCookies`,
+            );
+            assert.ok(
+                src.includes('session.role !== "admin"'),
+                `${relPath} must enforce admin role`,
+            );
+            assert.ok(src.includes("status: 403"), `${relPath} must return 403 for non-admin`);
         }
     });
 

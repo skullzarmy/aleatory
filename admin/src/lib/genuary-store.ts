@@ -5,6 +5,12 @@
  */
 import { CODE_BLOCKED_GENERATORS } from "@/lib/blocklist";
 import {
+    canonicalWalletPairKey,
+    cupTransactionKey,
+    type CupConsoleInputs,
+    type CupFinalResult,
+} from "@/lib/genuary-cup-core.mjs";
+import {
     GENUARY_START_ISO,
     compareAddresses,
     filterActiveEntriesAt,
@@ -29,6 +35,7 @@ export class StoreUnavailableError extends Error {
 }
 
 export type GenuaryAwardId = "week-1" | "week-2" | "week-3" | "week-4" | "grand";
+export type GenuaryPayoutKey = GenuaryAwardId | "cup";
 
 export interface GenuaryAwardSchedule {
     readonly id: GenuaryAwardId;
@@ -167,6 +174,21 @@ export const GENUARY_STORE_KEYS = {
     },
     get audit() {
         return `${getGenuaryStorePrefix()}audit`;
+    },
+    get cupIneligible() {
+        return `${getGenuaryStorePrefix()}cup-ineligible`;
+    },
+    get cupLinks() {
+        return `${getGenuaryStorePrefix()}cup-links`;
+    },
+    get cupDisqualified() {
+        return `${getGenuaryStorePrefix()}cup-disqualified`;
+    },
+    get cupExcluded() {
+        return `${getGenuaryStorePrefix()}cup-excluded`;
+    },
+    get cupResult() {
+        return `${getGenuaryStorePrefix()}cup-result`;
     },
 };
 
@@ -307,8 +329,39 @@ export interface AuditLogEntry {
     readonly after: unknown;
 }
 
+export interface StoredCupLink {
+    readonly walletA: string;
+    readonly walletB: string;
+    readonly reason: string;
+    readonly addedAt: string;
+    readonly removedAt?: string;
+    readonly removedReason?: string;
+}
+
+export interface StoredCupDisqualification {
+    readonly address: string;
+    readonly reason: string;
+    readonly addedAt: string;
+    readonly removedAt?: string;
+    readonly removedReason?: string;
+}
+
+export interface StoredCupExclusion {
+    readonly key: string;
+    readonly opHash: string;
+    readonly contentIndex?: number | null;
+    readonly reason: string;
+    readonly addedAt: string;
+    readonly removedAt?: string;
+    readonly removedReason?: string;
+}
+
+export type StoredCupFinalResult = CupFinalResult;
+
 const VALID_AWARDS: readonly GenuaryAwardId[] = ["week-1", "week-2", "week-3", "week-4", "grand"];
 const VALID_AWARD_SET = new Set<string>(VALID_AWARDS);
+const VALID_PAYOUT_KEYS: readonly GenuaryPayoutKey[] = [...VALID_AWARDS, "cup"];
+const VALID_PAYOUT_KEY_SET = new Set<string>(VALID_PAYOUT_KEYS);
 const KT1_RE = /^KT1[1-9A-HJ-NP-Za-km-z]{33}$/;
 
 // Process-local fallback for local dev/testing when Upstash Redis is unset.
@@ -833,6 +886,35 @@ export function getPayoutWalletAddress(): string {
     return getPayoutWalletConfig().address;
 }
 
+/**
+ * Resolves the configured Collector's Cup payout wallet (`CUP_PAYOUT_WALLET`),
+ * falling back to `ALEATORY_ADMIN_ADDRESS` only when `CUP_PAYOUT_WALLET` is
+ * unset. Never falls back to `GENUARY_PAYOUT_WALLET` (the Art on Tezos pool),
+ * and errors clearly when `CUP_PAYOUT_WALLET` is invalid.
+ */
+export function getCupPayoutWalletConfig(): PayoutWalletConfig {
+    const configured = process.env.CUP_PAYOUT_WALLET?.trim() ?? "";
+    if (configured) {
+        if (isTezosWalletAddress(configured)) {
+            return { address: configured, source: "env", error: null };
+        }
+        return {
+            address: "",
+            source: "env",
+            error: `CUP_PAYOUT_WALLET ("${configured}") is not a valid Tezos wallet address. Fix the environment variable before preparing or recording Collector's Cup payouts.`,
+        };
+    }
+    const admin = process.env.ALEATORY_ADMIN_ADDRESS?.trim() ?? "";
+    if (admin && isTezosWalletAddress(admin)) {
+        return { address: admin, source: "admin", error: null };
+    }
+    return { address: "", source: "none", error: null };
+}
+
+export function getCupPayoutWalletAddress(): string {
+    return getCupPayoutWalletConfig().address;
+}
+
 export async function revalidatePublicGenuary(): Promise<void> {
     const siteUrl = process.env.ALEATORY_SITE_URL?.trim().replace(/\/+$/, "");
     const token = process.env.REVALIDATE_TOKEN?.trim();
@@ -1070,11 +1152,12 @@ export async function savePick(award: GenuaryAwardId, pick: StoredPick): Promise
     await hsetField(GENUARY_STORE_KEYS.picks, award, pick);
 }
 
-export async function getAllPayouts(): Promise<Partial<Record<GenuaryAwardId, StoredPayout>>> {
+export async function getAllPayouts(): Promise<Partial<Record<GenuaryPayoutKey, StoredPayout>>> {
     const raw = await hgetAll(GENUARY_STORE_KEYS.payouts);
-    const out: Partial<Record<GenuaryAwardId, StoredPayout>> = {};
+    const out: Partial<Record<GenuaryPayoutKey, StoredPayout>> = {};
     for (const [award, p] of Object.entries(raw)) {
-        if (!VALID_AWARD_SET.has(award) || !isRecord(p) || !Array.isArray(p.transfers)) continue;
+        if (!VALID_PAYOUT_KEY_SET.has(award) || !isRecord(p) || !Array.isArray(p.transfers))
+            continue;
         const status: PayoutStatus =
             p.status === "awaiting-signature" ||
             p.status === "confirming" ||
@@ -1083,7 +1166,7 @@ export async function getAllPayouts(): Promise<Partial<Record<GenuaryAwardId, St
             p.status === "cancelled"
                 ? p.status
                 : "paid";
-        out[award as GenuaryAwardId] = {
+        out[award as GenuaryPayoutKey] = {
             ...(p as unknown as StoredPayout),
             status,
         };
@@ -1091,7 +1174,7 @@ export async function getAllPayouts(): Promise<Partial<Record<GenuaryAwardId, St
     return out;
 }
 
-export async function savePayout(award: GenuaryAwardId, payout: StoredPayout): Promise<void> {
+export async function savePayout(award: GenuaryPayoutKey, payout: StoredPayout): Promise<void> {
     await hsetField(GENUARY_STORE_KEYS.payouts, award, payout);
 }
 
@@ -1100,7 +1183,7 @@ export async function savePayout(award: GenuaryAwardId, payout: StoredPayout): P
  * `prepare` calls cannot both claim the same award.
  */
 export async function mutatePayout<R>(
-    award: GenuaryAwardId,
+    award: GenuaryPayoutKey,
     mutator: (
         current: StoredPayout | null,
     ) => Promise<{ next: StoredPayout; result: R }> | { next: StoredPayout; result: R },
@@ -1137,7 +1220,7 @@ export async function mutatePayout<R>(
     throw new StoreUnavailableError(STORE_UNAVAILABLE_MESSAGE);
 }
 
-export async function deletePayout(award: GenuaryAwardId): Promise<void> {
+export async function deletePayout(award: GenuaryPayoutKey): Promise<void> {
     await hdelField(GENUARY_STORE_KEYS.payouts, award);
 }
 
@@ -1564,4 +1647,363 @@ export async function appendAuditLog(entry: Omit<AuditLogEntry, "at">): Promise<
     const list = memLists.get(GENUARY_STORE_KEYS.audit) ?? [];
     list.unshift(serialized);
     memLists.set(GENUARY_STORE_KEYS.audit, list);
+}
+
+// ---------------------------------------------------------------------------
+// Collector's Cup store operations
+// ---------------------------------------------------------------------------
+
+/** Persists the active Cup payout wallet address in Redis so the public site can display it. */
+export async function syncPublishedCupPayoutWallet(): Promise<void> {
+    const addr = getCupPayoutWalletAddress();
+    if (!addr) return;
+    await hsetField(GENUARY_STORE_KEYS.cupResult, "payout-wallet", addr);
+}
+
+export async function getCupIneligibleAdditions(): Promise<Record<string, StoredIneligibleEntry>> {
+    const raw = await hgetAll(GENUARY_STORE_KEYS.cupIneligible);
+    const out: Record<string, StoredIneligibleEntry> = {};
+    for (const [addr, v] of Object.entries(raw)) {
+        if (!isTezosWalletAddress(addr) || !isRecord(v) || typeof v.reason !== "string") continue;
+        const periods = parseExclusionPeriods(v, v.reason);
+        const latest = periods[periods.length - 1];
+        out[addr] = {
+            reason: latest?.reason ?? v.reason,
+            addedAt: latest?.addedAt ?? String(v.addedAt ?? ""),
+            ...(latest?.removedAt ? { removedAt: latest.removedAt } : {}),
+            ...(latest?.removedReason ? { removedReason: latest.removedReason } : {}),
+            periods,
+        };
+    }
+    return out;
+}
+
+export async function saveCupIneligibleAddition(
+    address: string,
+    reason: string,
+    addedAtIso?: string,
+): Promise<StoredIneligibleEntry> {
+    const cleanReason = reason.trim();
+    const ts = addedAtIso ?? getGenuaryNow().toISOString();
+    const existing = (await getCupIneligibleAdditions())[address];
+    const prior = existing?.periods ? [...existing.periods] : [];
+    const last = prior[prior.length - 1];
+    let periods: ExclusionPeriod[];
+    if (last && !last.removedAt) {
+        periods = [...prior.slice(0, -1), { ...last, reason: cleanReason }];
+    } else {
+        periods = [...prior, { addedAt: ts, reason: cleanReason }];
+    }
+    const latest = periods[periods.length - 1];
+    const entry: StoredIneligibleEntry = {
+        reason: latest.reason ?? cleanReason,
+        addedAt: latest.addedAt,
+        periods,
+    };
+    await hsetField(GENUARY_STORE_KEYS.cupIneligible, address, entry);
+    return entry;
+}
+
+export async function markCupIneligibleRemoved(
+    address: string,
+    removedReason: string,
+    removedAtIso?: string,
+): Promise<StoredIneligibleEntry | null> {
+    const existing = (await getCupIneligibleAdditions())[address];
+    if (!existing) return null;
+    const ts = removedAtIso ?? getGenuaryNow().toISOString();
+    const cleanReason = removedReason.trim() || "Removed";
+    const prior = existing.periods
+        ? [...existing.periods]
+        : [
+              {
+                  addedAt: existing.addedAt,
+                  reason: existing.reason,
+                  ...(existing.removedAt ? { removedAt: existing.removedAt } : {}),
+                  ...(existing.removedReason ? { removedReason: existing.removedReason } : {}),
+              },
+          ];
+    let closedIdx = -1;
+    for (let i = prior.length - 1; i >= 0; i--) {
+        if (!prior[i].removedAt) {
+            closedIdx = i;
+            break;
+        }
+    }
+    if (closedIdx >= 0) {
+        prior[closedIdx] = {
+            ...prior[closedIdx],
+            removedAt: ts,
+            removedReason: cleanReason,
+        };
+    }
+    const latest = prior[prior.length - 1];
+    const updated: StoredIneligibleEntry = {
+        reason: latest?.reason ?? existing.reason,
+        addedAt: latest?.addedAt ?? existing.addedAt,
+        removedAt: latest?.removedAt ?? ts,
+        removedReason: latest?.removedReason ?? cleanReason,
+        periods: prior,
+    };
+    await hsetField(GENUARY_STORE_KEYS.cupIneligible, address, updated);
+    return updated;
+}
+
+export async function getCupLinks(): Promise<Record<string, StoredCupLink>> {
+    const raw = await hgetAll(GENUARY_STORE_KEYS.cupLinks);
+    const out: Record<string, StoredCupLink> = {};
+    for (const [key, v] of Object.entries(raw)) {
+        if (
+            !isRecord(v) ||
+            typeof v.walletA !== "string" ||
+            typeof v.walletB !== "string" ||
+            typeof v.reason !== "string" ||
+            typeof v.addedAt !== "string"
+        ) {
+            continue;
+        }
+        out[key] = {
+            walletA: v.walletA,
+            walletB: v.walletB,
+            reason: v.reason,
+            addedAt: v.addedAt,
+            ...(typeof v.removedAt === "string" ? { removedAt: v.removedAt } : {}),
+            ...(typeof v.removedReason === "string" ? { removedReason: v.removedReason } : {}),
+        };
+    }
+    return out;
+}
+
+export async function saveCupLink(
+    walletA: string,
+    walletB: string,
+    reason: string,
+    addedAtIso?: string,
+): Promise<StoredCupLink> {
+    const pairKey = canonicalWalletPairKey(walletA, walletB);
+    const [a, b] = pairKey.split("|");
+    const entry: StoredCupLink = {
+        walletA: a,
+        walletB: b,
+        reason: reason.trim(),
+        addedAt: addedAtIso ?? getGenuaryNow().toISOString(),
+    };
+    await hsetField(GENUARY_STORE_KEYS.cupLinks, pairKey, entry);
+    return entry;
+}
+
+export async function markCupLinkRemoved(
+    walletA: string,
+    walletB: string,
+    removedReason: string,
+    removedAtIso?: string,
+): Promise<StoredCupLink | null> {
+    const pairKey = canonicalWalletPairKey(walletA, walletB);
+    const existing = (await getCupLinks())[pairKey];
+    if (!existing) return null;
+    const updated: StoredCupLink = {
+        ...existing,
+        removedAt: removedAtIso ?? getGenuaryNow().toISOString(),
+        removedReason: removedReason.trim() || "Unlinked",
+    };
+    await hsetField(GENUARY_STORE_KEYS.cupLinks, pairKey, updated);
+    return updated;
+}
+
+export async function getCupDisqualifications(): Promise<
+    Record<string, StoredCupDisqualification>
+> {
+    const raw = await hgetAll(GENUARY_STORE_KEYS.cupDisqualified);
+    const out: Record<string, StoredCupDisqualification> = {};
+    for (const [addr, v] of Object.entries(raw)) {
+        if (
+            !isTezosWalletAddress(addr) ||
+            !isRecord(v) ||
+            typeof v.reason !== "string" ||
+            typeof v.addedAt !== "string"
+        ) {
+            continue;
+        }
+        out[addr] = {
+            address: addr,
+            reason: v.reason,
+            addedAt: v.addedAt,
+            ...(typeof v.removedAt === "string" ? { removedAt: v.removedAt } : {}),
+            ...(typeof v.removedReason === "string" ? { removedReason: v.removedReason } : {}),
+        };
+    }
+    return out;
+}
+
+export async function saveCupDisqualification(
+    address: string,
+    reason: string,
+    addedAtIso?: string,
+): Promise<StoredCupDisqualification> {
+    const entry: StoredCupDisqualification = {
+        address,
+        reason: reason.trim(),
+        addedAt: addedAtIso ?? getGenuaryNow().toISOString(),
+    };
+    await hsetField(GENUARY_STORE_KEYS.cupDisqualified, address, entry);
+    return entry;
+}
+
+export async function markCupDisqualificationRemoved(
+    address: string,
+    removedReason: string,
+    removedAtIso?: string,
+): Promise<StoredCupDisqualification | null> {
+    const existing = (await getCupDisqualifications())[address];
+    if (!existing) return null;
+    const updated: StoredCupDisqualification = {
+        ...existing,
+        removedAt: removedAtIso ?? getGenuaryNow().toISOString(),
+        removedReason: removedReason.trim() || "Reinstated",
+    };
+    await hsetField(GENUARY_STORE_KEYS.cupDisqualified, address, updated);
+    return updated;
+}
+
+export async function getCupExclusions(): Promise<Record<string, StoredCupExclusion>> {
+    const raw = await hgetAll(GENUARY_STORE_KEYS.cupExcluded);
+    const out: Record<string, StoredCupExclusion> = {};
+    for (const [key, v] of Object.entries(raw)) {
+        if (
+            !isRecord(v) ||
+            typeof v.opHash !== "string" ||
+            typeof v.reason !== "string" ||
+            typeof v.addedAt !== "string"
+        ) {
+            continue;
+        }
+        const contentIndex =
+            typeof v.contentIndex === "number" && Number.isInteger(v.contentIndex)
+                ? v.contentIndex
+                : null;
+        out[key] = {
+            key: cupTransactionKey(v.opHash, contentIndex),
+            opHash: v.opHash,
+            contentIndex,
+            reason: v.reason,
+            addedAt: v.addedAt,
+            ...(typeof v.removedAt === "string" ? { removedAt: v.removedAt } : {}),
+            ...(typeof v.removedReason === "string" ? { removedReason: v.removedReason } : {}),
+        };
+    }
+    return out;
+}
+
+export async function saveCupExclusion(
+    opHash: string,
+    contentIndex: number | null,
+    reason: string,
+    addedAtIso?: string,
+): Promise<StoredCupExclusion> {
+    const cleanOp = opHash.trim();
+    const key = cupTransactionKey(cleanOp, contentIndex);
+    const entry: StoredCupExclusion = {
+        key,
+        opHash: cleanOp,
+        contentIndex,
+        reason: reason.trim(),
+        addedAt: addedAtIso ?? getGenuaryNow().toISOString(),
+    };
+    await hsetField(GENUARY_STORE_KEYS.cupExcluded, key, entry);
+    return entry;
+}
+
+export async function markCupExclusionRemoved(
+    key: string,
+    removedReason: string,
+    removedAtIso?: string,
+): Promise<StoredCupExclusion | null> {
+    const existing = (await getCupExclusions())[key];
+    if (!existing) return null;
+    const updated: StoredCupExclusion = {
+        ...existing,
+        removedAt: removedAtIso ?? getGenuaryNow().toISOString(),
+        removedReason: removedReason.trim() || "Restored",
+    };
+    await hsetField(GENUARY_STORE_KEYS.cupExcluded, key, updated);
+    return updated;
+}
+
+export async function getCupFinalResult(): Promise<StoredCupFinalResult | null> {
+    const raw = await hgetFieldRaw(GENUARY_STORE_KEYS.cupResult, "final");
+    if (!raw) return null;
+    const parsed = parseJsonSafe(raw);
+    if (!isRecord(parsed) || parsed.finalized !== true || !Array.isArray(parsed.standings)) {
+        return null;
+    }
+    return parsed as unknown as StoredCupFinalResult;
+}
+
+export async function saveCupFinalResult(result: StoredCupFinalResult): Promise<void> {
+    await hsetField(GENUARY_STORE_KEYS.cupResult, "final", result);
+}
+
+/** Atomic HSETNX freeze for the finalized Collector's Cup result. */
+export async function saveCupFinalResultIfAbsent(result: StoredCupFinalResult): Promise<boolean> {
+    return hsetFieldNx(GENUARY_STORE_KEYS.cupResult, "final", result);
+}
+
+export async function deleteCupFinalResult(): Promise<void> {
+    await hdelField(GENUARY_STORE_KEYS.cupResult, "final");
+}
+
+export async function getCupConsoleInputs(): Promise<CupConsoleInputs> {
+    const [blocklist, genuaryIneligible, cupIneligibleMap, linksMap, disqualifiedMap, excludedMap] =
+        await Promise.all([
+            getEffectiveBlocklistEntries(),
+            getEffectiveIneligibleEntries(),
+            getCupIneligibleAdditions(),
+            getCupLinks(),
+            getCupDisqualifications(),
+            getCupExclusions(),
+        ]);
+
+    return {
+        blocklist,
+        genuaryIneligible: genuaryIneligible.map((e) => ({
+            address: e.address,
+            reason: e.reason,
+            source: e.source,
+            addedAt: e.addedAt,
+            removedAt: e.removedAt ?? null,
+        })),
+        cupIneligible: Object.entries(cupIneligibleMap)
+            .sort(([a], [b]) => compareAddresses(a, b))
+            .map(([address, e]) => ({
+                address,
+                reason: e.reason,
+                source: "cup" as const,
+                addedAt: e.addedAt,
+                removedAt: e.removedAt ?? null,
+                periods: e.periods?.map((p) => ({
+                    addedAt: p.addedAt,
+                    removedAt: p.removedAt ?? null,
+                })),
+            })),
+        links: Object.values(linksMap).map((l) => ({
+            walletA: l.walletA,
+            walletB: l.walletB,
+            reason: l.reason,
+            addedAt: l.addedAt,
+            removedAt: l.removedAt ?? null,
+        })),
+        disqualified: Object.values(disqualifiedMap).map((d) => ({
+            address: d.address,
+            reason: d.reason,
+            addedAt: d.addedAt,
+            removedAt: d.removedAt ?? null,
+        })),
+        excluded: Object.values(excludedMap).map((e) => ({
+            opHash: e.opHash,
+            contentIndex: e.contentIndex ?? null,
+            reason: e.reason,
+            addedAt: e.addedAt,
+            removedAt: e.removedAt ?? null,
+        })),
+    };
 }

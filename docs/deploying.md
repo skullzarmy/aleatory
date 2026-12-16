@@ -84,8 +84,11 @@ Genuary 2027 adds a store and a cache purge. The public site needs
 (the same value as its admin console's), plus `NETLIFY_SITE_ID` and
 `NETLIFY_PURGE_TOKEN` for edge purges. The admin console refuses to start in
 production, deploy previews and branch deploys without the Upstash pair and
-`ADMIN_SESSION_SECRET`; see `admin/.env.example`. To rehearse on a preview, set
-`GENUARY_REHEARSAL_START` in the deploy-preview context only.
+`ADMIN_SESSION_SECRET`; see `admin/.env.example`. Set `GENUARY_PAYOUT_WALLET`
+for Art on Tezos prize payouts and `CUP_PAYOUT_WALLET` for the Collector's Cup
+payout wallet (also optionally set `CUP_PAYOUT_WALLET` on the site to display it
+on `/genuary/cup`). To rehearse on a preview, set `GENUARY_REHEARSAL_START` in
+the deploy-preview context only.
 
 Security headers live in `next.config.ts`, not in `netlify.toml`, because they
 name hosts that are environment variables. A browser enforces the intersection

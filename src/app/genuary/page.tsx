@@ -24,11 +24,19 @@ import {
     type GenuaryAwardId,
 } from "@/lib/genuary";
 import { fetchGenuaryEntries, type GenuaryChainEntry } from "@/lib/genuary-chain";
+import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
+import {
+    activeCupWinner,
+    type CupCountResult,
+    type CupFinalResult,
+} from "@/lib/genuary-cup-core.mjs";
+import { isCupVisible } from "@/lib/genuary-cup-visibility";
 import {
     getAllDrawResults,
     getAllPayouts,
     getAllPicks,
     getGenuaryNow,
+    getGenuaryRehearsalInfo,
     getGenuaryWindowStartIso,
     getPromptsPublishedAt,
     getRevealedPrompts,
@@ -36,7 +44,8 @@ import {
     safePublicRead,
     type StoredPrompt,
 } from "@/lib/genuary-store";
-import { shortAddress } from "@/lib/utils";
+import { resolveNames } from "@/lib/identity";
+import { formatTez, shortAddress } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -93,25 +102,41 @@ export default async function GenuaryPage({
 }) {
     const now = getGenuaryNow();
     const windowStartIso = getGenuaryWindowStartIso();
+    const rehearsal = getGenuaryRehearsalInfo();
+    const clockOffsetMs = rehearsal.active ? now.getTime() - Date.now() : 0;
     const awards = getGenuaryAwardsForWindow(windowStartIso);
     const clock = getGenuaryClockState(now.getTime(), windowStartIso);
     const totalPoolLine = formatTotalPoolLine();
     const dayTag = currentGenuaryDayTag(now.getTime(), windowStartIso);
     const showRules = GENUARY.showRules;
+    const showCup = isCupVisible();
 
     // Before Day 1 UTC: show the pre-event signage page with early prompts section.
     if (clock.phase === "before") {
-        const [promptsRead, publishedRead] = await Promise.all([
+        const [promptsRead, publishedRead, cupState] = await Promise.all([
             safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
             safePublicRead("hub:prompts-published-at", () => getPromptsPublishedAt(), null),
+            showCup ? getCachedCupStandings() : Promise.resolve(null),
         ]);
+        const cupNameMap = cupState
+            ? await resolveNames(cupState.data.standings.slice(0, 3).map((s) => s.wallet)).catch(
+                  () => new Map<string, string>(),
+              )
+            : new Map<string, string>();
         const storeUnavailable = promptsRead.degraded || publishedRead.degraded;
         return (
             <div className="pb-16 sm:pb-20">
                 {storeUnavailable && <EventStoreUnavailableNotice />}
-                <GenuaryHero />
+                <GenuaryHero windowStartIso={windowStartIso} clockOffsetMs={clockOffsetMs} />
                 <WhoItsForSection />
                 <PrizesSection totalPoolLine={totalPoolLine} showRules={showRules} />
+                {showCup && cupState && (
+                    <CollectorsCupSection
+                        count={cupState.data}
+                        finalResult={cupState.finalResult}
+                        nameMap={cupNameMap}
+                    />
+                )}
                 <HowToEnter dayTag={dayTag} />
                 <PreEventPromptsSection
                     prompts={promptsRead.data}
@@ -133,6 +158,7 @@ export default async function GenuaryPage({
         resultsRead,
         picksRead,
         payoutsRead,
+        cupState,
     ] = await Promise.all([
         searchParams,
         safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
@@ -141,7 +167,18 @@ export default async function GenuaryPage({
         safePublicRead("hub:results", () => getAllDrawResults(), {}),
         safePublicRead("hub:picks", () => getAllPicks(), {}),
         safePublicRead("hub:payouts", () => getAllPayouts(), {}),
+        showCup ? getCachedCupStandings() : Promise.resolve(null),
     ]);
+    const cupNameMap = cupState
+        ? await resolveNames(
+              [
+                  ...(cupState.finalResult && activeCupWinner(cupState.finalResult)
+                      ? [activeCupWinner(cupState.finalResult)!.wallet]
+                      : []),
+                  ...cupState.data.standings.slice(0, 3).map((s) => s.wallet),
+              ].filter(Boolean),
+          ).catch(() => new Map<string, string>())
+        : new Map<string, string>();
     const storeUnavailable =
         promptsRead.degraded ||
         publishedRead.degraded ||
@@ -506,10 +543,94 @@ export default async function GenuaryPage({
             <ParticipationTracker />
             <HowToEnter dayTag={dayTag} />
             <PrizesSection totalPoolLine={totalPoolLine} showRules={showRules} />
+            {showCup && cupState && (
+                <CollectorsCupSection
+                    count={cupState.data}
+                    finalResult={cupState.finalResult}
+                    nameMap={cupNameMap}
+                />
+            )}
             <GenuaryFaq showRules={showRules} />
             <OpenByDesignSection showChangesLink />
             <CreditsSection />
         </div>
+    );
+}
+
+function CollectorsCupSection({
+    count,
+    finalResult,
+    nameMap,
+}: {
+    count: CupCountResult;
+    finalResult: CupFinalResult | null;
+    nameMap: ReadonlyMap<string, string>;
+}) {
+    const winner = finalResult ? activeCupWinner(finalResult) : null;
+    const topThree = count.standings.slice(0, 3);
+
+    return (
+        <section
+            id="collectors-cup"
+            aria-labelledby="genuary-cup-heading"
+            className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
+        >
+            <div className="rounded-2xl border border-border bg-card-background p-6 sm:p-8">
+                <h2
+                    id="genuary-cup-heading"
+                    className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+                >
+                    Collector&apos;s Cup
+                </h2>
+                <p className="mt-2 text-base text-muted-foreground">
+                    400 tez to the top Genuary collector, sponsored by FAFOlab.
+                </p>
+
+                {finalResult && winner ? (
+                    <p className="mt-5 text-lg font-semibold text-foreground">
+                        {nameMap.get(winner.wallet) || shortAddress(winner.wallet)} won the
+                        Collector&apos;s Cup.
+                    </p>
+                ) : topThree.length === 0 ? (
+                    <p className="mt-5 text-sm text-muted-foreground">
+                        Nothing counted yet. The first mint of a Genuary piece starts the board.
+                    </p>
+                ) : (
+                    <ol className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        {topThree.map((row) => (
+                            <li
+                                key={row.wallet}
+                                className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background/60 px-4 py-3 text-sm"
+                            >
+                                <span className="truncate font-medium text-foreground">
+                                    <span className="mr-2 font-mono text-xs text-genuary">
+                                        #{row.rank}
+                                    </span>
+                                    <Link
+                                        href={`/genuary/cup/wallet/${row.wallet}`}
+                                        className="font-mono underline underline-offset-4 hover:text-genuary"
+                                    >
+                                        {nameMap.get(row.wallet) || shortAddress(row.wallet)}
+                                    </Link>
+                                </span>
+                                <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-foreground">
+                                    {formatTez(Number(row.totalMutez))} ꜩ
+                                </span>
+                            </li>
+                        ))}
+                    </ol>
+                )}
+
+                <div className="mt-5">
+                    <Link
+                        href="/genuary/cup"
+                        className="inline-flex min-h-[44px] items-center rounded-md border border-border bg-background px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:border-genuary hover:bg-accent"
+                    >
+                        See the leaderboard
+                    </Link>
+                </div>
+            </div>
+        </section>
     );
 }
 

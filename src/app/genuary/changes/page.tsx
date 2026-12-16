@@ -26,6 +26,17 @@ const ACTION_LABEL: Record<string, string> = {
     "payout.record": "Payout confirmed",
     "payout.resolve": "Payout resolved",
     "prompts.publish": "Prompts published",
+    "cup.ineligible.add": "Cup ineligible added",
+    "cup.ineligible.remove": "Cup ineligible removed",
+    "cup.link": "Wallets linked",
+    "cup.unlink": "Wallets unlinked",
+    "cup.disqualify": "Wallet disqualified",
+    "cup.reinstate": "Wallet reinstated",
+    "cup.exclude": "Transaction excluded",
+    "cup.restore": "Transaction restored",
+    "cup.finalize": "Collector's Cup finalized",
+    "cup.reopen": "Collector's Cup reopened",
+    "cup.forfeit": "Collector's Cup passed",
 };
 
 export default async function GenuaryChangesPage() {

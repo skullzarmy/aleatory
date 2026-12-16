@@ -11,21 +11,25 @@ const pad2 = (n: number) => String(n).padStart(2, "0");
  */
 export function GenuaryCountdown({
     onClockChange,
+    windowStartIso = GENUARY.startsAtIso,
+    clockOffsetMs = 0,
 }: {
     onClockChange?: (state: GenuaryClockState) => void;
+    windowStartIso?: string;
+    clockOffsetMs?: number;
 } = {}) {
     const [clock, setClock] = useState<GenuaryClockState | null>(null);
 
     useEffect(() => {
         const update = () => {
-            const next = getGenuaryClockState(Date.now());
+            const next = getGenuaryClockState(Date.now() + clockOffsetMs, windowStartIso);
             setClock(next);
             onClockChange?.(next);
         };
         update();
         const timer = window.setInterval(update, 15_000);
         return () => window.clearInterval(timer);
-    }, [onClockChange]);
+    }, [onClockChange, windowStartIso, clockOffsetMs]);
 
     if (clock === null) {
         return (

@@ -19,7 +19,13 @@ const INITIAL_SEED = hashSeed("aleatory-genuary-2027-hero");
 // 30fps keeps slow orbital drift smooth while leaving mobile main-thread headroom.
 const FRAME_INTERVAL_MS = 33;
 
-export function GenuaryHero() {
+export function GenuaryHero({
+    windowStartIso = GENUARY.startsAtIso,
+    clockOffsetMs = 0,
+}: {
+    windowStartIso?: string;
+    clockOffsetMs?: number;
+} = {}) {
     const containerRef = useRef<HTMLElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [seed, setSeed] = useState<number>(INITIAL_SEED);
@@ -206,7 +212,11 @@ export function GenuaryHero() {
                         </p>
 
                         <div className="mt-6">
-                            <GenuaryCountdown onClockChange={handleClockChange} />
+                            <GenuaryCountdown
+                                onClockChange={handleClockChange}
+                                windowStartIso={windowStartIso}
+                                clockOffsetMs={clockOffsetMs}
+                            />
                         </div>
 
                         <div className="mt-7 flex flex-wrap items-center gap-3">
