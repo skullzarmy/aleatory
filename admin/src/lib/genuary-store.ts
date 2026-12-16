@@ -1948,6 +1948,44 @@ export async function saveCupFinalResultIfAbsent(result: StoredCupFinalResult): 
     return hsetFieldNx(GENUARY_STORE_KEYS.cupResult, "final", result);
 }
 
+/**
+ * Atomic compare-and-set update for the finalized Collector's Cup result so
+ * concurrent console actions (such as confirming eligibility and passing to
+ * the next wallet) cannot silently overwrite each other.
+ */
+export async function mutateCupFinalResult<R>(
+    mutator: (
+        current: StoredCupFinalResult | null,
+    ) =>
+        | Promise<{ next: StoredCupFinalResult; result: R }>
+        | { next: StoredCupFinalResult; result: R },
+    maxRetries = 8,
+): Promise<{
+    readonly before: StoredCupFinalResult | null;
+    readonly after: StoredCupFinalResult;
+    readonly result: R;
+}> {
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+        const expectedRaw = await hgetFieldRaw(GENUARY_STORE_KEYS.cupResult, "final");
+        const parsed = expectedRaw ? parseJsonSafe(expectedRaw) : null;
+        const current =
+            isRecord(parsed) && parsed.finalized === true && Array.isArray(parsed.standings)
+                ? (parsed as unknown as StoredCupFinalResult)
+                : null;
+        const { next, result } = await mutator(current);
+        const ok = await hsetFieldCas(
+            GENUARY_STORE_KEYS.cupResult,
+            "final",
+            expectedRaw,
+            JSON.stringify(next),
+        );
+        if (ok) {
+            return { before: current, after: next, result };
+        }
+    }
+    throw new StoreUnavailableError(STORE_UNAVAILABLE_MESSAGE);
+}
+
 export async function deleteCupFinalResult(): Promise<void> {
     await hdelField(GENUARY_STORE_KEYS.cupResult, "final");
 }

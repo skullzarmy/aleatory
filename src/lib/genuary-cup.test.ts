@@ -10,8 +10,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GET as getClockRoute } from "@/app/api/genuary/clock/route";
-import GenuaryRulesPage, { isGenuaryRulesVisible } from "@/app/genuary/rules/page";
+import GenuaryRulesPage from "@/app/genuary/rules/page";
 import { applyGenuaryPrefill, GENUARY, genuaryPrefillDay } from "./genuary";
+import { resetCupStandingsCacheForTesting, resolveCachedCupStandings } from "./genuary-cup-chain";
 import {
     activeCupWinner,
     canonicalWalletPairKey,
@@ -22,6 +23,7 @@ import {
     CUP_PRIZE_TEZ,
     cupAnnounceDateIso,
     type CupConsoleInputs,
+    type CupFinalResult,
     type CupGeneratorInput,
     type CupRawTransaction,
 } from "./genuary-cup-core.mjs";
@@ -752,7 +754,6 @@ async function run() {
             process.env.GENUARY_REHEARSAL_START = "2026-12-01";
             process.env.GENUARY_REHEARSAL_DATE = "2026-12-10T12:00:00Z";
             assert.equal(isRulesVisible(), false);
-            assert.equal(isGenuaryRulesVisible(), false);
             assert.equal(isCupVisible(), false);
 
             let threwNotFound = false;
@@ -780,7 +781,6 @@ async function run() {
             // In deploy-preview with rehearsal settings, rules, cup, and clock activate.
             process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";
             assert.equal(isRulesVisible(), true);
-            assert.equal(isGenuaryRulesVisible(), true);
             assert.equal(isCupVisible(), true);
             const rendered = GenuaryRulesPage();
             assert.ok(rendered, "GenuaryRulesPage should render on rehearsal deploy");
@@ -1020,6 +1020,129 @@ async function run() {
             },
         );
         assert.equal(cmp.matches, true);
+    });
+
+    await test("resolveCachedCupStandings never recounts on degraded inputsRead or degraded finalRead", async () => {
+        resetCupStandingsCacheForTesting();
+        const win = "2027-01-01T00:00:00.000Z";
+        const goodLive = computeCollectorsCup({
+            windowStartIso: win,
+            stateLevel: 500,
+            generators: [
+                { address: G_ONE, name: "Gen 1", creators: [W_CREATOR], blocklisted: false },
+            ],
+            transactions: [
+                {
+                    wallet: W_ALICE,
+                    generator: G_ONE,
+                    tokenId: "1",
+                    kind: "mint",
+                    amountMutez: "5000000",
+                    feesMutez: "100000",
+                    opHash: "ooLiveDegrade11111111111111111111111111111111111111",
+                    opId: 1,
+                    contentIndex: 0,
+                    level: 400,
+                    timestamp: "2027-01-02T00:00:00Z",
+                },
+            ],
+            chainTransfers: [],
+            consoleInputs: {},
+        });
+
+        // 1. Cold degraded inputsRead skips live compute and returns empty fallback.
+        let liveCalls = 0;
+        const coldDegraded = await resolveCachedCupStandings({
+            windowStartIso: win,
+            readFinal: async () => ({ data: null, degraded: false }),
+            readInputs: async () => ({ data: {}, degraded: true }),
+            readLive: async () => {
+                liveCalls++;
+                return { data: goodLive, degraded: false };
+            },
+        });
+        assert.equal(liveCalls, 0, "must not run live recount when inputsRead is degraded");
+        assert.equal(coldDegraded.degraded, true);
+        assert.equal(coldDegraded.data.standings.length, 0);
+
+        // 2. Warm live result, then degraded inputsRead serves last good live result without recounting.
+        const warm = await resolveCachedCupStandings({
+            windowStartIso: win,
+            readFinal: async () => ({ data: null, degraded: false }),
+            readInputs: async () => ({ data: {}, degraded: false }),
+            readLive: async () => {
+                liveCalls++;
+                return { data: goodLive, degraded: false };
+            },
+        });
+        assert.equal(liveCalls, 1);
+        assert.equal(warm.degraded, false);
+        assert.equal(warm.data.standings.length, 1);
+
+        const warmDegraded = await resolveCachedCupStandings({
+            windowStartIso: win,
+            readFinal: async () => ({ data: null, degraded: false }),
+            readInputs: async () => ({ data: {}, degraded: true }),
+            readLive: async () => {
+                liveCalls++;
+                return { data: goodLive, degraded: false };
+            },
+        });
+        assert.equal(liveCalls, 1, "degraded inputsRead must not trigger another live recount");
+        assert.equal(warmDegraded.degraded, true);
+        assert.equal(warmDegraded.data.standings[0]?.wallet, W_ALICE);
+
+        // 3. Finalized read caches the final result; a subsequent degraded finalRead serves it instead of live recount.
+        const finalRec: CupFinalResult = {
+            ...goodLive,
+            stateLevel: 999,
+            finalized: true,
+            finalizedAt: "2027-02-01T00:10:00Z",
+            finalizedBy: W_CREATOR,
+            eligibilityConfirmedAt: null,
+            eligibilityConfirmedNote: null,
+            eligibilityConfirmedBy: null,
+            forfeits: [],
+            payoutWallet: null,
+        };
+        const firstFinal = await resolveCachedCupStandings({
+            windowStartIso: win,
+            readFinal: async () => ({ data: finalRec, degraded: false }),
+        });
+        assert.equal(firstFinal.finalResult?.stateLevel, 999);
+        assert.equal(firstFinal.degraded, false);
+
+        const degradedFinal = await resolveCachedCupStandings({
+            windowStartIso: win,
+            readFinal: async () => ({ data: null, degraded: true }),
+            readLive: async () => {
+                liveCalls++;
+                return { data: goodLive, degraded: false };
+            },
+        });
+        assert.equal(liveCalls, 1, "degraded finalRead must not fall back to a live recount");
+        assert.equal(degradedFinal.degraded, true);
+        assert.equal(degradedFinal.finalResult?.stateLevel, 999);
+        assert.equal(degradedFinal.data.standings[0]?.wallet, W_ALICE);
+        resetCupStandingsCacheForTesting();
+    });
+
+    await test("scripts/check-env.mjs rejects a malformed CUP_PAYOUT_WALLET value", async () => {
+        let failed = false;
+        let output = "";
+        try {
+            execFileSync("node", ["scripts/check-env.mjs"], {
+                env: { ...process.env, CUP_PAYOUT_WALLET: "not-a-tezos-address" },
+                encoding: "utf8",
+                stdio: ["ignore", "pipe", "pipe"],
+            });
+        } catch (err) {
+            failed = true;
+            const e = err as { stdout?: string; stderr?: string };
+            output = `${e.stdout ?? ""}${e.stderr ?? ""}`;
+        }
+        assert.equal(failed, true, "check-env.mjs must fail on malformed CUP_PAYOUT_WALLET");
+        assert.ok(output.includes("CUP_PAYOUT_WALLET"));
     });
 
     console.log(

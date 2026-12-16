@@ -1479,6 +1479,80 @@ async function run() {
         }
     });
 
+    await test("confirmCupWinnerEligibility and passCupWinnerToNext use CAS so concurrent actions never overwrite each other", async () => {
+        resetAdminStoreForTesting();
+        const noopReval = async () => {};
+        try {
+            const count = {
+                windowStartIso: "2027-01-01T00:00:00.000Z",
+                windowEndIso: "2027-02-01T00:00:00.000Z",
+                stateLevel: 999999,
+                inputsHash: "abc123",
+                standings: [
+                    {
+                        rank: 1,
+                        wallet: W2,
+                        totalMutez: "50000000",
+                        countedCount: 2,
+                        reachedAt: "2027-01-10T00:00:00Z",
+                        reachedOpId: 10,
+                    },
+                    {
+                        rank: 2,
+                        wallet: W3,
+                        totalMutez: "30000000",
+                        countedCount: 1,
+                        reachedAt: "2027-01-11T00:00:00Z",
+                        reachedOpId: 11,
+                    },
+                ],
+                counted: [],
+                excluded: [],
+                chainLinks: [],
+            };
+            await finalizeCollectorsCup(W1, {
+                checkFinality: async () => ({
+                    settled: true as const,
+                    headLevel: 1000010,
+                    seedBlock: {
+                        level: 1000000,
+                        hash: "BLCupCas1111111111111111111111111111111111111111111",
+                        timestamp: "2027-02-01T00:00:05Z",
+                    },
+                }),
+                computeCup: async () => count,
+                revalidate: noopReval,
+            });
+
+            // Start confirm for W2, pause before CAS write, and run pass-to-next concurrently.
+            let injectedPass = false;
+            await assert.rejects(
+                () =>
+                    confirmCupWinnerEligibility("Verified W2", W1, {
+                        revalidate: noopReval,
+                        beforeWrite: async () => {
+                            if (!injectedPass) {
+                                injectedPass = true;
+                                await passCupWinnerToNext("W2 did not respond", W1, {
+                                    revalidate: noopReval,
+                                });
+                            }
+                        },
+                    }),
+                /active Collector's Cup winner changed/,
+            );
+
+            // Stored final result must preserve the forfeit (active winner W3) with eligibility unconfirmed!
+            const stored = await getCupFinalResult();
+            assert.ok(stored);
+            assert.equal(stored.forfeits?.length, 1);
+            assert.equal(stored.forfeits?.[0]?.wallet, W2);
+            assert.equal(stored.eligibilityConfirmedAt, null);
+        } finally {
+            resetAdminStoreForTesting();
+        }
+    });
+
     await test("Cup console API route files all enforce admin session auth before mutating state", async () => {
         const { readFileSync } = await import("node:fs");
         const cupRoutes = [

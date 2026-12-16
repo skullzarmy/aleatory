@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DocPage } from "@/components/docs/DocPage";
-import { GENUARY } from "@/lib/genuary";
-import { getGenuaryRehearsalInfo } from "@/lib/genuary-store";
+import { isRulesVisible } from "@/lib/genuary-cup-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -18,12 +17,8 @@ export const metadata: Metadata = {
     },
 };
 
-export function isGenuaryRulesVisible(): boolean {
-    return GENUARY.showRules || getGenuaryRehearsalInfo().active;
-}
-
 export default function GenuaryRulesPage() {
-    if (!isGenuaryRulesVisible()) notFound();
+    if (!isRulesVisible()) notFound();
     return (
         <DocPage file="genuary/rules.md">
             <Link href="/genuary" className="underline hover:text-foreground">

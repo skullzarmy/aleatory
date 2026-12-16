@@ -484,16 +484,47 @@ export async function computeLiveCollectorsCup(options?: {
     });
 }
 
+const lastGoodFinalByWindow = new Map<string, CupFinalResult>();
+const lastGoodLiveByWindow = new Map<string, CupCountResult>();
+
+/** Reset in-process last-good Cup caches (tests only). */
+export function resetCupStandingsCacheForTesting(): void {
+    lastGoodFinalByWindow.clear();
+    lastGoodLiveByWindow.clear();
+}
+
+export interface CupStandingsDeps {
+    readonly windowStartIso?: string;
+    readonly readFinal?: () => Promise<{
+        readonly data: CupFinalResult | null;
+        readonly degraded: boolean;
+    }>;
+    readonly readInputs?: () => Promise<{
+        readonly data: CupConsoleInputs;
+        readonly degraded: boolean;
+    }>;
+    readonly readLive?: (
+        windowStartIso: string,
+        inputsHash: string,
+        consoleInputs: CupConsoleInputs,
+        fallback: CupCountResult,
+    ) => Promise<{ readonly data: CupCountResult; readonly degraded: boolean }>;
+}
+
 /**
- * Cached live courtesy standings for public site pages.
- * Serves the last good result when TzKT is slow or unreachable.
+ * Resolves Collector's Cup standings while preserving degraded-store safety:
+ * - A degraded read of the final result serves the last cached final result
+ *   (or last good live result / empty fallback) and never falls back to a live
+ *   recount that could replace a finalized result.
+ * - A degraded read of console inputs skips recomputation so ineligible,
+ *   disqualified, or excluded wallets cannot appear under an empty exclusion set.
  */
-export async function getCachedCupStandings(): Promise<{
+export async function resolveCachedCupStandings(deps: CupStandingsDeps = {}): Promise<{
     readonly data: CupCountResult;
     readonly finalResult: CupFinalResult | null;
     readonly degraded: boolean;
 }> {
-    const windowStartIso = getGenuaryWindowStartIso();
+    const windowStartIso = deps.windowStartIso ?? getGenuaryWindowStartIso();
     const emptyFallback = computeCollectorsCup({
         windowStartIso,
         stateLevel: null,
@@ -503,8 +534,12 @@ export async function getCachedCupStandings(): Promise<{
         consoleInputs: {},
     });
 
-    const finalRead = await safePublicRead("cup:final", () => getCupFinalResult(), null);
+    const finalRead = deps.readFinal
+        ? await deps.readFinal()
+        : await safePublicRead("cup:final", () => getCupFinalResult(), null);
+
     if (finalRead.data) {
+        lastGoodFinalByWindow.set(windowStartIso, finalRead.data);
         return {
             data: finalRead.data,
             finalResult: finalRead.data,
@@ -512,32 +547,81 @@ export async function getCachedCupStandings(): Promise<{
         };
     }
 
-    const inputsRead = await safePublicRead("cup:inputs", () => getCupConsoleInputs(), {});
-    const inputsHash = computeCupInputsHash(inputsRead.data);
+    if (finalRead.degraded) {
+        const cachedFinal = lastGoodFinalByWindow.get(windowStartIso);
+        if (cachedFinal) {
+            return {
+                data: cachedFinal,
+                finalResult: cachedFinal,
+                degraded: true,
+            };
+        }
+        return {
+            data: lastGoodLiveByWindow.get(windowStartIso) ?? emptyFallback,
+            finalResult: null,
+            degraded: true,
+        };
+    }
 
-    const liveRead = await safePublicRead(
-        `cup:live:${windowStartIso}`,
-        () =>
-            cacheWrap<CupCountResult>(
-                `genuary:cup:live:${windowStartIso}:${inputsHash}`,
-                () =>
-                    computeLiveCollectorsCup({
-                        windowStartIso,
-                        consoleInputs: inputsRead.data,
-                    }),
-                {
-                    freshMs: 120_000,
-                    l1Ms: 60_000,
-                    redisTtlSec: 600,
-                    staleOk: () => true,
-                },
-            ),
-        emptyFallback,
-    );
+    // Confirmed non-finalized in the store (for example before close or after reopen).
+    lastGoodFinalByWindow.delete(windowStartIso);
+
+    const inputsRead = deps.readInputs
+        ? await deps.readInputs()
+        : await safePublicRead("cup:inputs", () => getCupConsoleInputs(), {});
+
+    if (inputsRead.degraded) {
+        return {
+            data: lastGoodLiveByWindow.get(windowStartIso) ?? emptyFallback,
+            finalResult: null,
+            degraded: true,
+        };
+    }
+
+    const inputsHash = computeCupInputsHash(inputsRead.data);
+    const liveFallback = lastGoodLiveByWindow.get(windowStartIso) ?? emptyFallback;
+
+    const liveRead = deps.readLive
+        ? await deps.readLive(windowStartIso, inputsHash, inputsRead.data, liveFallback)
+        : await safePublicRead(
+              `cup:live:${windowStartIso}`,
+              () =>
+                  cacheWrap<CupCountResult>(
+                      `genuary:cup:live:${windowStartIso}:${inputsHash}`,
+                      () =>
+                          computeLiveCollectorsCup({
+                              windowStartIso,
+                              consoleInputs: inputsRead.data,
+                          }),
+                      {
+                          freshMs: 120_000,
+                          l1Ms: 60_000,
+                          redisTtlSec: 600,
+                          staleOk: () => true,
+                      },
+                  ),
+              liveFallback,
+          );
+
+    if (!liveRead.degraded) {
+        lastGoodLiveByWindow.set(windowStartIso, liveRead.data);
+    }
 
     return {
         data: liveRead.data,
         finalResult: null,
-        degraded: finalRead.degraded || inputsRead.degraded || liveRead.degraded,
+        degraded: liveRead.degraded,
     };
+}
+
+/**
+ * Cached live courtesy standings for public site pages.
+ * Serves the last good result when the store or TzKT is slow or unreachable.
+ */
+export async function getCachedCupStandings(): Promise<{
+    readonly data: CupCountResult;
+    readonly finalResult: CupFinalResult | null;
+    readonly degraded: boolean;
+}> {
+    return resolveCachedCupStandings();
 }
