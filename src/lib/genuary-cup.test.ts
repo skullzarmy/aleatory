@@ -15,6 +15,7 @@ import { GET as getClockRoute } from "@/app/api/genuary/clock/route";
 import { metadata as cupPageMetadata } from "@/app/genuary/cup/page";
 import GenuaryRulesPage from "@/app/genuary/rules/page";
 import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
+import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
 import { CupPodium } from "@/components/genuary/CupPodium";
 import { GenuaryHero } from "@/components/genuary/GenuaryHero";
 import { applyGenuaryPrefill, GENUARY, genuaryPrefillDay } from "./genuary";
@@ -35,6 +36,7 @@ import {
 } from "./genuary-cup-core.mjs";
 import { getCupWindowDates, isCupVisible, isRulesVisible } from "./genuary-cup-visibility";
 import { appendAuditLog, getPublicChangesLog, resetGenuaryStoreForTesting } from "./genuary-store";
+import { shortAddress } from "./utils";
 
 let failures = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -1244,6 +1246,110 @@ async function run() {
         assert.equal(
             cupPageMetadata.description,
             "Win 400 tez in the Genuary 2027 Collector's Cup on Aleatory. Collect Genuary art in January; the top collector takes the prize.",
+        );
+    });
+
+    await test("CollectorsCupStrip renders live (empty & leading) and closing (finalized winner) states and is wired under Today/Closing cards", async () => {
+        const emptyCount = computeCollectorsCup({
+            windowStartIso: "2027-01-01T00:00:00.000Z",
+            stateLevel: null,
+            generators: [],
+            transactions: [],
+            chainTransfers: [],
+            consoleInputs: {},
+        });
+
+        // 1. Live empty state
+        const liveEmpty = renderToStaticMarkup(
+            createElement(CollectorsCupStrip, {
+                count: emptyCount,
+                finalResult: null,
+                nameMap: new Map(),
+            }),
+        );
+        assert.ok(liveEmpty.includes("Collector&#x27;s Cup · 400 tez"));
+        assert.ok(
+            liveEmpty.includes(
+                "The board is wide open. Your first Genuary collect puts you on it.",
+            ),
+        );
+        assert.ok(liveEmpty.includes('href="/genuary/cup"'));
+        assert.ok(liveEmpty.includes("See the leaderboard"));
+
+        // 2. Live leading state (resolved .tez name and short-address fallback)
+        const liveCount = computeCollectorsCup({
+            windowStartIso: "2027-01-01T00:00:00.000Z",
+            stateLevel: 500,
+            generators: [
+                { address: G_ONE, name: "Gen 1", creators: [W_CREATOR], blocklisted: false },
+            ],
+            transactions: [
+                {
+                    wallet: W_ALICE,
+                    generator: G_ONE,
+                    tokenId: "1",
+                    kind: "mint",
+                    amountMutez: "42000000",
+                    feesMutez: "150000",
+                    opHash: "ooStripLead1111111111111111111111111111111111111111",
+                    opId: 1,
+                    contentIndex: 0,
+                    level: 400,
+                    timestamp: "2027-01-05T12:00:00Z",
+                },
+            ],
+            chainTransfers: [],
+            consoleInputs: {},
+        });
+        const liveNamed = renderToStaticMarkup(
+            createElement(CollectorsCupStrip, {
+                count: liveCount,
+                finalResult: null,
+                nameMap: new Map([[W_ALICE, "alice.tez"]]),
+            }),
+        );
+        assert.ok(liveNamed.includes("Leading: alice.tez · 42.15 tez"));
+
+        const liveShort = renderToStaticMarkup(
+            createElement(CollectorsCupStrip, {
+                count: liveCount,
+                finalResult: null,
+                nameMap: new Map(),
+            }),
+        );
+        assert.ok(liveShort.includes(`Leading: ${shortAddress(W_ALICE)} · 42.15 tez`));
+
+        // 3. Closing phase with finalized winner
+        const finalRec: CupFinalResult = {
+            ...liveCount,
+            stateLevel: 999,
+            finalized: true,
+            finalizedAt: "2027-02-01T00:10:00Z",
+            finalizedBy: W_CREATOR,
+            eligibilityConfirmedAt: null,
+            eligibilityConfirmedNote: null,
+            eligibilityConfirmedBy: null,
+            forfeits: [],
+            payoutWallet: null,
+        };
+        const closingWinner = renderToStaticMarkup(
+            createElement(CollectorsCupStrip, {
+                count: finalRec,
+                finalResult: finalRec,
+                nameMap: new Map([[W_ALICE, "alice.tez"]]),
+            }),
+        );
+        assert.ok(closingWinner.includes("alice.tez won the Collector&#x27;s Cup."));
+        assert.equal(closingWinner.includes("Leading:"), false);
+
+        // 4. Verify src/app/genuary/page.tsx renders CollectorsCupStrip directly under GenuaryTodayCard / GenuaryClosingCard gated by showCup
+        const pageSrc = readFileSync("src/app/genuary/page.tsx", "utf8");
+        const closingIdx = pageSrc.indexOf("<GenuaryClosingCard />");
+        const stripIdx = pageSrc.indexOf("<CollectorsCupStrip");
+        const gridIdx = pageSrc.indexOf("<LiveDayGrid");
+        assert.ok(
+            closingIdx > 0 && stripIdx > closingIdx && gridIdx > stripIdx,
+            "CollectorsCupStrip must appear directly under GenuaryTodayCard / GenuaryClosingCard and above LiveDayGrid",
         );
     });
 

@@ -5,6 +5,7 @@ import { AccountLink } from "@/components/account/AccountLink";
 import { AutoList } from "@/components/feed/AutoGrid";
 import { GeneratorCard } from "@/components/generator/GeneratorCard";
 import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
+import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
 import { DayGrid } from "@/components/genuary/DayGrid";
 import { GenuaryFaq } from "@/components/genuary/GenuaryFaq";
 import { GenuaryHero } from "@/components/genuary/GenuaryHero";
@@ -268,6 +269,14 @@ export default async function GenuaryPage({
                 />
             ) : (
                 <GenuaryClosingCard />
+            )}
+
+            {showCup && cupState && (
+                <CollectorsCupStrip
+                    count={cupState.data}
+                    finalResult={cupState.finalResult}
+                    nameMap={cupNameMap}
+                />
             )}
 
             <LiveDayGrid

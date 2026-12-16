@@ -49,12 +49,12 @@ export function CollectorsCupBand({
                             <p className="text-xs font-semibold uppercase tracking-wider text-genuary-soft-foreground">
                                 Collector&apos;s Cup
                             </p>
-                            <p className="mt-2 text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+                            <p className="mt-2 text-[clamp(2.75rem,7.5vw,5.25rem)] font-bold leading-[0.92] tracking-[-0.035em] text-genuary">
                                 400 tez
                             </p>
                             <h2
                                 id="genuary-cup-heading"
-                                className="mt-2 text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+                                className="mt-3 text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
                             >
                                 For the biggest collector of Genuary art.
                             </h2>
