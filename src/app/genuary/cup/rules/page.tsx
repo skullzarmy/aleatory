@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+    RULES_LINK_CLASS as LINK_CLASS,
+    RulesClause as Clause,
+} from "@/components/genuary/RulesClause";
 import { isCupVisible } from "@/lib/genuary-cup-visibility";
 
 export const dynamic = "force-dynamic";
@@ -15,19 +18,6 @@ export const metadata: Metadata = {
 };
 
 const RULES_AS_OF = "December 16, 2026";
-
-const LINK_CLASS = "font-medium text-foreground underline underline-offset-4 hover:text-genuary";
-
-function Clause({ number, children }: { number: string; children: ReactNode }) {
-    return (
-        <li className="flex gap-3">
-            <span className="w-9 shrink-0 pt-0.5 font-mono text-xs font-semibold tabular-nums text-foreground">
-                {number}
-            </span>
-            <div className="min-w-0 flex-1">{children}</div>
-        </li>
-    );
-}
 
 export default function GenuaryCupRulesPage() {
     if (!isCupVisible()) notFound();
