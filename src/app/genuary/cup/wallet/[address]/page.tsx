@@ -99,7 +99,7 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
                     {label} in the Collector&apos;s Cup
                 </h1>
                 <div className="flex flex-wrap items-center gap-3">
-                    <CupAddressDisplay address={address} name={name} href={`/wallet/${address}`} />
+                    <CupAddressDisplay address={address} name={name} linkTarget="wallet" />
                 </div>
                 <p className="text-base font-medium text-foreground">{summaryLine}</p>
                 {degraded && (
@@ -170,7 +170,7 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
                                             </td>
                                             <td className="px-4 py-3 text-xs text-foreground">
                                                 <Link
-                                                    href={`/generator/${tx.generator}`}
+                                                    href={`/generator/${encodeURIComponent(tx.generator)}`}
                                                     className="underline underline-offset-4 hover:text-genuary"
                                                 >
                                                     {tx.generatorName} #{tx.tokenId}
@@ -213,7 +213,7 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
                                     </div>
                                     <p className="text-foreground">
                                         <Link
-                                            href={`/generator/${tx.generator}`}
+                                            href={`/generator/${encodeURIComponent(tx.generator)}`}
                                             className="underline underline-offset-4 hover:text-genuary"
                                         >
                                             {tx.generatorName} #{tx.tokenId}
@@ -291,7 +291,7 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
                                             </td>
                                             <td className="px-4 py-3 text-xs text-foreground">
                                                 <Link
-                                                    href={`/generator/${ex.generator}`}
+                                                    href={`/generator/${encodeURIComponent(ex.generator)}`}
                                                     className="underline underline-offset-4 hover:text-genuary"
                                                 >
                                                     {ex.generatorName} #{ex.tokenId}
@@ -334,7 +334,7 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
                                     </div>
                                     <p className="text-foreground">
                                         <Link
-                                            href={`/generator/${ex.generator}`}
+                                            href={`/generator/${encodeURIComponent(ex.generator)}`}
                                             className="underline underline-offset-4 hover:text-genuary"
                                         >
                                             {ex.generatorName} #{ex.tokenId}

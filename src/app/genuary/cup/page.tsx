@@ -118,7 +118,7 @@ export default async function GenuaryCupPage() {
                                 <CupAddressDisplay
                                     address={winner.wallet}
                                     name={nameMap.get(winner.wallet) ?? null}
-                                    href={`/genuary/cup/wallet/${winner.wallet}`}
+                                    linkTarget="cup-wallet"
                                 />
                                 <span className="font-mono text-xs text-muted-foreground">
                                     {formatTez(Number(winner.totalMutez))} ꜩ counted
@@ -281,12 +281,12 @@ export default async function GenuaryCupPage() {
                                                 <CupAddressDisplay
                                                     address={ex.wallet}
                                                     name={nameMap.get(ex.wallet) ?? null}
-                                                    href={`/genuary/cup/wallet/${ex.wallet}`}
+                                                    linkTarget="cup-wallet"
                                                 />
                                             </td>
                                             <td className="px-4 py-3 text-xs text-foreground">
                                                 <Link
-                                                    href={`/generator/${ex.generator}`}
+                                                    href={`/generator/${encodeURIComponent(ex.generator)}`}
                                                     className="underline underline-offset-4 hover:text-genuary"
                                                 >
                                                     {ex.generatorName} #{ex.tokenId}
@@ -328,12 +328,12 @@ export default async function GenuaryCupPage() {
                                         <CupAddressDisplay
                                             address={ex.wallet}
                                             name={nameMap.get(ex.wallet) ?? null}
-                                            href={`/genuary/cup/wallet/${ex.wallet}`}
+                                            linkTarget="cup-wallet"
                                         />
                                     </div>
                                     <p className="text-foreground">
                                         <Link
-                                            href={`/generator/${ex.generator}`}
+                                            href={`/generator/${encodeURIComponent(ex.generator)}`}
                                             className="underline underline-offset-4 hover:text-genuary"
                                         >
                                             {ex.generatorName} #{ex.tokenId}

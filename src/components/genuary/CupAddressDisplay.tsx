@@ -5,6 +5,10 @@ import Link from "next/link";
 import { Check, Copy } from "lucide-react";
 import { shortAddress } from "@/lib/utils";
 
+const TEZOS_ADDRESS_RE = /^(tz[1-4]|KT1)[1-9A-HJ-NP-Za-km-z]{33}$/;
+
+export type CupAddressLinkTarget = "cup-wallet" | "wallet";
+
 /**
  * Displays a Tezos address as its resolved `.tez` name or shortened address
  * (`tz1abc…wxyz`), with the full address in its accessible name and a copy button.
@@ -12,16 +16,22 @@ import { shortAddress } from "@/lib/utils";
 export function CupAddressDisplay({
     address,
     name,
-    href,
+    linkTarget,
     className = "",
 }: {
     address: string;
     name?: string | null;
-    href?: string;
+    linkTarget?: CupAddressLinkTarget;
     className?: string;
 }) {
     const [copied, setCopied] = useState(false);
     const label = name || shortAddress(address);
+    const resolvedHref =
+        linkTarget && TEZOS_ADDRESS_RE.test(address)
+            ? linkTarget === "cup-wallet"
+                ? `/genuary/cup/wallet/${encodeURIComponent(address)}`
+                : `/wallet/${encodeURIComponent(address)}`
+            : null;
 
     async function handleCopy() {
         try {
@@ -35,9 +45,9 @@ export function CupAddressDisplay({
 
     return (
         <span className={`inline-flex max-w-full items-center gap-1.5 ${className}`}>
-            {href ? (
+            {resolvedHref ? (
                 <Link
-                    href={href}
+                    href={resolvedHref}
                     title={address}
                     className="truncate font-mono text-sm font-medium text-foreground underline decoration-border underline-offset-4 hover:text-genuary hover:decoration-genuary"
                 >

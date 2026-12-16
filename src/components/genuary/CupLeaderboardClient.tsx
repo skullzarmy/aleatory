@@ -4,6 +4,8 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { CupAddressDisplay } from "./CupAddressDisplay";
 
+const TEZOS_ADDRESS_RE = /^(tz[1-4]|KT1)[1-9A-HJ-NP-Za-km-z]{33}$/;
+
 export interface CupLeaderboardRowView {
     readonly rank: number;
     readonly wallet: string;
@@ -43,8 +45,8 @@ export function CupLeaderboardClient({
         const directMatch = rows.find(
             (r) => r.wallet.toLowerCase() === lower || (r.name && r.name.toLowerCase() === lower),
         );
-        if (directMatch) {
-            router.push(`/genuary/cup/wallet/${directMatch.wallet}`);
+        if (directMatch && TEZOS_ADDRESS_RE.test(directMatch.wallet)) {
+            router.push(`/genuary/cup/wallet/${encodeURIComponent(directMatch.wallet)}`);
             return;
         }
 
@@ -59,7 +61,7 @@ export function CupLeaderboardClient({
                 hasActivity?: boolean;
                 error?: string;
             };
-            if (!res.ok || !body.address) {
+            if (!res.ok || !body.address || !TEZOS_ADDRESS_RE.test(body.address)) {
                 setCheckMessage(body.error ?? "No counted collecting for this wallet yet.");
                 return;
             }
@@ -67,7 +69,7 @@ export function CupLeaderboardClient({
                 setCheckMessage("No counted collecting for this wallet yet.");
                 return;
             }
-            router.push(`/genuary/cup/wallet/${body.address}`);
+            router.push(`/genuary/cup/wallet/${encodeURIComponent(body.address)}`);
         } catch {
             setCheckMessage("Could not look up that wallet right now. Try again.");
         } finally {
@@ -130,7 +132,7 @@ export function CupLeaderboardClient({
                                                     <CupAddressDisplay
                                                         address={row.wallet}
                                                         name={row.name}
-                                                        href={`/genuary/cup/wallet/${row.wallet}`}
+                                                        linkTarget="cup-wallet"
                                                     />
                                                 </td>
                                                 <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-foreground">
@@ -172,7 +174,7 @@ export function CupLeaderboardClient({
                                             <CupAddressDisplay
                                                 address={row.wallet}
                                                 name={row.name}
-                                                href={`/genuary/cup/wallet/${row.wallet}`}
+                                                linkTarget="cup-wallet"
                                             />
                                             <span className="font-mono text-xs text-muted-foreground">
                                                 {row.countedCount} counted

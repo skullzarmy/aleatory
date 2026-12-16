@@ -123,7 +123,7 @@ export function ParticipationTracker() {
                         <p className="text-sm text-muted-foreground">
                             No Genuary 2027 entries for this address yet.{" "}
                             <Link
-                                href={`/wallet/${state.address}`}
+                                href={`/wallet/${encodeURIComponent(state.address)}`}
                                 className="font-medium text-foreground underline underline-offset-4 hover:text-genuary"
                             >
                                 View wallet
@@ -141,7 +141,7 @@ export function ParticipationTracker() {
                             <p className="text-xs text-muted-foreground">
                                 {state.data.resolvedFrom ? `${state.data.resolvedFrom} · ` : ""}
                                 <Link
-                                    href={`/wallet/${state.data.address}`}
+                                    href={`/wallet/${encodeURIComponent(state.data.address)}`}
                                     className="font-mono font-medium text-foreground underline underline-offset-4 hover:text-genuary"
                                 >
                                     {state.data.address}
