@@ -156,6 +156,8 @@ export const GENUARY = {
     bannerDismissKey: GENUARY_BANNER_DISMISS_KEY,
     /** Switch on once `/genuary/rules` is published. */
     showRules: false as boolean,
+    /** Switch on once the Collector's Cup rules are published. */
+    showCup: false as boolean,
     rules: {
         href: "/genuary/rules",
         prefix: "No purchase necessary.",
@@ -492,19 +494,24 @@ export function evaluateGenuaryEntry(input: {
 
 /**
  * Returns the clamped Genuary day (1..31) for Studio tag pre-fill:
- * before Jan 1, 2027 UTC -> 1, after Jan 31, 2027 UTC -> 31, during Jan 2027 -> UTC day.
+ * before Day 1 UTC -> 1, after Day 31 UTC -> 31, during the 31-day window -> event day.
  */
-export function genuaryPrefillDay(now: Date = new Date()): number {
+export function genuaryPrefillDay(
+    now: Date = new Date(),
+    windowStartIso: string = GENUARY.startsAtIso,
+): number {
     const ms = now.getTime();
-    if (ms < START_MS) return 1;
-    if (ms >= END_MS) return GENUARY_DAYS;
-    return Math.min(GENUARY_DAYS, Math.max(1, now.getUTCDate()));
+    const startMs = resolveWindowStartMs(windowStartIso);
+    const endMs = startMs + GENUARY_DAYS * MS_PER_DAY;
+    if (ms < startMs) return 1;
+    if (ms >= endMs) return GENUARY_DAYS;
+    return Math.min(GENUARY_DAYS, Math.max(1, Math.floor((ms - startMs) / MS_PER_DAY) + 1));
 }
 
 /**
  * Applies the Studio "This is a Genuary 2027 entry" checkbox to a tag list.
- * Adds `genuary27` and the clamped UTC day tag (`day-01` before Jan 1, `day-31`
- * after Jan 31) when 2+ slots are free, `genuary27` alone when 1 slot is free,
+ * Adds `genuary27` and the clamped UTC day tag (`day-01` before Day 1, `day-31`
+ * after Day 31) when 2+ slots are free, `genuary27` alone when 1 slot is free,
  * and reports an error when all 10 slots are taken. Unchecking removes `genuary27`
  * and `addedDayTag` when supplied.
  */
@@ -514,6 +521,7 @@ export function applyGenuaryPrefill(
     now: Date = new Date(),
     maxTags = 10,
     addedDayTag: string | null = null,
+    windowStartIso: string = GENUARY.startsAtIso,
 ): { readonly tags: string[]; readonly addedDayTag: string | null; readonly error: string | null } {
     const current = [...existingTags];
     if (!checked) {
@@ -529,7 +537,7 @@ export function applyGenuaryPrefill(
     }
 
     const lower = new Set(current.map((t) => t.trim().toLowerCase()));
-    const dayTag = formatDayTag(genuaryPrefillDay(now));
+    const dayTag = formatDayTag(genuaryPrefillDay(now, windowStartIso));
 
     if (lower.has(GENUARY_TAG)) {
         if (!lower.has(dayTag) && current.length < maxTags) {

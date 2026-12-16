@@ -65,6 +65,12 @@ const DOCS = [
         who: "For anyone verifying draws",
         blurb: "The deterministic daily random draw formula, Tezos block hash seeding, rollover rules, and reproducible audit output.",
     },
+    {
+        href: "/docs/genuary-cup",
+        title: "Collector's Cup counting",
+        who: "For collectors and verifiers",
+        blurb: "How the Collector's Cup total is counted from chain data, so anyone can reproduce the result.",
+    },
 ];
 
 export default function DocsPage() {

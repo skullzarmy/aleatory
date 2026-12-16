@@ -41,6 +41,9 @@ export function proxy(_request: NextRequest) {
 export const config = {
     matcher: [
         "/genuary",
+        "/genuary/rules",
+        "/genuary/cup",
+        "/genuary/cup/:path*",
         "/genuary/draw/:path*",
         "/genuary/changes",
         "/genuary/blocklist.json",

@@ -1,0 +1,1154 @@
+/**
+ * Genuary 2027 Collector's Cup core, CLI script, visibility, clock route,
+ * and public changes log tests.
+ *
+ * Run: npx tsx src/lib/genuary-cup.test.ts
+ */
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { GET as getClockRoute } from "@/app/api/genuary/clock/route";
+import GenuaryRulesPage from "@/app/genuary/rules/page";
+import { applyGenuaryPrefill, GENUARY, genuaryPrefillDay } from "./genuary";
+import { resetCupStandingsCacheForTesting, resolveCachedCupStandings } from "./genuary-cup-chain";
+import {
+    activeCupWinner,
+    canonicalWalletPairKey,
+    compareCupResults,
+    computeCollectorsCup,
+    computeCupInputsHash,
+    CUP_PRIZE_MUTEZ,
+    CUP_PRIZE_TEZ,
+    cupAnnounceDateIso,
+    type CupConsoleInputs,
+    type CupFinalResult,
+    type CupGeneratorInput,
+    type CupRawTransaction,
+} from "./genuary-cup-core.mjs";
+import { getCupWindowDates, isCupVisible, isRulesVisible } from "./genuary-cup-visibility";
+import { appendAuditLog, getPublicChangesLog, resetGenuaryStoreForTesting } from "./genuary-store";
+
+let failures = 0;
+async function test(name: string, fn: () => void | Promise<void>) {
+    try {
+        await fn();
+        console.log(`  ok   ${name}`);
+    } catch (e) {
+        failures++;
+        console.log(`  FAIL ${name}`);
+        console.log(`       ${e instanceof Error ? e.message : String(e)}`);
+    }
+}
+
+const W_ALICE = "tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb";
+const W_BOB = "tz1aSkwEot3L2kmUvcoxzjMomb9mvBNuzFK6";
+const W_CAROL = "tz1burnburnburnburnburnburnburjAYjjX";
+const W_DAVE = "tz1gjaF81ZRRvdzjobyfVNsAeSC6PScjfQwN";
+const W_EVE = "tz1KqTpEZ7Yob7QbPE4Hy4Wo8fHG8LhKxZSx";
+const W_CREATOR = "tz1WnfXMPaNTBmH7DBPwqCWs9cPDJdkxuZgg";
+const W_ADMIN2 = "tz1faswCTDciRzE4oJ9jn2Vm2dvjeyA9fUzU";
+const W_CONTRACT = "KT1HTY5RFTUai5K2Bh2LVySQvSid9Mx2dP4J";
+
+const G_ONE = "KT1CnuwWCTdGRcLJXT2pX8RXCogiht9cAJm3";
+const G_TWO = "KT1QwCe5eY8SnvWKpg7foZ7pMvNmxikFZ9wR";
+const G_BLOCKED = "KT1E7wraYc1cgywqDQX2KGMNF4TbCADsHVL9";
+
+const MKT_ONE = "KT1WKramnP9H21PtuhGXHRbPp7d3Qa7m4gPS";
+
+async function run() {
+    console.log("\nGenuary 2027 Collector's Cup\n");
+
+    await test("counted kinds (mint, buy, accepted offer) sum price + per-content fees and handle batch content indices", () => {
+        const generators: CupGeneratorInput[] = [
+            { address: G_ONE, name: "Orbit", creators: [W_CREATOR] },
+        ];
+        // Two transactions share one batch opHash: content 0 counts with only its own fee;
+        // content 1 is excluded via opHash:1 without touching content 0.
+        const txs: CupRawTransaction[] = [
+            {
+                wallet: W_ALICE,
+                generator: G_ONE,
+                tokenId: "0",
+                kind: "mint",
+                amountMutez: "2100000", // 2 tez price + 0.1 tez render fee
+                feesMutez: "4500",
+                opHash: "ooBatch11111111111111111111111111111111111111111111",
+                opId: 100,
+                contentIndex: 0,
+                timestamp: "2027-01-02T10:00:00Z",
+                level: 1000,
+                status: "applied",
+            },
+            {
+                wallet: W_ALICE,
+                generator: G_ONE,
+                tokenId: "1",
+                kind: "mint",
+                amountMutez: "2100000",
+                feesMutez: "4200",
+                opHash: "ooBatch11111111111111111111111111111111111111111111",
+                opId: 101,
+                contentIndex: 1,
+                timestamp: "2027-01-02T10:00:00Z",
+                level: 1000,
+                status: "applied",
+            },
+            {
+                wallet: W_ALICE,
+                generator: G_ONE,
+                tokenId: "2",
+                kind: "buy",
+                amountMutez: "5000000",
+                feesMutez: "3100",
+                seller: W_BOB,
+                marketplace: MKT_ONE,
+                opHash: "ooBuy1111111111111111111111111111111111111111111111",
+                opId: 102,
+                contentIndex: 0,
+                timestamp: "2027-01-05T12:00:00Z",
+                level: 1100,
+                status: "applied",
+            },
+            {
+                // Offer placed earlier, accepted at Jan 10 -> counted at acceptance block with make_offer fees.
+                wallet: W_ALICE,
+                generator: G_ONE,
+                tokenId: "3",
+                kind: "offer",
+                amountMutez: "3000000",
+                feesMutez: "2900",
+                seller: W_CAROL,
+                marketplace: MKT_ONE,
+                offerOpHash: "ooMakeOffer1111111111111111111111111111111111111111",
+                opHash: "ooAcceptOffer11111111111111111111111111111111111111",
+                opId: 103,
+                contentIndex: 0,
+                timestamp: "2027-01-10T08:00:00Z",
+                level: 1200,
+                status: "applied",
+            },
+            {
+                // Failed operation is ignored completely.
+                wallet: W_ALICE,
+                generator: G_ONE,
+                tokenId: "4",
+                kind: "mint",
+                amountMutez: "99000000",
+                feesMutez: "5000",
+                opHash: "ooFailed1111111111111111111111111111111111111111111",
+                opId: 104,
+                contentIndex: 0,
+                timestamp: "2027-01-11T08:00:00Z",
+                level: 1250,
+                status: "failed",
+            },
+        ];
+
+        const res = computeCollectorsCup({
+            generators,
+            transactions: txs,
+            consoleInputs: {
+                excluded: [
+                    {
+                        opHash: "ooBatch11111111111111111111111111111111111111111111",
+                        contentIndex: 1,
+                        reason: "Test exclusion of second batch item",
+                    },
+                ],
+            },
+        });
+
+        assert.equal(CUP_PRIZE_TEZ, 400);
+        assert.equal(CUP_PRIZE_MUTEZ, 400_000_000);
+        assert.equal(res.counted.length, 3);
+        assert.equal(res.excluded.length, 1);
+        assert.equal(res.excluded[0].code, "excluded");
+        assert.equal(
+            res.excluded[0].reason,
+            "Excluded by Aleatory: Test exclusion of second batch item",
+        );
+        assert.equal(res.standings.length, 1);
+        assert.equal(res.standings[0].wallet, W_ALICE);
+        // 2104500 + 5003100 + 3002900 = 10110500
+        assert.equal(res.standings[0].totalMutez, "10110500");
+        assert.equal(res.standings[0].countedCount, 3);
+        assert.equal(res.standings[0].reachedAt, "2027-01-10T08:00:00.000Z");
+        assert.equal(res.standings[0].reachedOpId, 103);
+    });
+
+    await test("every exclusion code, sold-back pair, bidirectional + console links, mid-window admin, blocklisted generator, and dated periods", () => {
+        const generators: CupGeneratorInput[] = [
+            {
+                address: G_ONE,
+                name: "GenOne",
+                creators: [W_CREATOR],
+                windowAdmins: [W_ADMIN2], // received admin role mid-window
+            },
+            {
+                address: G_TWO,
+                name: "GenTwo",
+                creators: [W_CREATOR],
+            },
+            {
+                address: G_BLOCKED,
+                name: "BlockedGen",
+                creators: [W_CREATOR],
+                blocklisted: true,
+            },
+        ];
+
+        const consoleInputs: CupConsoleInputs = {
+            blocklist: [{ address: G_BLOCKED, reason: "Broken metadata", source: "console" }],
+            genuaryIneligible: [
+                // Juror active during Jan 5..Jan 10 -> overlaps window -> ineligible.
+                {
+                    address: W_EVE,
+                    reason: "Genuary jury member",
+                    source: "juror",
+                    periods: [
+                        { addedAt: "2027-01-05T00:00:00Z", removedAt: "2027-01-10T00:00:00Z" },
+                    ],
+                },
+                // Main-list wallet removed BEFORE window start -> NOT ineligible for Cup.
+                {
+                    address: W_ALICE,
+                    reason: "Temporary hold before Jan",
+                    source: "console",
+                    periods: [
+                        { addedAt: "2026-12-10T00:00:00Z", removedAt: "2026-12-31T23:59:59Z" },
+                    ],
+                },
+            ],
+            cupIneligible: [
+                // Added AFTER window end -> NOT ineligible for Cup.
+                {
+                    address: W_ALICE,
+                    reason: "Added post window",
+                    source: "cup",
+                    periods: [{ addedAt: "2027-02-01T00:00:00Z", removedAt: null }],
+                },
+            ],
+            links: [
+                // Console link between W_BOB and W_CAROL.
+                {
+                    walletA: W_BOB,
+                    walletB: W_CAROL,
+                    reason: "Coordinated wallets",
+                    addedAt: "2027-01-12T00:00:00Z",
+                },
+            ],
+            disqualified: [
+                {
+                    address: W_DAVE,
+                    reason: "Wash trading ring",
+                    addedAt: "2027-01-15T00:00:00Z",
+                },
+            ],
+            excluded: [
+                {
+                    opHash: "ooManualExcl111111111111111111111111111111111111111",
+                    reason: "Flagged by Aleatory",
+                },
+            ],
+        };
+
+        const chainTransfers = [
+            // Chain link: creator -> W_BOB (for mint from linked creator test)
+            {
+                from: W_CREATOR,
+                to: W_BOB,
+                amountMutez: "1000000",
+                opHash: "ooLinkCreatorToBob111111111111111111111111111111111",
+                timestamp: "2027-01-02T00:00:00Z",
+                level: 100,
+                status: "applied",
+            },
+            // Chain link reverse direction: W_CAROL -> W_ALICE (buyer sent to seller)
+            {
+                from: W_CAROL,
+                to: W_ALICE,
+                amountMutez: "500000",
+                opHash: "ooLinkCarolToAlice111111111111111111111111111111111",
+                timestamp: "2027-01-03T00:00:00Z",
+                level: 110,
+                status: "applied",
+                entrypoint: "default",
+            },
+        ];
+
+        const txs: CupRawTransaction[] = [
+            // 1. blocklisted
+            {
+                wallet: W_ALICE,
+                generator: G_BLOCKED,
+                tokenId: "0",
+                kind: "mint",
+                amountMutez: "1000000",
+                feesMutez: "1000",
+                opHash: "ooTxBlocklisted111111111111111111111111111111111111",
+                opId: 1,
+                timestamp: "2027-01-04T00:00:00Z",
+                level: 200,
+            },
+            // 2. contract-sender
+            {
+                wallet: W_CONTRACT,
+                generator: G_ONE,
+                tokenId: "1",
+                kind: "mint",
+                amountMutez: "1000000",
+                feesMutez: "1000",
+                opHash: "ooTxContract111111111111111111111111111111111111111",
+                opId: 2,
+                timestamp: "2027-01-04T01:00:00Z",
+                level: 201,
+            },
+            // 3. ineligible (juror during Jan 5..10)
+            {
+                wallet: W_EVE,
+                generator: G_ONE,
+                tokenId: "2",
+                kind: "mint",
+                amountMutez: "1000000",
+                feesMutez: "1000",
+                opHash: "ooTxIneligible1111111111111111111111111111111111111",
+                opId: 3,
+                timestamp: "2027-01-04T02:00:00Z",
+                level: 202,
+            },
+            // 4. disqualified
+            {
+                wallet: W_DAVE,
+                generator: G_ONE,
+                tokenId: "3",
+                kind: "mint",
+                amountMutez: "1000000",
+                feesMutez: "1000",
+                opHash: "ooTxDisq1111111111111111111111111111111111111111111",
+                opId: 4,
+                timestamp: "2027-01-04T03:00:00Z",
+                level: 203,
+            },
+            // 5. excluded (manual)
+            {
+                wallet: W_ALICE,
+                generator: G_ONE,
+                tokenId: "4",
+                kind: "mint",
+                amountMutez: "1000000",
+                feesMutez: "1000",
+                opHash: "ooManualExcl111111111111111111111111111111111111111",
+                opId: 5,
+                timestamp: "2027-01-04T04:00:00Z",
+                level: 204,
+            },
+            // 6. own-generator (mid-window admin W_ADMIN2)
+            {
+                wallet: W_ADMIN2,
+                generator: G_ONE,
+                tokenId: "5",
+                kind: "mint",
+                amountMutez: "1000000",
+                feesMutez: "1000",
+                opHash: "ooTxOwnMidAdmin111111111111111111111111111111111111",
+                opId: 6,
+                timestamp: "2027-01-04T05:00:00Z",
+                level: 205,
+            },
+            // 7. self (buyer === seller)
+            {
+                wallet: W_ALICE,
+                generator: G_ONE,
+                tokenId: "6",
+                kind: "buy",
+                seller: W_ALICE,
+                amountMutez: "1000000",
+                feesMutez: "1000",
+                opHash: "ooTxSelf1111111111111111111111111111111111111111111",
+                opId: 7,
+                timestamp: "2027-01-04T06:00:00Z",
+                level: 206,
+            },
+            // 8a + 8b. sold-back pair (W_BOB -> W_ALICE on token 7, then W_ALICE -> W_BOB on token 7)
+            {
+                wallet: W_ALICE,
+                generator: G_TWO,
+                tokenId: "7",
+                kind: "buy",
+                seller: W_BOB,
+                amountMutez: "2000000",
+                feesMutez: "1000",
+                opHash: "ooTxSoldBackA11111111111111111111111111111111111111",
+                opId: 8,
+                timestamp: "2027-01-05T06:00:00Z",
+                level: 210,
+            },
+            {
+                wallet: W_BOB,
+                generator: G_TWO,
+                tokenId: "7",
+                kind: "offer",
+                seller: W_ALICE,
+                amountMutez: "2000000",
+                feesMutez: "1000",
+                opHash: "ooTxSoldBackB11111111111111111111111111111111111111",
+                opId: 9,
+                timestamp: "2027-01-06T06:00:00Z",
+                level: 220,
+            },
+            // 9a. linked-wallet: mint from linked creator (W_CREATOR -> W_BOB chain link)
+            {
+                wallet: W_BOB,
+                generator: G_ONE,
+                tokenId: "8",
+                kind: "mint",
+                amountMutez: "1000000",
+                feesMutez: "1000",
+                opHash: "ooTxLinkedMint1111111111111111111111111111111111111",
+                opId: 10,
+                timestamp: "2027-01-07T06:00:00Z",
+                level: 230,
+            },
+            // 9b. linked-wallet: reverse chain link (W_ALICE buys from W_CAROL; W_CAROL sent tez to W_ALICE)
+            {
+                wallet: W_ALICE,
+                generator: G_ONE,
+                tokenId: "9",
+                kind: "buy",
+                seller: W_CAROL,
+                amountMutez: "1000000",
+                feesMutez: "1000",
+                opHash: "ooTxLinkedReverse1111111111111111111111111111111111",
+                opId: 11,
+                timestamp: "2027-01-08T06:00:00Z",
+                level: 240,
+            },
+            // 9c. linked-wallet: console link (W_CAROL buys from W_BOB)
+            {
+                wallet: W_CAROL,
+                generator: G_ONE,
+                tokenId: "10",
+                kind: "buy",
+                seller: W_BOB,
+                amountMutez: "1000000",
+                feesMutez: "1000",
+                opHash: "ooTxLinkedConsole1111111111111111111111111111111111",
+                opId: 12,
+                timestamp: "2027-01-09T06:00:00Z",
+                level: 250,
+            },
+            // 10. Clean valid mint by W_ALICE -> counts!
+            {
+                wallet: W_ALICE,
+                generator: G_ONE,
+                tokenId: "11",
+                kind: "mint",
+                amountMutez: "4000000",
+                feesMutez: "2000",
+                opHash: "ooTxValidAlice1111111111111111111111111111111111111",
+                opId: 13,
+                timestamp: "2027-01-10T06:00:00Z",
+                level: 260,
+            },
+        ];
+
+        const res = computeCollectorsCup({
+            generators,
+            transactions: txs,
+            chainTransfers,
+            consoleInputs,
+        });
+
+        assert.equal(res.counted.length, 1);
+        assert.equal(res.counted[0].opHash, "ooTxValidAlice1111111111111111111111111111111111111");
+        assert.equal(res.standings.length, 1);
+        assert.equal(res.standings[0].wallet, W_ALICE);
+        assert.equal(res.standings[0].totalMutez, "4002000");
+
+        const codeByHash = new Map(res.excluded.map((e) => [e.opHash, e.code]));
+        assert.equal(
+            codeByHash.get("ooTxBlocklisted111111111111111111111111111111111111"),
+            "blocklisted",
+        );
+        assert.equal(
+            codeByHash.get("ooTxContract111111111111111111111111111111111111111"),
+            "contract-sender",
+        );
+        assert.equal(
+            codeByHash.get("ooTxIneligible1111111111111111111111111111111111111"),
+            "ineligible",
+        );
+        assert.equal(
+            codeByHash.get("ooTxDisq1111111111111111111111111111111111111111111"),
+            "disqualified",
+        );
+        assert.equal(
+            codeByHash.get("ooManualExcl111111111111111111111111111111111111111"),
+            "excluded",
+        );
+        assert.equal(
+            codeByHash.get("ooTxOwnMidAdmin111111111111111111111111111111111111"),
+            "own-generator",
+        );
+        assert.equal(codeByHash.get("ooTxSelf1111111111111111111111111111111111111111111"), "self");
+        assert.equal(
+            codeByHash.get("ooTxSoldBackA11111111111111111111111111111111111111"),
+            "sold-back",
+        );
+        assert.equal(
+            codeByHash.get("ooTxSoldBackB11111111111111111111111111111111111111"),
+            "sold-back",
+        );
+        assert.equal(
+            codeByHash.get("ooTxLinkedMint1111111111111111111111111111111111111"),
+            "linked-wallet",
+        );
+        assert.equal(
+            codeByHash.get("ooTxLinkedReverse1111111111111111111111111111111111"),
+            "linked-wallet",
+        );
+        assert.equal(
+            codeByHash.get("ooTxLinkedConsole1111111111111111111111111111111111"),
+            "linked-wallet",
+        );
+        assert.equal(res.chainLinks.length, 2);
+    });
+
+    await test("tie-break ranks earlier reachedAt first, then lower opId", () => {
+        const generators: CupGeneratorInput[] = [{ address: G_ONE, creators: [W_CREATOR] }];
+        const txs: CupRawTransaction[] = [
+            // W_BOB reaches 5_000_000 at 10:00 opId 20
+            {
+                wallet: W_BOB,
+                generator: G_ONE,
+                tokenId: "0",
+                kind: "mint",
+                amountMutez: "5000000",
+                feesMutez: "0",
+                opHash: "ooTieBob1111111111111111111111111111111111111111111",
+                opId: 20,
+                timestamp: "2027-01-05T10:00:00Z",
+                level: 100,
+            },
+            // W_ALICE reaches 5_000_000 at same 10:00 but lower opId 15 -> beats W_BOB!
+            {
+                wallet: W_ALICE,
+                generator: G_ONE,
+                tokenId: "1",
+                kind: "mint",
+                amountMutez: "5000000",
+                feesMutez: "0",
+                opHash: "ooTieAlice11111111111111111111111111111111111111111",
+                opId: 15,
+                timestamp: "2027-01-05T10:00:00Z",
+                level: 100,
+            },
+            // W_CAROL reaches 5_000_000 earlier at 09:00 -> beats both!
+            {
+                wallet: W_CAROL,
+                generator: G_ONE,
+                tokenId: "2",
+                kind: "mint",
+                amountMutez: "5000000",
+                feesMutez: "0",
+                opHash: "ooTieCarol11111111111111111111111111111111111111111",
+                opId: 99,
+                timestamp: "2027-01-05T09:00:00Z",
+                level: 95,
+            },
+        ];
+        const res = computeCollectorsCup({ generators, transactions: txs });
+        assert.deepEqual(
+            res.standings.map((s) => s.wallet),
+            [W_CAROL, W_ALICE, W_BOB],
+        );
+        assert.deepEqual(
+            res.standings.map((s) => s.rank),
+            [1, 2, 3],
+        );
+    });
+
+    await test("window edges include 00:00:00 start, exclude 00:00:00 end, and follow rehearsal window", () => {
+        const generators: CupGeneratorInput[] = [{ address: G_ONE, creators: [W_CREATOR] }];
+        const prod = computeCollectorsCup({
+            generators,
+            transactions: [
+                {
+                    wallet: W_ALICE,
+                    generator: G_ONE,
+                    tokenId: "0",
+                    kind: "mint",
+                    amountMutez: "1000000",
+                    feesMutez: "0",
+                    opHash: "ooBefore1111111111111111111111111111111111111111111",
+                    opId: 1,
+                    timestamp: "2026-12-31T23:59:59Z",
+                    level: 1,
+                },
+                {
+                    wallet: W_ALICE,
+                    generator: G_ONE,
+                    tokenId: "1",
+                    kind: "mint",
+                    amountMutez: "1000000",
+                    feesMutez: "0",
+                    opHash: "ooAtStart111111111111111111111111111111111111111111",
+                    opId: 2,
+                    timestamp: "2027-01-01T00:00:00Z",
+                    level: 2,
+                },
+                {
+                    wallet: W_ALICE,
+                    generator: G_ONE,
+                    tokenId: "2",
+                    kind: "mint",
+                    amountMutez: "1000000",
+                    feesMutez: "0",
+                    opHash: "ooAtEnd11111111111111111111111111111111111111111111",
+                    opId: 3,
+                    timestamp: "2027-02-01T00:00:00Z",
+                    level: 3,
+                },
+            ],
+        });
+        assert.equal(prod.counted.length, 1);
+        assert.equal(prod.counted[0].opHash, "ooAtStart111111111111111111111111111111111111111111");
+
+        const rehearsal = computeCollectorsCup({
+            windowStartIso: "2026-12-01",
+            generators,
+            transactions: [
+                {
+                    wallet: W_BOB,
+                    generator: G_ONE,
+                    tokenId: "0",
+                    kind: "mint",
+                    amountMutez: "2000000",
+                    feesMutez: "0",
+                    opHash: "ooRehStart11111111111111111111111111111111111111111",
+                    opId: 10,
+                    timestamp: "2026-12-01T00:00:00Z",
+                    level: 10,
+                },
+                {
+                    wallet: W_BOB,
+                    generator: G_ONE,
+                    tokenId: "1",
+                    kind: "mint",
+                    amountMutez: "2000000",
+                    feesMutez: "0",
+                    opHash: "ooRehEnd1111111111111111111111111111111111111111111",
+                    opId: 11,
+                    timestamp: "2027-01-01T00:00:00Z",
+                    level: 11,
+                },
+            ],
+        });
+        assert.equal(rehearsal.windowStartIso, "2026-12-01T00:00:00.000Z");
+        assert.equal(rehearsal.windowEndIso, "2027-01-01T00:00:00.000Z");
+        assert.equal(rehearsal.counted.length, 1);
+        assert.equal(cupAnnounceDateIso("2026-12-01"), "2027-01-08T00:00:00.000Z");
+        const dates = getCupWindowDates("2026-12-01");
+        assert.equal(dates.startDate, "December 1, 2026");
+        assert.equal(dates.lastDayDate, "December 31, 2026");
+        assert.equal(dates.publishDate, "January 8, 2027");
+    });
+
+    await test("scripts/genuary-cup.mjs --offline matches published result and exits non-zero on mismatch", async () => {
+        const dir = mkdtempSync(join(tmpdir(), "genuary-cup-cli-"));
+        try {
+            const generators: CupGeneratorInput[] = [{ address: G_ONE, creators: [W_CREATOR] }];
+            const transactions: CupRawTransaction[] = [
+                {
+                    wallet: W_ALICE,
+                    generator: G_ONE,
+                    tokenId: "0",
+                    kind: "mint",
+                    amountMutez: "3500000",
+                    feesMutez: "4000",
+                    opHash: "ooCliMatch11111111111111111111111111111111111111111",
+                    opId: 50,
+                    timestamp: "2027-01-03T12:00:00Z",
+                    level: 500,
+                    status: "applied",
+                },
+            ];
+            const inputs: CupConsoleInputs = { links: [] };
+            const expected = computeCollectorsCup({
+                stateLevel: 999,
+                generators,
+                transactions,
+                consoleInputs: inputs,
+            });
+            writeFileSync(
+                join(dir, "chain.json"),
+                JSON.stringify({ stateLevel: 999, generators, transactions, chainTransfers: [] }),
+            );
+            writeFileSync(join(dir, "inputs.json"), JSON.stringify(inputs));
+            writeFileSync(
+                join(dir, "result.json"),
+                JSON.stringify({
+                    ...expected,
+                    finalized: true,
+                    finalizedAt: "2027-02-01T01:00:00Z",
+                }),
+            );
+
+            const matchOut = execFileSync("node", ["scripts/genuary-cup.mjs", "--offline", dir], {
+                encoding: "utf8",
+            });
+            assert.ok(matchOut.includes("MATCH"), matchOut);
+            assert.ok(matchOut.includes(`${W_ALICE}: match`), matchOut);
+
+            // Tamper with published mutez by 100 mutez -> must exit non-zero and report MISMATCH + diff.
+            const tampered = {
+                ...expected,
+                finalized: true,
+                finalizedAt: "2027-02-01T01:00:00Z",
+                standings: [{ ...expected.standings[0], totalMutez: "3503900" }],
+            };
+            writeFileSync(join(dir, "result.json"), JSON.stringify(tampered));
+
+            let exitedNonZero = false;
+            let mismatchOut = "";
+            try {
+                execFileSync("node", ["scripts/genuary-cup.mjs", "--offline", dir], {
+                    encoding: "utf8",
+                });
+            } catch (err) {
+                exitedNonZero = true;
+                mismatchOut = String((err as { stdout?: string }).stdout ?? "");
+            }
+            assert.equal(exitedNonZero, true);
+            assert.ok(mismatchOut.includes("MISMATCH"), mismatchOut);
+            assert.ok(mismatchOut.includes("diff 100 mutez"), mismatchOut);
+
+            // Router defaults read from contract/deployments/*.json.
+            const mod = (await import("../../scripts/genuary-cup.mjs")) as {
+                readDefaultCupRouter: (network: string) => string;
+            };
+            const mainnetDep = JSON.parse(
+                readFileSync("contract/deployments/mainnet.json", "utf8"),
+            ) as { router: string };
+            const shadownetDep = JSON.parse(
+                readFileSync("contract/deployments/shadownet.json", "utf8"),
+            ) as { router: string };
+            assert.equal(mod.readDefaultCupRouter("mainnet"), mainnetDep.router);
+            assert.equal(mod.readDefaultCupRouter("shadownet"), shadownetDep.router);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    await test("rules page and Cup visibility gate on showRules/showCup in production and open on rehearsal", async () => {
+        const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
+        const prevStart = process.env.GENUARY_REHEARSAL_START;
+        const prevDate = process.env.GENUARY_REHEARSAL_DATE;
+        try {
+            assert.equal(GENUARY.showRules, false);
+            assert.equal(GENUARY.showCup, false);
+
+            process.env.GENUARY_DEPLOY_CONTEXT = "production";
+            process.env.GENUARY_REHEARSAL_START = "2026-12-01";
+            process.env.GENUARY_REHEARSAL_DATE = "2026-12-10T12:00:00Z";
+            assert.equal(isRulesVisible(), false);
+            assert.equal(isCupVisible(), false);
+
+            let threwNotFound = false;
+            try {
+                GenuaryRulesPage();
+            } catch (err) {
+                threwNotFound = String((err as { digest?: string }).digest ?? err).includes("404");
+            }
+            assert.equal(
+                threwNotFound,
+                true,
+                "GenuaryRulesPage must 404 in production when showRules is false",
+            );
+
+            // Clock route ignores rehearsal in production.
+            const prodClockRes = await getClockRoute();
+            assert.equal(prodClockRes.headers.get("cache-control"), "no-store");
+            const prodClock = (await prodClockRes.json()) as {
+                windowStartIso: string;
+                nowIso: string;
+            };
+            assert.equal(prodClock.windowStartIso, "2027-01-01T00:00:00.000Z");
+            assert.notEqual(prodClock.nowIso, "2026-12-10T12:00:00.000Z");
+
+            // In deploy-preview with rehearsal settings, rules, cup, and clock activate.
+            process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";
+            assert.equal(isRulesVisible(), true);
+            assert.equal(isCupVisible(), true);
+            const rendered = GenuaryRulesPage();
+            assert.ok(rendered, "GenuaryRulesPage should render on rehearsal deploy");
+
+            const prevClockRes = await getClockRoute();
+            const prevClock = (await prevClockRes.json()) as {
+                windowStartIso: string;
+                nowIso: string;
+            };
+            assert.equal(prevClock.windowStartIso, "2026-12-01T00:00:00.000Z");
+            assert.equal(prevClock.nowIso, "2026-12-10T12:00:00.000Z");
+
+            // Studio prefill uses rehearsal windowStartIso.
+            assert.equal(
+                genuaryPrefillDay(new Date("2026-12-10T12:00:00Z"), "2026-12-01T00:00:00.000Z"),
+                10,
+            );
+            const prefill = applyGenuaryPrefill(
+                [],
+                true,
+                new Date("2026-12-10T12:00:00Z"),
+                10,
+                null,
+                "2026-12-01T00:00:00.000Z",
+            );
+            assert.deepEqual(prefill.tags, ["genuary27", "day-10"]);
+        } finally {
+            if (prevCtx === undefined) delete process.env.GENUARY_DEPLOY_CONTEXT;
+            else process.env.GENUARY_DEPLOY_CONTEXT = prevCtx;
+            if (prevStart === undefined) delete process.env.GENUARY_REHEARSAL_START;
+            else process.env.GENUARY_REHEARSAL_START = prevStart;
+            if (prevDate === undefined) delete process.env.GENUARY_REHEARSAL_DATE;
+            else process.env.GENUARY_REHEARSAL_DATE = prevDate;
+        }
+    });
+
+    await test("public changes log formats all 12 Collector's Cup actions with exact summaries", async () => {
+        resetGenuaryStoreForTesting();
+        try {
+            await appendAuditLog({
+                actor: W_ALICE,
+                action: "cup.ineligible.add",
+                target: W_EVE,
+                before: null,
+                after: { reason: "Staff member" },
+            });
+            await appendAuditLog({
+                actor: W_ALICE,
+                action: "cup.ineligible.remove",
+                target: W_EVE,
+                before: null,
+                after: { removedReason: "Left staff" },
+            });
+            await appendAuditLog({
+                actor: W_ALICE,
+                action: "cup.link",
+                target: `${W_BOB} & ${W_CAROL}`,
+                before: null,
+                after: { walletA: W_BOB, walletB: W_CAROL, reason: "Shared funding" },
+            });
+            await appendAuditLog({
+                actor: W_ALICE,
+                action: "cup.unlink",
+                target: `${W_BOB} & ${W_CAROL}`,
+                before: null,
+                after: { walletA: W_BOB, walletB: W_CAROL, removedReason: "Verified separate" },
+            });
+            await appendAuditLog({
+                actor: W_ALICE,
+                action: "cup.disqualify",
+                target: W_DAVE,
+                before: null,
+                after: { reason: "Wash trading" },
+            });
+            await appendAuditLog({
+                actor: W_ALICE,
+                action: "cup.reinstate",
+                target: W_DAVE,
+                before: null,
+                after: { removedReason: "Appeal approved" },
+            });
+            await appendAuditLog({
+                actor: W_ALICE,
+                action: "cup.exclude",
+                target: "ooOp1",
+                before: null,
+                after: { opHash: "ooOp1", reason: "Coordinated buy" },
+            });
+            await appendAuditLog({
+                actor: W_ALICE,
+                action: "cup.restore",
+                target: "ooOp1",
+                before: null,
+                after: { opHash: "ooOp1", removedReason: "Cleared" },
+            });
+            await appendAuditLog({
+                actor: W_ALICE,
+                action: "cup.finalize",
+                target: "Collector's Cup",
+                before: null,
+                after: { stateLevel: 1234 },
+            });
+            await appendAuditLog({
+                actor: W_ALICE,
+                action: "cup.reopen",
+                target: "Collector's Cup",
+                before: null,
+                after: { reason: "Missed link" },
+            });
+            await appendAuditLog({
+                actor: W_ALICE,
+                action: "cup.forfeit",
+                target: W_BOB,
+                before: null,
+                after: { wallet: W_BOB, reason: "No response in 14 days" },
+            });
+            await appendAuditLog({
+                actor: W_ALICE,
+                action: "payout.record",
+                target: "Collector's Cup",
+                before: null,
+                after: {
+                    opHash: "ooCupPaid1",
+                    transfers: [{ recipient: W_ALICE, amountMutez: 400_000_000 }],
+                },
+            });
+
+            const log = await getPublicChangesLog();
+            const summaries = new Set(log.map((i) => i.summary));
+            assert.ok(summaries.has(`Marked wallet ${W_EVE} ineligible for the Collector's Cup`));
+            assert.ok(
+                summaries.has(`Removed wallet ${W_EVE} from the Collector's Cup ineligible list`),
+            );
+            assert.ok(
+                summaries.has(`Linked wallets ${W_BOB} and ${W_CAROL} for the Collector's Cup`),
+            );
+            assert.ok(summaries.has(`Unlinked wallets ${W_BOB} and ${W_CAROL}`));
+            assert.ok(summaries.has(`Disqualified wallet ${W_DAVE} from the Collector's Cup`));
+            assert.ok(summaries.has(`Reinstated wallet ${W_DAVE} in the Collector's Cup`));
+            assert.ok(summaries.has("Excluded transaction ooOp1 from the Collector's Cup"));
+            assert.ok(summaries.has("Restored transaction ooOp1 to the Collector's Cup"));
+            assert.ok(summaries.has("Finalized the Collector's Cup count"));
+            assert.ok(summaries.has("Reopened the Collector's Cup count"));
+            assert.ok(
+                summaries.has(
+                    `Passed the Collector's Cup from ${W_BOB} to the next eligible wallet`,
+                ),
+            );
+            assert.ok(summaries.has(`Paid the Collector's Cup to ${W_ALICE}`));
+        } finally {
+            resetGenuaryStoreForTesting();
+        }
+    });
+
+    await test("activeCupWinner skips forfeited wallets and inputsHash is order-independent", () => {
+        const h1 = computeCupInputsHash({
+            links: [
+                { walletA: W_BOB, walletB: W_ALICE, reason: "r" },
+                { walletA: W_CAROL, walletB: W_DAVE, reason: "r2" },
+            ],
+        });
+        const h2 = computeCupInputsHash({
+            links: [
+                { walletA: W_DAVE, walletB: W_CAROL, reason: "r2" },
+                { walletA: W_ALICE, walletB: W_BOB, reason: "r" },
+            ],
+        });
+        assert.equal(h1, h2);
+        assert.equal(
+            canonicalWalletPairKey(W_BOB, W_ALICE),
+            canonicalWalletPairKey(W_ALICE, W_BOB),
+        );
+
+        const winner = activeCupWinner({
+            standings: [
+                {
+                    rank: 1,
+                    wallet: W_ALICE,
+                    totalMutez: "500",
+                    countedCount: 1,
+                    reachedAt: "",
+                    reachedOpId: 1,
+                },
+                {
+                    rank: 2,
+                    wallet: W_BOB,
+                    totalMutez: "400",
+                    countedCount: 1,
+                    reachedAt: "",
+                    reachedOpId: 2,
+                },
+            ],
+            forfeits: [
+                { wallet: W_ALICE, reason: "Unclaimed", forfeitedAt: "2027-02-23T00:00:00Z" },
+            ],
+        });
+        assert.equal(winner?.wallet, W_BOB);
+
+        const cmp = compareCupResults(
+            {
+                windowStartIso: "2027-01-01T00:00:00.000Z",
+                windowEndIso: "2027-02-01T00:00:00.000Z",
+                stateLevel: 100,
+                inputsHash: h1,
+                standings: [
+                    {
+                        rank: 1,
+                        wallet: W_ALICE,
+                        totalMutez: "500",
+                        countedCount: 1,
+                        reachedAt: "",
+                        reachedOpId: 1,
+                    },
+                ],
+                counted: [],
+                excluded: [],
+                chainLinks: [],
+            },
+            {
+                windowStartIso: "2027-01-01T00:00:00.000Z",
+                windowEndIso: "2027-02-01T00:00:00.000Z",
+                stateLevel: 100,
+                inputsHash: h1,
+                standings: [
+                    {
+                        rank: 1,
+                        wallet: W_ALICE,
+                        totalMutez: "500",
+                        countedCount: 1,
+                        reachedAt: "",
+                        reachedOpId: 1,
+                    },
+                ],
+                counted: [],
+                excluded: [],
+                chainLinks: [],
+            },
+        );
+        assert.equal(cmp.matches, true);
+    });
+
+    await test("resolveCachedCupStandings never recounts on degraded inputsRead or degraded finalRead", async () => {
+        resetCupStandingsCacheForTesting();
+        const win = "2027-01-01T00:00:00.000Z";
+        const goodLive = computeCollectorsCup({
+            windowStartIso: win,
+            stateLevel: 500,
+            generators: [
+                { address: G_ONE, name: "Gen 1", creators: [W_CREATOR], blocklisted: false },
+            ],
+            transactions: [
+                {
+                    wallet: W_ALICE,
+                    generator: G_ONE,
+                    tokenId: "1",
+                    kind: "mint",
+                    amountMutez: "5000000",
+                    feesMutez: "100000",
+                    opHash: "ooLiveDegrade11111111111111111111111111111111111111",
+                    opId: 1,
+                    contentIndex: 0,
+                    level: 400,
+                    timestamp: "2027-01-02T00:00:00Z",
+                },
+            ],
+            chainTransfers: [],
+            consoleInputs: {},
+        });
+
+        // 1. Cold degraded inputsRead skips live compute and returns empty fallback.
+        let liveCalls = 0;
+        const coldDegraded = await resolveCachedCupStandings({
+            windowStartIso: win,
+            readFinal: async () => ({ data: null, degraded: false }),
+            readInputs: async () => ({ data: {}, degraded: true }),
+            readLive: async () => {
+                liveCalls++;
+                return { data: goodLive, degraded: false };
+            },
+        });
+        assert.equal(liveCalls, 0, "must not run live recount when inputsRead is degraded");
+        assert.equal(coldDegraded.degraded, true);
+        assert.equal(coldDegraded.data.standings.length, 0);
+
+        // 2. Warm live result, then degraded inputsRead serves last good live result without recounting.
+        const warm = await resolveCachedCupStandings({
+            windowStartIso: win,
+            readFinal: async () => ({ data: null, degraded: false }),
+            readInputs: async () => ({ data: {}, degraded: false }),
+            readLive: async () => {
+                liveCalls++;
+                return { data: goodLive, degraded: false };
+            },
+        });
+        assert.equal(liveCalls, 1);
+        assert.equal(warm.degraded, false);
+        assert.equal(warm.data.standings.length, 1);
+
+        const warmDegraded = await resolveCachedCupStandings({
+            windowStartIso: win,
+            readFinal: async () => ({ data: null, degraded: false }),
+            readInputs: async () => ({ data: {}, degraded: true }),
+            readLive: async () => {
+                liveCalls++;
+                return { data: goodLive, degraded: false };
+            },
+        });
+        assert.equal(liveCalls, 1, "degraded inputsRead must not trigger another live recount");
+        assert.equal(warmDegraded.degraded, true);
+        assert.equal(warmDegraded.data.standings[0]?.wallet, W_ALICE);
+
+        // 3. Finalized read caches the final result; a subsequent degraded finalRead serves it instead of live recount.
+        const finalRec: CupFinalResult = {
+            ...goodLive,
+            stateLevel: 999,
+            finalized: true,
+            finalizedAt: "2027-02-01T00:10:00Z",
+            finalizedBy: W_CREATOR,
+            eligibilityConfirmedAt: null,
+            eligibilityConfirmedNote: null,
+            eligibilityConfirmedBy: null,
+            forfeits: [],
+            payoutWallet: null,
+        };
+        const firstFinal = await resolveCachedCupStandings({
+            windowStartIso: win,
+            readFinal: async () => ({ data: finalRec, degraded: false }),
+        });
+        assert.equal(firstFinal.finalResult?.stateLevel, 999);
+        assert.equal(firstFinal.degraded, false);
+
+        const degradedFinal = await resolveCachedCupStandings({
+            windowStartIso: win,
+            readFinal: async () => ({ data: null, degraded: true }),
+            readLive: async () => {
+                liveCalls++;
+                return { data: goodLive, degraded: false };
+            },
+        });
+        assert.equal(liveCalls, 1, "degraded finalRead must not fall back to a live recount");
+        assert.equal(degradedFinal.degraded, true);
+        assert.equal(degradedFinal.finalResult?.stateLevel, 999);
+        assert.equal(degradedFinal.data.standings[0]?.wallet, W_ALICE);
+        resetCupStandingsCacheForTesting();
+    });
+
+    await test("scripts/check-env.mjs rejects a malformed CUP_PAYOUT_WALLET value", async () => {
+        let failed = false;
+        let output = "";
+        try {
+            execFileSync("node", ["scripts/check-env.mjs"], {
+                env: { ...process.env, CUP_PAYOUT_WALLET: "not-a-tezos-address" },
+                encoding: "utf8",
+                stdio: ["ignore", "pipe", "pipe"],
+            });
+        } catch (err) {
+            failed = true;
+            const e = err as { stdout?: string; stderr?: string };
+            output = `${e.stdout ?? ""}${e.stderr ?? ""}`;
+        }
+        assert.equal(failed, true, "check-env.mjs must fail on malformed CUP_PAYOUT_WALLET");
+        assert.ok(output.includes("CUP_PAYOUT_WALLET"));
+    });
+
+    console.log(
+        failures === 0 ? "\nAll Collector's Cup checks passed.\n" : `\n${failures} failure(s).\n`,
+    );
+    process.exit(failures === 0 ? 0 : 1);
+}
+
+void run();

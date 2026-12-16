@@ -75,6 +75,20 @@ for (const name of [...assigned].sort()) {
     console.log(`UNREAD        ${name}  named in an example, read nowhere`);
 }
 
+const ADMIN_WALLET_VARS = ["ALEATORY_ADMIN_ADDRESS", "GENUARY_PAYOUT_WALLET", "CUP_PAYOUT_WALLET"];
+const TEZOS_WALLET_RE = /^tz[1-4][1-9A-HJ-NP-Za-km-z]{33}$/;
+
+for (const name of ADMIN_WALLET_VARS) {
+    const raw = process.env[name]?.trim();
+    if (!raw) continue;
+    if (!TEZOS_WALLET_RE.test(raw)) {
+        bad++;
+        console.log(
+            `INVALID       ${name}  must be a valid Tezos wallet address (tz1/tz2/tz3/tz4)`,
+        );
+    }
+}
+
 console.log(
     bad === 0
         ? `\nevery variable the code reads is documented (${used.size} read, ${assigned.size} named)`

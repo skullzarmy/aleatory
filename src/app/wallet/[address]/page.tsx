@@ -16,8 +16,12 @@ import Link from "next/link";
 import { BRAND } from "@/lib/config";
 import { StampRow } from "@/components/genuary/StampRow";
 import { fetchGenuaryEntries } from "@/lib/genuary-chain";
+import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
+import { activeCupWinner } from "@/lib/genuary-cup-core.mjs";
+import { isCupVisible } from "@/lib/genuary-cup-visibility";
 import { getGenuaryNow } from "@/lib/genuary-store";
 import { computeParticipation } from "@/lib/genuary-streaks";
+import { formatTez } from "@/lib/utils";
 
 /**
  * Rendered per request. `revalidate` here made this a prerendered document, and
@@ -77,12 +81,14 @@ export default async function WalletPage({
     let tab: Tab | undefined = rawTab === "created" || rawTab === "collected" ? rawTab : undefined;
     const page = Math.max(1, Number.parseInt(rawPage ?? "1", 10) || 1);
 
-    const [wallet, name, profile, source, genuarySnap] = await Promise.all([
+    const showCup = isCupVisible();
+    const [wallet, name, profile, source, genuarySnap, cupState] = await Promise.all([
         fetchWallet(address, { tab: tab ?? "collected", page }).catch(() => null),
         resolveName(address).catch(() => null),
         fetchProfile(address).catch(() => null),
         sourceFor(address).catch(() => null),
         fetchGenuaryEntries().catch(() => ({ factories: [], entries: [], excluded: [] })),
+        showCup ? getCachedCupStandings().catch(() => null) : Promise.resolve(null),
     ]);
     if (!wallet) return <ReadFailed />;
 
@@ -93,6 +99,11 @@ export default async function WalletPage({
         genuaryDays.length > 0
             ? computeParticipation(address, genuaryDays, getGenuaryNow().getTime())
             : null;
+
+    const cupStanding = cupState?.data.standings.find((s) => s.wallet === address) ?? null;
+    const isCupWinner = Boolean(
+        cupState?.finalResult && activeCupWinner(cupState.finalResult)?.wallet === address,
+    );
 
     let view = wallet;
     if (!tab) {
@@ -122,7 +133,7 @@ export default async function WalletPage({
                 <ProfileNudge address={address} profile={profile} />
                 <CollabInvitations address={address} invitations={view.invitations} />
 
-                {genuaryParticipation && (
+                {(genuaryParticipation || isCupWinner || cupStanding) && (
                     <section
                         aria-labelledby="wallet-genuary-heading"
                         className="mt-6 rounded-xl border border-genuary/40 bg-card-background p-5"
@@ -141,12 +152,32 @@ export default async function WalletPage({
                                 View event hub
                             </Link>
                         </div>
-                        <StampRow
-                            daysEntered={genuaryParticipation.daysEntered}
-                            totalDays={genuaryParticipation.totalDays}
-                            currentStreak={genuaryParticipation.currentStreak}
-                            longestStreak={genuaryParticipation.longestStreak}
-                        />
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            {genuaryParticipation && (
+                                <StampRow
+                                    daysEntered={genuaryParticipation.daysEntered}
+                                    totalDays={genuaryParticipation.totalDays}
+                                    currentStreak={genuaryParticipation.currentStreak}
+                                    longestStreak={genuaryParticipation.longestStreak}
+                                />
+                            )}
+                            {isCupWinner ? (
+                                <Link
+                                    href={`/genuary/cup/wallet/${address}`}
+                                    className="inline-flex items-center rounded-full border border-genuary bg-genuary-soft px-3 py-1 text-xs font-semibold text-genuary-soft-foreground transition-opacity hover:opacity-90"
+                                >
+                                    Collector&apos;s Cup 2027 winner
+                                </Link>
+                            ) : cupStanding ? (
+                                <Link
+                                    href={`/genuary/cup/wallet/${address}`}
+                                    className="text-sm font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
+                                >
+                                    Collector&apos;s Cup: rank {cupStanding.rank} ·{" "}
+                                    {formatTez(Number(cupStanding.totalMutez))} ꜩ counted
+                                </Link>
+                            ) : null}
+                        </div>
                     </section>
                 )}
 

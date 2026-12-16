@@ -4,9 +4,14 @@ import type {
     EffectiveIneligibleEntry,
     GenuaryAwardId,
     GenuaryAwardSchedule,
+    GenuaryPayoutKey,
     GenuaryRehearsalInfo,
     StoredBallot,
     StoredBlocklistEntry,
+    StoredCupDisqualification,
+    StoredCupExclusion,
+    StoredCupFinalResult,
+    StoredCupLink,
     StoredDayFreeEntries,
     StoredForfeit,
     StoredIneligibleEntry,
@@ -16,8 +21,10 @@ import type {
     StoredPrompt,
 } from "@/lib/genuary-store";
 import type { AdminGenuaryEntry } from "@/lib/genuary-chain";
-import type { AwardPayoutReadiness } from "@/lib/genuary-rules";
+import type { AwardPayoutReadiness, CupPayoutReadiness } from "@/lib/genuary-rules";
+import type { CupCountResult } from "@/lib/genuary-cup-core.mjs";
 import type {
+    DrawSeedBlock,
     FrozenDrawResult,
     JuryTallyResult,
     PayoutTransfer,
@@ -35,6 +42,19 @@ export interface DrawComparison {
     readonly diffs: string[];
 }
 
+export interface CupConsoleState {
+    readonly live: CupCountResult | null;
+    readonly finalResult: StoredCupFinalResult | null;
+    readonly finality:
+        | { readonly settled: true; readonly seedBlock: DrawSeedBlock; readonly headLevel: number }
+        | { readonly settled: false; readonly reason: string };
+    readonly ineligible: Record<string, StoredIneligibleEntry>;
+    readonly links: Record<string, StoredCupLink>;
+    readonly disqualified: Record<string, StoredCupDisqualification>;
+    readonly excluded: Record<string, StoredCupExclusion>;
+    readonly payoutReadiness: CupPayoutReadiness;
+}
+
 export interface GenuaryConsoleState {
     readonly session: {
         readonly address: string;
@@ -46,6 +66,8 @@ export interface GenuaryConsoleState {
     readonly rehearsal?: GenuaryRehearsalInfo;
     readonly payoutWallet?: string;
     readonly payoutWalletError?: string | null;
+    readonly cupPayoutWallet?: string;
+    readonly cupPayoutWalletError?: string | null;
     readonly pendingGrandCarryoverTez?: number;
     readonly todayDay: number | null;
     readonly nextAction?: string;
@@ -62,9 +84,10 @@ export interface GenuaryConsoleState {
     readonly ballotVerifications?: Partial<Record<GenuaryAwardId, Record<string, boolean>>>;
     readonly tallies?: Partial<Record<GenuaryAwardId, JuryTallyResult>>;
     readonly picks?: Partial<Record<GenuaryAwardId, StoredPick>>;
-    readonly payouts?: Partial<Record<GenuaryAwardId, StoredPayout>>;
+    readonly payouts?: Partial<Record<GenuaryPayoutKey, StoredPayout>>;
     readonly payoutReadiness?: Partial<Record<GenuaryAwardId, AwardPayoutReadiness>>;
-    readonly plannedPayouts?: Partial<Record<GenuaryAwardId, PayoutTransfer[]>>;
+    readonly plannedPayouts?: Partial<Record<GenuaryPayoutKey, PayoutTransfer[]>>;
+    readonly cup?: CupConsoleState;
     readonly blocklist?: Record<string, StoredBlocklistEntry>;
     readonly effectiveBlocklist?: EffectiveBlocklistEntry[];
     readonly ineligible?: Record<string, StoredIneligibleEntry>;

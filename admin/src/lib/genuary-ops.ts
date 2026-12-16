@@ -16,9 +16,17 @@ import {
     verifyPayoutOperationOnChain,
     type ChainScanSnapshot,
 } from "./genuary-chain";
+import { computeAdminCollectorsCup, invalidateAdminCupCache } from "./genuary-cup-chain";
+import {
+    activeCupWinner,
+    type CupCountResult,
+    type CupFinalResult,
+    type CupForfeitRecord,
+} from "./genuary-cup-core.mjs";
 import {
     dayCutoffIso,
     eventWindowEndIso,
+    stateLevelForCutoff,
     type DrawSeedBlock,
     type ForfeitCategory,
     type FrozenDrawResult,
@@ -27,29 +35,38 @@ import {
 import {
     awardForDay,
     checkAwardPayoutReadiness,
+    checkCupPayoutReadiness,
+    computeCupPayoutTransfers,
     computeServerAwardTransfers,
     findAwardSchedule,
     getPendingGrandCarryoverTez,
 } from "./genuary-rules";
 import {
     appendAuditLog,
+    deleteCupFinalResult,
     deletePayout,
     getAllDrawResults,
     getAllForfeits,
     getAllPayouts,
     getAllPicks,
+    getCupFinalResult,
+    getCupPayoutWalletAddress,
+    getCupPayoutWalletConfig,
     getGenuaryNow,
     getGenuaryWindowStartIso,
     getPayoutWalletAddress,
     getPayoutWalletConfig,
+    mutateCupFinalResult,
     mutateDayFreeEntries,
     mutatePayout,
     revalidatePublicGenuary,
+    saveCupFinalResultIfAbsent,
     saveDrawResult,
     saveDrawResultIfAbsent,
     saveForfeit,
     savePayout,
-    type GenuaryAwardId,
+    type GenuaryAwardSchedule,
+    type GenuaryPayoutKey,
     type StoredCancelledPayout,
     type StoredForfeit,
     type StoredPayout,
@@ -256,8 +273,30 @@ function toCancelledSnapshot(
     };
 }
 
+type ResolvedPayoutTarget =
+    | { readonly id: "cup"; readonly label: "Collector's Cup"; readonly isCup: true }
+    | {
+          readonly id: GenuaryAwardSchedule["id"];
+          readonly label: string;
+          readonly isCup: false;
+          readonly schedule: GenuaryAwardSchedule;
+      };
+
+function resolvePayoutTarget(awardId: GenuaryPayoutKey | string): ResolvedPayoutTarget | null {
+    if (awardId === "cup") {
+        return { id: "cup", label: "Collector's Cup", isCup: true };
+    }
+    const schedule = findAwardSchedule(awardId);
+    if (!schedule) return null;
+    return { id: schedule.id, label: schedule.label, isCup: false, schedule };
+}
+
+function defaultSenderForTarget(target: ResolvedPayoutTarget, fallbackActor: string): string {
+    return (target.isCup ? getCupPayoutWalletAddress() : getPayoutWalletAddress()) || fallbackActor;
+}
+
 export interface PayoutExportBatch {
-    readonly award: GenuaryAwardId;
+    readonly award: GenuaryPayoutKey;
     readonly network: string;
     readonly payoutWallet: string;
     readonly preparedAt: string;
@@ -268,7 +307,7 @@ export interface PayoutExportBatch {
 }
 
 export function buildPayoutExportBatch(
-    awardId: GenuaryAwardId,
+    awardId: GenuaryPayoutKey,
     payout: StoredPayout,
 ): PayoutExportBatch {
     const totalMutez = payout.transfers.reduce((sum, t) => sum + t.amountMutez, 0);
@@ -286,56 +325,74 @@ export function buildPayoutExportBatch(
 
 /**
  * Preflight: locks a payout batch as `"awaiting-signature"` for the configured
- * payout wallet (`GENUARY_PAYOUT_WALLET`, falling back to
+ * payout wallet (`GENUARY_PAYOUT_WALLET` for Art on Tezos awards, or
+ * `CUP_PAYOUT_WALLET` for the Collector's Cup, each falling back to
  * `ALEATORY_ADMIN_ADDRESS` only when unset). Same-wallet signing batches expire
  * after 15 minutes; external payout wallet batches stay open without expiry
  * until confirmed on chain, explicitly replaced, or cancelled by an admin.
  */
 export async function prepareAwardPayout(
-    awardId: GenuaryAwardId,
+    awardId: GenuaryPayoutKey,
     actor: string,
     deps: PayoutOpDeps = {},
 ): Promise<StoredPayout> {
-    const schedule = findAwardSchedule(awardId);
-    if (!schedule) throw new OperationError("Invalid award.", 400);
+    const target = resolvePayoutTarget(awardId);
+    if (!target) throw new OperationError("Invalid award.", 400);
 
-    const walletConfig = getPayoutWalletConfig();
+    const walletConfig = target.isCup ? getCupPayoutWalletConfig() : getPayoutWalletConfig();
     if (walletConfig.error) {
         throw new OperationError(walletConfig.error, 400);
     }
 
-    const [results, picks, payouts, forfeitsMap, chain] = await Promise.all([
-        getAllDrawResults(),
-        getAllPicks(),
-        getAllPayouts(),
-        getAllForfeits(),
-        (deps.scanChain ?? scanChainEntries)(),
-    ]);
-    const forfeits = Object.values(forfeitsMap);
+    let plannedTransfers: PayoutTransfer[];
+    let carryoverInTez = 0;
 
-    const readiness = checkAwardPayoutReadiness(schedule, results, picks);
-    if (!readiness.ready) {
-        throw new OperationError(
-            readiness.message ?? `${schedule.label} is not ready to pay.`,
-            409,
+    if (target.isCup) {
+        const finalResult = await getCupFinalResult();
+        const readiness = checkCupPayoutReadiness(finalResult);
+        if (!readiness.ready) {
+            throw new OperationError(
+                readiness.message ?? "Collector's Cup is not ready to pay.",
+                409,
+            );
+        }
+        plannedTransfers = computeCupPayoutTransfers(finalResult);
+    } else {
+        const schedule = target.schedule;
+        const [results, picks, payouts, forfeitsMap, chain] = await Promise.all([
+            getAllDrawResults(),
+            getAllPicks(),
+            getAllPayouts(),
+            getAllForfeits(),
+            (deps.scanChain ?? scanChainEntries)(),
+        ]);
+        const forfeits = Object.values(forfeitsMap);
+
+        const readiness = checkAwardPayoutReadiness(schedule, results, picks);
+        if (!readiness.ready) {
+            throw new OperationError(
+                readiness.message ?? `${schedule.label} is not ready to pay.`,
+                409,
+            );
+        }
+
+        carryoverInTez =
+            schedule.id === "grand"
+                ? 0
+                : getPendingGrandCarryoverTez(results, picks, payouts, forfeits);
+
+        plannedTransfers = computeServerAwardTransfers(
+            schedule,
+            results,
+            picks,
+            chain.eligibleEntries,
+            forfeits,
+            carryoverInTez,
         );
     }
 
-    const carryoverInTez =
-        schedule.id === "grand"
-            ? 0
-            : getPendingGrandCarryoverTez(results, picks, payouts, forfeits);
-
-    const plannedTransfers = computeServerAwardTransfers(
-        schedule,
-        results,
-        picks,
-        chain.eligibleEntries,
-        forfeits,
-        carryoverInTez,
-    );
     if (plannedTransfers.length === 0) {
-        throw new OperationError(`No transfers computed for ${schedule.label}.`, 409);
+        throw new OperationError(`No transfers computed for ${target.label}.`, 409);
     }
 
     const payoutWallet = walletConfig.address || actor;
@@ -350,7 +407,7 @@ export async function prepareAwardPayout(
         before,
         after,
         result: opResult,
-    } = await mutatePayout<{ foundOnChain: boolean }>(schedule.id, async (current) => {
+    } = await mutatePayout<{ foundOnChain: boolean }>(target.id, async (current) => {
         let history = current?.history ? [...current.history] : [];
         const findOnChain = deps.findOnChain ?? findMatchingPayoutOperationOnChain;
 
@@ -404,7 +461,7 @@ export async function prepareAwardPayout(
                 if (isExternal) {
                     if (!deps.replace) {
                         throw new OperationError(
-                            `An exported payout batch is already open for ${schedule.label}. Confirm its operation hash, cancel it, or explicitly prepare a fresh batch.`,
+                            `An exported payout batch is already open for ${target.label}. Confirm its operation hash, cancel it, or explicitly prepare a fresh batch.`,
                             409,
                         );
                     }
@@ -456,7 +513,7 @@ export async function prepareAwardPayout(
                     const expMs = current.expiresAt ? Date.parse(current.expiresAt) : 0;
                     if (Number.isFinite(expMs) && expMs > nowMs) {
                         throw new OperationError(
-                            `A payout batch is already awaiting signature for ${schedule.label}.`,
+                            `A payout batch is already awaiting signature for ${target.label}.`,
                             409,
                         );
                     }
@@ -479,12 +536,12 @@ export async function prepareAwardPayout(
                 }
             } else if (current.status === "needs-review") {
                 throw new OperationError(
-                    `${schedule.label} payout needs review before any further payout.`,
+                    `${target.label} payout needs review before any further payout.`,
                     409,
                 );
             } else {
                 throw new OperationError(
-                    `A payout record already exists for ${schedule.label} (${current.status}).`,
+                    `A payout record already exists for ${target.label} (${current.status}).`,
                     409,
                 );
             }
@@ -508,17 +565,17 @@ export async function prepareAwardPayout(
         await appendAuditLog({
             actor,
             action: "payout.confirming",
-            target: schedule.label,
+            target: target.label,
             before,
             after,
         });
-        return verifyAndTransitionConfirmingPayout(schedule.id, actor, deps);
+        return verifyAndTransitionConfirmingPayout(target.id, actor, deps);
     }
 
     await appendAuditLog({
         actor,
         action: "payout.prepare",
-        target: schedule.label,
+        target: target.label,
         before,
         after,
     });
@@ -534,13 +591,13 @@ export async function prepareAwardPayout(
  * Otherwise keeps the record as `"cancelled"` with its history preserved.
  */
 export async function cancelPreparedPayout(
-    awardId: GenuaryAwardId,
+    awardId: GenuaryPayoutKey,
     reason: string,
     actor: string,
     deps: PayoutOpDeps = {},
 ): Promise<{ readonly payout: StoredPayout; readonly foundOnChain: boolean }> {
-    const schedule = findAwardSchedule(awardId);
-    if (!schedule) throw new OperationError("Invalid award.", 400);
+    const target = resolvePayoutTarget(awardId);
+    if (!target) throw new OperationError("Invalid award.", 400);
 
     const nowMs = (deps.nowMs ?? (() => Date.now()))();
     const nowIso = new Date(nowMs).toISOString();
@@ -550,17 +607,17 @@ export async function cancelPreparedPayout(
         before,
         after,
         result: opResult,
-    } = await mutatePayout<{ foundOnChain: boolean }>(schedule.id, async (current) => {
+    } = await mutatePayout<{ foundOnChain: boolean }>(target.id, async (current) => {
         if (!current || current.status !== "awaiting-signature") {
             throw new OperationError(
-                `No open awaiting-signature payout batch to cancel for ${schedule.label}.`,
+                `No open awaiting-signature payout batch to cancel for ${target.label}.`,
                 409,
             );
         }
         const isExternal = Boolean(current.externalSigning || !current.expiresAt);
         if (isExternal) {
             const senderToCheck =
-                current.payoutWallet || current.sender || getPayoutWalletAddress() || actor;
+                current.payoutWallet || current.sender || defaultSenderForTarget(target, actor);
             const found = await (deps.findOnChain ?? findMatchingPayoutOperationOnChain)({
                 sender: senderToCheck,
                 sinceIso: current.preparedAt || nowIso,
@@ -600,18 +657,18 @@ export async function cancelPreparedPayout(
         await appendAuditLog({
             actor,
             action: "payout.confirming",
-            target: schedule.label,
+            target: target.label,
             before,
             after,
         });
-        const verified = await verifyAndTransitionConfirmingPayout(schedule.id, actor, deps);
+        const verified = await verifyAndTransitionConfirmingPayout(target.id, actor, deps);
         return { payout: verified, foundOnChain: true };
     }
 
     await appendAuditLog({
         actor,
         action: "payout.cancel",
-        target: schedule.label,
+        target: target.label,
         before,
         after,
     });
@@ -624,22 +681,22 @@ export async function cancelPreparedPayout(
  * configured payout wallet. External payout wallet batches do not expire.
  */
 export async function recordPreparedPayout(
-    awardId: GenuaryAwardId,
+    awardId: GenuaryPayoutKey,
     opHash: string,
     actor: string,
     deps: PayoutOpDeps = {},
 ): Promise<StoredPayout> {
-    const schedule = findAwardSchedule(awardId);
-    if (!schedule) throw new OperationError("Invalid award.", 400);
+    const target = resolvePayoutTarget(awardId);
+    if (!target) throw new OperationError("Invalid award.", 400);
     if (!opHash.trim()) throw new OperationError("Operation hash is required.", 400);
 
     const nowMs = (deps.nowMs ?? (() => Date.now()))();
     const nowIso = new Date(nowMs).toISOString();
 
-    const { before, after: confirming } = await mutatePayout(schedule.id, (current) => {
+    const { before, after: confirming } = await mutatePayout(target.id, (current) => {
         if (!current || current.status !== "awaiting-signature") {
             throw new OperationError(
-                `No prepared payout awaiting signature for ${schedule.label}. Prepare the batch first.`,
+                `No prepared payout awaiting signature for ${target.label}. Prepare the batch first.`,
                 409,
             );
         }
@@ -648,13 +705,13 @@ export async function recordPreparedPayout(
             const expMs = current.expiresAt ? Date.parse(current.expiresAt) : 0;
             if (!Number.isFinite(expMs) || expMs <= nowMs) {
                 throw new OperationError(
-                    `The prepared payout for ${schedule.label} has expired. Prepare a fresh batch before signing.`,
+                    `The prepared payout for ${target.label} has expired. Prepare a fresh batch before signing.`,
                     409,
                 );
             }
         }
         const expectedSender =
-            current.payoutWallet || current.sender || getPayoutWalletAddress() || actor;
+            current.payoutWallet || current.sender || defaultSenderForTarget(target, actor);
         const next: StoredPayout = {
             ...current,
             status: "confirming",
@@ -668,12 +725,12 @@ export async function recordPreparedPayout(
     await appendAuditLog({
         actor,
         action: "payout.confirming",
-        target: schedule.label,
+        target: target.label,
         before,
         after: confirming,
     });
 
-    return verifyAndTransitionConfirmingPayout(schedule.id, actor, deps);
+    return verifyAndTransitionConfirmingPayout(target.id, actor, deps);
 }
 
 /**
@@ -682,19 +739,19 @@ export async function recordPreparedPayout(
  * further payouts until resolved).
  */
 export async function verifyAndTransitionConfirmingPayout(
-    awardId: GenuaryAwardId,
+    awardId: GenuaryPayoutKey,
     actor: string,
     deps: PayoutOpDeps = {},
 ): Promise<StoredPayout> {
-    const schedule = findAwardSchedule(awardId);
-    if (!schedule) throw new OperationError("Invalid award.", 400);
+    const target = resolvePayoutTarget(awardId);
+    if (!target) throw new OperationError("Invalid award.", 400);
 
     const payouts = await getAllPayouts();
-    const existing = payouts[schedule.id];
+    const existing = payouts[target.id];
     if (!existing) throw new OperationError("No payout record found.", 404);
     if (existing.status === "paid") return existing;
     if (existing.status !== "confirming" || !existing.opHash) {
-        throw new OperationError(`Payout for ${schedule.label} is not confirming.`, 409);
+        throw new OperationError(`Payout for ${target.label} is not confirming.`, 409);
     }
 
     const check = await (deps.verifyOnChain ?? verifyPayoutOperationOnChain)({
@@ -702,9 +759,7 @@ export async function verifyAndTransitionConfirmingPayout(
         expectedSender:
             existing.payoutWallet ||
             existing.sender ||
-            getPayoutWalletAddress() ||
-            existing.preparedBy ||
-            actor,
+            defaultSenderForTarget(target, existing.preparedBy || actor),
         expectedTransfers: existing.transfers,
     });
 
@@ -714,11 +769,11 @@ export async function verifyAndTransitionConfirmingPayout(
             status: "needs-review",
             mismatchDetails: check.details,
         };
-        await savePayout(schedule.id, needsReview);
+        await savePayout(target.id, needsReview);
         await appendAuditLog({
             actor,
             action: "payout.mismatch",
-            target: schedule.label,
+            target: target.label,
             before: existing,
             after: needsReview,
         });
@@ -734,11 +789,11 @@ export async function verifyAndTransitionConfirmingPayout(
             status: "paid",
             confirmedAt: new Date((deps.nowMs ?? (() => Date.now()))()).toISOString(),
         };
-        await savePayout(schedule.id, paidRecord);
+        await savePayout(target.id, paidRecord);
         await appendAuditLog({
             actor,
             action: "payout.record",
-            target: schedule.label,
+            target: target.label,
             before: existing,
             after: paidRecord,
         });
@@ -755,23 +810,23 @@ export async function verifyAndTransitionConfirmingPayout(
  * - `"clear"`: removes the record (nothing was sent), unblocking preparation.
  */
 export async function resolveNeedsReviewPayout(
-    awardId: GenuaryAwardId,
+    awardId: GenuaryPayoutKey,
     outcome: "paid" | "clear",
     reason: string,
     actor: string,
     deps: PayoutOpDeps = {},
 ): Promise<StoredPayout | null> {
-    const schedule = findAwardSchedule(awardId);
-    if (!schedule) throw new OperationError("Invalid award.", 400);
+    const target = resolvePayoutTarget(awardId);
+    if (!target) throw new OperationError("Invalid award.", 400);
     const cleanReason = reason.trim();
     if (!cleanReason) {
         throw new OperationError("A reason is required to resolve a payout.", 400);
     }
 
     const payouts = await getAllPayouts();
-    const existing = payouts[schedule.id];
+    const existing = payouts[target.id];
     if (!existing || existing.status !== "needs-review") {
-        throw new OperationError(`No payout needing review for ${schedule.label}.`, 409);
+        throw new OperationError(`No payout needing review for ${target.label}.`, 409);
     }
 
     const nowIso = new Date((deps.nowMs ?? (() => Date.now()))()).toISOString();
@@ -784,11 +839,11 @@ export async function resolveNeedsReviewPayout(
             resolvedReason: cleanReason,
             resolvedAt: nowIso,
         };
-        await savePayout(schedule.id, resolved);
+        await savePayout(target.id, resolved);
         await appendAuditLog({
             actor,
             action: "payout.resolve",
-            target: schedule.label,
+            target: target.label,
             before: existing,
             after: { outcome: "paid", reason: cleanReason, payout: resolved },
         });
@@ -796,11 +851,11 @@ export async function resolveNeedsReviewPayout(
         return resolved;
     }
 
-    await deletePayout(schedule.id);
+    await deletePayout(target.id);
     await appendAuditLog({
         actor,
         action: "payout.resolve",
-        target: schedule.label,
+        target: target.label,
         before: existing,
         after: { outcome: "clear", reason: cleanReason },
     });
@@ -909,4 +964,242 @@ export async function forfeitDayPrize(input: {
     await (deps.revalidate ?? revalidatePublicGenuary)();
 
     return { forfeit, result: updatedResult };
+}
+
+// ---------------------------------------------------------------------------
+// Collector's Cup operational workflows
+// ---------------------------------------------------------------------------
+
+export interface CupFinalizeDeps {
+    checkFinality?: typeof checkCutoffFinality;
+    computeCup?: (options: { force: boolean; stateLevel: number }) => Promise<CupCountResult>;
+    revalidate?: () => Promise<void>;
+    now?: () => Date;
+}
+
+/**
+ * Runs a preview or finalizes the Collector's Cup count at the finalized end-of-window
+ * block (`stateLevel = endBlock.level - 1`) using `checkCutoffFinality(31)` and an
+ * atomic `HSETNX` freeze.
+ */
+export async function previewFinalCollectorsCup(deps: CupFinalizeDeps = {}): Promise<{
+    readonly settled: true;
+    readonly stateLevel: number;
+    readonly endBlock: DrawSeedBlock;
+    readonly count: CupCountResult;
+}> {
+    const finality = await (deps.checkFinality ?? checkCutoffFinality)(31);
+    if (!finality.settled) {
+        throw new OperationError(finality.reason, 409);
+    }
+    const stateLevel = stateLevelForCutoff(finality.seedBlock.level);
+    const compute = deps.computeCup ?? ((opts) => computeAdminCollectorsCup(opts));
+    const count = await compute({ force: true, stateLevel });
+    return {
+        settled: true,
+        stateLevel,
+        endBlock: finality.seedBlock,
+        count,
+    };
+}
+
+export async function finalizeCollectorsCup(
+    actor: string,
+    deps: CupFinalizeDeps = {},
+): Promise<CupFinalResult> {
+    const existing = await getCupFinalResult();
+    if (existing) {
+        throw new OperationError("Collector's Cup count is already finalized.", 409);
+    }
+    const preview = await previewFinalCollectorsCup(deps);
+    const nowIso = (deps.now ?? getGenuaryNow)().toISOString();
+    const finalResult: CupFinalResult = {
+        ...preview.count,
+        stateLevel: preview.stateLevel,
+        finalized: true,
+        finalizedAt: nowIso,
+        finalizedBy: actor,
+        eligibilityConfirmedAt: null,
+        eligibilityConfirmedNote: null,
+        eligibilityConfirmedBy: null,
+        forfeits: [],
+        payoutWallet: getCupPayoutWalletAddress() || null,
+    };
+    const saved = await saveCupFinalResultIfAbsent(finalResult);
+    if (!saved) {
+        throw new OperationError("Collector's Cup count is already finalized.", 409);
+    }
+    invalidateAdminCupCache();
+    await appendAuditLog({
+        actor,
+        action: "cup.finalize",
+        target: "Collector's Cup",
+        before: null,
+        after: {
+            stateLevel: finalResult.stateLevel,
+            inputsHash: finalResult.inputsHash,
+            winner: activeCupWinner(finalResult)?.wallet ?? null,
+            standingsCount: finalResult.standings.length,
+        },
+    });
+    await (deps.revalidate ?? revalidatePublicGenuary)();
+    return finalResult;
+}
+
+export async function reopenCollectorsCup(
+    reason: string,
+    actor: string,
+    deps: { revalidate?: () => Promise<void> } = {},
+): Promise<void> {
+    const cleanReason = reason.trim();
+    if (!cleanReason) {
+        throw new OperationError("A reason is required to reopen the Collector's Cup.", 400);
+    }
+    const [existing, payouts] = await Promise.all([getCupFinalResult(), getAllPayouts()]);
+    if (!existing) {
+        throw new OperationError("Collector's Cup is not finalized.", 409);
+    }
+    const cupPayout = payouts.cup;
+    if (cupPayout && cupPayout.status !== "cancelled") {
+        throw new OperationError(
+            `Cannot reopen: Collector's Cup payout is already ${cupPayout.status}.`,
+            409,
+        );
+    }
+    await deleteCupFinalResult();
+    invalidateAdminCupCache();
+    await appendAuditLog({
+        actor,
+        action: "cup.reopen",
+        target: "Collector's Cup",
+        before: existing,
+        after: { reason: cleanReason },
+    });
+    await (deps.revalidate ?? revalidatePublicGenuary)();
+}
+
+export async function confirmCupWinnerEligibility(
+    note: string,
+    actor: string,
+    deps: {
+        revalidate?: () => Promise<void>;
+        now?: () => Date;
+        beforeWrite?: () => Promise<void>;
+    } = {},
+): Promise<CupFinalResult> {
+    const cleanNote = note.trim() || "Eligibility confirmed";
+    let expectedWallet: string | null = null;
+    const { before, after, result } = await mutateCupFinalResult(async (current) => {
+        if (!current) {
+            throw new OperationError(
+                "Finalize the Collector's Cup before confirming eligibility.",
+                409,
+            );
+        }
+        const winner = activeCupWinner(current);
+        if (!winner) {
+            throw new OperationError("No eligible winner to confirm.", 409);
+        }
+        if (expectedWallet !== null && winner.wallet !== expectedWallet) {
+            throw new OperationError(
+                "The active Collector's Cup winner changed while confirming eligibility. Refresh and try again.",
+                409,
+            );
+        }
+        expectedWallet = winner.wallet;
+        if (deps.beforeWrite) await deps.beforeWrite();
+        const nowIso = (deps.now ?? getGenuaryNow)().toISOString();
+        const next: CupFinalResult = {
+            ...current,
+            eligibilityConfirmedAt: nowIso,
+            eligibilityConfirmedNote: cleanNote,
+            eligibilityConfirmedBy: actor,
+        };
+        return { next, result: { wallet: winner.wallet, confirmedAt: nowIso } };
+    });
+    await appendAuditLog({
+        actor,
+        action: "cup.eligibility.confirm",
+        target: result.wallet,
+        before,
+        after: { wallet: result.wallet, note: cleanNote, confirmedAt: result.confirmedAt },
+    });
+    await (deps.revalidate ?? revalidatePublicGenuary)();
+    return after;
+}
+
+export async function passCupWinnerToNext(
+    reason: string,
+    actor: string,
+    deps: {
+        revalidate?: () => Promise<void>;
+        now?: () => Date;
+        beforeWrite?: () => Promise<void>;
+    } = {},
+): Promise<{
+    readonly result: CupFinalResult;
+    readonly forfeited: CupForfeitRecord;
+    readonly nextWinner: string | null;
+}> {
+    const cleanReason = reason.trim();
+    if (!cleanReason) {
+        throw new OperationError("A reason is required to pass the Cup to the next wallet.", 400);
+    }
+    let expectedWallet: string | null = null;
+    const { before, after, result } = await mutateCupFinalResult(async (current) => {
+        const payouts = await getAllPayouts();
+        if (!current) {
+            throw new OperationError("Collector's Cup is not finalized.", 409);
+        }
+        const cupPayout = payouts.cup;
+        if (
+            cupPayout &&
+            (cupPayout.status === "paid" ||
+                cupPayout.status === "confirming" ||
+                cupPayout.status === "awaiting-signature" ||
+                cupPayout.status === "needs-review")
+        ) {
+            throw new OperationError(
+                `Cannot pass winner while Collector's Cup payout is ${cupPayout.status}. Cancel or resolve the payout first.`,
+                409,
+            );
+        }
+        const currentWinner = activeCupWinner(current);
+        if (!currentWinner) {
+            throw new OperationError("No active winner to forfeit.", 409);
+        }
+        if (expectedWallet !== null && currentWinner.wallet !== expectedWallet) {
+            throw new OperationError(
+                "The active Collector's Cup winner changed while recording the forfeit. Refresh and try again.",
+                409,
+            );
+        }
+        expectedWallet = currentWinner.wallet;
+        if (deps.beforeWrite) await deps.beforeWrite();
+        const nowIso = (deps.now ?? getGenuaryNow)().toISOString();
+        const forfeitRecord: CupForfeitRecord = {
+            wallet: currentWinner.wallet,
+            reason: cleanReason,
+            forfeitedAt: nowIso,
+            actor,
+        };
+        const next: CupFinalResult = {
+            ...current,
+            eligibilityConfirmedAt: null,
+            eligibilityConfirmedNote: null,
+            eligibilityConfirmedBy: null,
+            forfeits: [...(current.forfeits ?? []), forfeitRecord],
+        };
+        const nextWinner = activeCupWinner(next)?.wallet ?? null;
+        return { next, result: { forfeitRecord, nextWinner } };
+    });
+    await appendAuditLog({
+        actor,
+        action: "cup.forfeit",
+        target: result.forfeitRecord.wallet,
+        before,
+        after: { ...result.forfeitRecord, nextWinner: result.nextWinner },
+    });
+    await (deps.revalidate ?? revalidatePublicGenuary)();
+    return { result: after, forfeited: result.forfeitRecord, nextWinner: result.nextWinner };
 }

@@ -131,7 +131,7 @@ export interface PayoutTransfer {
     readonly amountMutez: number;
     readonly amountTez: number;
     readonly reason: string;
-    readonly kind: "daily" | "weekly" | "grand";
+    readonly kind: "daily" | "weekly" | "grand" | "cup";
     readonly day?: number;
     readonly generator?: string;
 }

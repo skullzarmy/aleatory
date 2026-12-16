@@ -1,10 +1,48 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { applyGenuaryPrefill, genuaryPrefillDay, hasGenuaryTag } from "@/lib/genuary";
+import { GENUARY, applyGenuaryPrefill, genuaryPrefillDay, hasGenuaryTag } from "@/lib/genuary";
 
-function utcNowParts(now: Date): { day: number; hhmm: string } {
-    const day = genuaryPrefillDay(now);
+interface ClientGenuaryClock {
+    readonly windowStartIso: string;
+    readonly offsetMs: number;
+}
+
+const DEFAULT_CLOCK: ClientGenuaryClock = {
+    windowStartIso: GENUARY.startsAtIso,
+    offsetMs: 0,
+};
+
+let clockPromise: Promise<ClientGenuaryClock> | null = null;
+
+function fetchClientClock(): Promise<ClientGenuaryClock> {
+    if (!clockPromise) {
+        clockPromise = fetch("/api/genuary/clock", { cache: "no-store" })
+            .then(async (res) => {
+                if (!res.ok) return DEFAULT_CLOCK;
+                const body = (await res.json()) as {
+                    windowStartIso?: string;
+                    nowIso?: string;
+                };
+                const windowStartIso =
+                    typeof body.windowStartIso === "string" && body.windowStartIso
+                        ? body.windowStartIso
+                        : GENUARY.startsAtIso;
+                const serverMs =
+                    typeof body.nowIso === "string" ? Date.parse(body.nowIso) : Number.NaN;
+                const offsetMs = Number.isFinite(serverMs) ? serverMs - Date.now() : 0;
+                // Keep production strictly at zero drift unless shifted meaningfully (>60s).
+                const normalizedOffset = Math.abs(offsetMs) > 60_000 ? offsetMs : 0;
+                return { windowStartIso, offsetMs: normalizedOffset };
+            })
+            .catch(() => DEFAULT_CLOCK);
+    }
+    return clockPromise;
+}
+
+function utcNowParts(clock: ClientGenuaryClock): { day: number; hhmm: string } {
+    const now = new Date(Date.now() + clock.offsetMs);
+    const day = genuaryPrefillDay(now, clock.windowStartIso);
     const hh = String(now.getUTCHours()).padStart(2, "0");
     const mm = String(now.getUTCMinutes()).padStart(2, "0");
     return { day, hhmm: `${hh}:${mm}` };
@@ -12,7 +50,7 @@ function utcNowParts(now: Date): { day: number; hhmm: string } {
 
 /**
  * Studio pre-fill checkbox for Genuary 2027. Adds `genuary27` and the clamped
- * optional UTC day tag (`day-01` before Jan 1, `day-31` after Jan 31), or
+ * optional UTC day tag (`day-01` before Day 1, `day-31` after Day 31), or
  * `genuary27` alone when only 1 tag slot is free. Unchecking removes both
  * `genuary27` and any day tag this checkbox added.
  */
@@ -28,14 +66,28 @@ export function GenuaryEntryToggle({
     const checked = hasGenuaryTag(tags);
     const [slotError, setSlotError] = useState<string | null>(null);
     const [addedDayTag, setAddedDayTag] = useState<string | null>(null);
+    const [clock, setClock] = useState<ClientGenuaryClock>(DEFAULT_CLOCK);
     const [utc, setUtc] = useState<{ day: number; hhmm: string } | null>(null);
 
     useEffect(() => {
-        const update = () => setUtc(utcNowParts(new Date()));
+        let cancelled = false;
+        void fetchClientClock().then((resolved) => {
+            if (!cancelled) {
+                setClock(resolved);
+                setUtc(utcNowParts(resolved));
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    useEffect(() => {
+        const update = () => setUtc(utcNowParts(clock));
         update();
         const id = window.setInterval(update, 30_000);
         return () => window.clearInterval(id);
-    }, []);
+    }, [clock]);
 
     useEffect(() => {
         if (tags.length < 10 && slotError) {
@@ -44,7 +96,15 @@ export function GenuaryEntryToggle({
     }, [tags.length, slotError]);
 
     function handleToggle(nextChecked: boolean) {
-        const result = applyGenuaryPrefill(tags, nextChecked, new Date(), 10, addedDayTag);
+        const effectiveNow = new Date(Date.now() + clock.offsetMs);
+        const result = applyGenuaryPrefill(
+            tags,
+            nextChecked,
+            effectiveNow,
+            10,
+            addedDayTag,
+            clock.windowStartIso,
+        );
         setSlotError(result.error);
         if (!result.error) {
             setAddedDayTag(nextChecked ? result.addedDayTag : null);
@@ -88,7 +148,20 @@ export function GenuaryEntryReminder({ tags }: { tags: readonly string[] | undef
     const [utcDay, setUtcDay] = useState<number | null>(null);
 
     useEffect(() => {
-        setUtcDay(new Date().getUTCDate());
+        let cancelled = false;
+        void fetchClientClock().then((resolved) => {
+            if (!cancelled) {
+                setUtcDay(
+                    genuaryPrefillDay(
+                        new Date(Date.now() + resolved.offsetMs),
+                        resolved.windowStartIso,
+                    ),
+                );
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
     if (!hasGenuaryTag(tags)) return null;

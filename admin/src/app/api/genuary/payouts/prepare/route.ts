@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { withStoreGuard } from "@/lib/api-errors";
 import { getSessionFromCookies } from "@/lib/auth";
 import { buildPayoutExportBatch, OperationError, prepareAwardPayout } from "@/lib/genuary-ops";
-import type { GenuaryAwardId } from "@/lib/genuary-store";
+import type { GenuaryPayoutKey } from "@/lib/genuary-store";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +20,7 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
         }
 
-        const awardId = typeof body.award === "string" ? (body.award as GenuaryAwardId) : null;
+        const awardId = typeof body.award === "string" ? (body.award as GenuaryPayoutKey) : null;
         if (!awardId) {
             return NextResponse.json({ error: "Invalid award." }, { status: 400 });
         }

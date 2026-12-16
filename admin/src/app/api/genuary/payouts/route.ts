@@ -6,7 +6,7 @@ import {
     recordPreparedPayout,
     verifyAndTransitionConfirmingPayout,
 } from "@/lib/genuary-ops";
-import type { GenuaryAwardId } from "@/lib/genuary-store";
+import type { GenuaryPayoutKey } from "@/lib/genuary-store";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
         }
 
-        const awardId = typeof body.award === "string" ? (body.award as GenuaryAwardId) : null;
+        const awardId = typeof body.award === "string" ? (body.award as GenuaryPayoutKey) : null;
         const opHash = typeof body.opHash === "string" ? body.opHash.trim() : "";
         if (!awardId || !opHash) {
             return NextResponse.json(
@@ -70,7 +70,7 @@ export async function PATCH(request: Request) {
             return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
         }
 
-        const awardId = typeof body.award === "string" ? (body.award as GenuaryAwardId) : null;
+        const awardId = typeof body.award === "string" ? (body.award as GenuaryPayoutKey) : null;
         if (!awardId) {
             return NextResponse.json({ error: "Invalid award." }, { status: 400 });
         }

@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { withStoreGuard } from "@/lib/api-errors";
 import { getSessionFromCookies, verifyStoredBallotSignature } from "@/lib/auth";
-import { recomputeDayDrawAdmin, scanChainEntries } from "@/lib/genuary-chain";
+import { checkCutoffFinality, recomputeDayDrawAdmin, scanChainEntries } from "@/lib/genuary-chain";
+import { computeAdminCollectorsCup } from "@/lib/genuary-cup-chain";
 import {
     checkAwardPayoutReadiness,
+    checkCupPayoutReadiness,
+    computeCupPayoutTransfers,
     computeServerAwardTransfers,
     filterEligibleAwardEntries,
     getPendingGrandCarryoverTez,
@@ -19,6 +22,12 @@ import {
     getAllPrompts,
     getAuditLog,
     getBlocklistAdditions,
+    getCupDisqualifications,
+    getCupExclusions,
+    getCupFinalResult,
+    getCupIneligibleAdditions,
+    getCupLinks,
+    getCupPayoutWalletConfig,
     getEffectiveBlocklistEntries,
     getEffectiveBlocklistSet,
     getEffectiveIneligibleEntries,
@@ -32,8 +41,10 @@ import {
     getJurors,
     getPayoutWalletConfig,
     getPromptsPublishedAt,
+    syncPublishedCupPayoutWallet,
     type GenuaryAwardId,
     type GenuaryAwardSchedule,
+    type GenuaryPayoutKey,
 } from "@/lib/genuary-store";
 import {
     compareDrawResults,
@@ -141,6 +152,11 @@ export async function GET() {
             jurors,
             jurorEntries,
             audit,
+            cupIneligible,
+            cupLinks,
+            cupDisqualified,
+            cupExcluded,
+            cupFinal,
         ] = await Promise.all([
             getAllPrompts(),
             getPromptsPublishedAt(),
@@ -154,6 +170,34 @@ export async function GET() {
             getJurors(),
             getJurorEntries(),
             getAuditLog(),
+            getCupIneligibleAdditions(),
+            getCupLinks(),
+            getCupDisqualifications(),
+            getCupExclusions(),
+            getCupFinalResult(),
+        ]);
+
+        // Keep published Cup payout wallet synced in Redis for the public site.
+        await syncPublishedCupPayoutWallet().catch(() => {});
+
+        const cupPayoutWalletConfig = getCupPayoutWalletConfig();
+        const cupPayoutReadiness = checkCupPayoutReadiness(cupFinal);
+        const cupPlannedTransfers = cupPayoutReadiness.ready
+            ? computeCupPayoutTransfers(cupFinal)
+            : [];
+
+        const windowEndMs = Date.parse(eventWindowEndIso(windowStartIso));
+        const [cupLive, cupFinality] = await Promise.all([
+            computeAdminCollectorsCup({ chain }).catch(() => null),
+            nowMs >= windowEndMs
+                ? checkCutoffFinality(31).catch(() => ({
+                      settled: false as const,
+                      reason: "Could not reach TzKT to check window finality.",
+                  }))
+                : Promise.resolve({
+                      settled: false as const,
+                      reason: `Available after the window closes (${eventWindowEndIso(windowStartIso)}).`,
+                  }),
         ]);
 
         // Compare each closed day's frozen result against a live recomputation.
@@ -196,7 +240,9 @@ export async function GET() {
         // Re-verify every stored ballot signature and compute tallies & payout readiness per award.
         const tallies: Partial<Record<GenuaryAwardId, JuryTallyResult>> = {};
         const ballotVerifications: Partial<Record<GenuaryAwardId, Record<string, boolean>>> = {};
-        const plannedPayouts: Partial<Record<GenuaryAwardId, PayoutTransfer[]>> = {};
+        const plannedPayouts: Partial<Record<GenuaryPayoutKey, PayoutTransfer[]>> = {
+            cup: cupPlannedTransfers,
+        };
         const payoutReadiness: Partial<Record<GenuaryAwardId, AwardPayoutReadiness>> = {};
 
         const forfeitList = Object.values(forfeits);
@@ -285,6 +331,8 @@ export async function GET() {
             rehearsal,
             payoutWallet,
             payoutWalletError,
+            cupPayoutWallet: cupPayoutWalletConfig.address,
+            cupPayoutWalletError: cupPayoutWalletConfig.error,
             pendingGrandCarryoverTez,
             todayDay,
             nextAction,
@@ -303,6 +351,16 @@ export async function GET() {
             payouts,
             payoutReadiness,
             plannedPayouts,
+            cup: {
+                live: cupLive,
+                finalResult: cupFinal,
+                finality: cupFinality,
+                ineligible: cupIneligible,
+                links: cupLinks,
+                disqualified: cupDisqualified,
+                excluded: cupExcluded,
+                payoutReadiness: cupPayoutReadiness,
+            },
             blocklist,
             effectiveBlocklist,
             ineligible,
