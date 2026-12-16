@@ -72,7 +72,7 @@ function requireAddress(a: string): string {
  * the reads that matter sit behind `Promise.all` or a `catch` that degrades to
  * empty.
  */
-const INDEXER_TIMEOUT_MS = 6_000;
+export const INDEXER_TIMEOUT_MS = 6_000;
 const INDEXER_ATTEMPTS = 5;
 const INDEXER_INTERVAL_MS = 100;
 const INDEXER_QUEUE_ID = 301;
