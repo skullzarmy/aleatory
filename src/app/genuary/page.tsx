@@ -4,6 +4,7 @@ import { ArrowUpRight } from "lucide-react";
 import { AccountLink } from "@/components/account/AccountLink";
 import { AutoList } from "@/components/feed/AutoGrid";
 import { GeneratorCard } from "@/components/generator/GeneratorCard";
+import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
 import { DayGrid } from "@/components/genuary/DayGrid";
 import { GenuaryFaq } from "@/components/genuary/GenuaryFaq";
 import { GenuaryHero } from "@/components/genuary/GenuaryHero";
@@ -25,11 +26,7 @@ import {
 } from "@/lib/genuary";
 import { fetchGenuaryEntries, type GenuaryChainEntry } from "@/lib/genuary-chain";
 import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
-import {
-    activeCupWinner,
-    type CupCountResult,
-    type CupFinalResult,
-} from "@/lib/genuary-cup-core.mjs";
+import { activeCupWinner } from "@/lib/genuary-cup-core.mjs";
 import { isCupVisible } from "@/lib/genuary-cup-visibility";
 import {
     getAllDrawResults,
@@ -45,7 +42,7 @@ import {
     type StoredPrompt,
 } from "@/lib/genuary-store";
 import { resolveNames } from "@/lib/identity";
-import { formatTez, shortAddress } from "@/lib/utils";
+import { shortAddress } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -127,11 +124,15 @@ export default async function GenuaryPage({
         return (
             <div className="pb-16 sm:pb-20">
                 {storeUnavailable && <EventStoreUnavailableNotice />}
-                <GenuaryHero windowStartIso={windowStartIso} clockOffsetMs={clockOffsetMs} />
+                <GenuaryHero
+                    windowStartIso={windowStartIso}
+                    clockOffsetMs={clockOffsetMs}
+                    showCup={showCup}
+                />
                 <WhoItsForSection />
                 <PrizesSection totalPoolLine={totalPoolLine} showRules={showRules} />
                 {showCup && cupState && (
-                    <CollectorsCupSection
+                    <CollectorsCupBand
                         count={cupState.data}
                         finalResult={cupState.finalResult}
                         nameMap={cupNameMap}
@@ -544,7 +545,7 @@ export default async function GenuaryPage({
             <HowToEnter dayTag={dayTag} />
             <PrizesSection totalPoolLine={totalPoolLine} showRules={showRules} />
             {showCup && cupState && (
-                <CollectorsCupSection
+                <CollectorsCupBand
                     count={cupState.data}
                     finalResult={cupState.finalResult}
                     nameMap={cupNameMap}
@@ -554,83 +555,6 @@ export default async function GenuaryPage({
             <OpenByDesignSection showChangesLink />
             <CreditsSection />
         </div>
-    );
-}
-
-function CollectorsCupSection({
-    count,
-    finalResult,
-    nameMap,
-}: {
-    count: CupCountResult;
-    finalResult: CupFinalResult | null;
-    nameMap: ReadonlyMap<string, string>;
-}) {
-    const winner = finalResult ? activeCupWinner(finalResult) : null;
-    const topThree = count.standings.slice(0, 3);
-
-    return (
-        <section
-            id="collectors-cup"
-            aria-labelledby="genuary-cup-heading"
-            className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
-        >
-            <div className="rounded-2xl border border-border bg-card-background p-6 sm:p-8">
-                <h2
-                    id="genuary-cup-heading"
-                    className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
-                >
-                    Collector&apos;s Cup
-                </h2>
-                <p className="mt-2 text-base text-muted-foreground">
-                    400 tez to the top Genuary collector, sponsored by FAFOlab.
-                </p>
-
-                {finalResult && winner ? (
-                    <p className="mt-5 text-lg font-semibold text-foreground">
-                        {nameMap.get(winner.wallet) || shortAddress(winner.wallet)} won the
-                        Collector&apos;s Cup.
-                    </p>
-                ) : topThree.length === 0 ? (
-                    <p className="mt-5 text-sm text-muted-foreground">
-                        Nothing counted yet. The first mint of a Genuary piece starts the board.
-                    </p>
-                ) : (
-                    <ol className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        {topThree.map((row) => (
-                            <li
-                                key={row.wallet}
-                                className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background/60 px-4 py-3 text-sm"
-                            >
-                                <span className="truncate font-medium text-foreground">
-                                    <span className="mr-2 font-mono text-xs text-genuary">
-                                        #{row.rank}
-                                    </span>
-                                    <Link
-                                        href={`/genuary/cup/wallet/${row.wallet}`}
-                                        className="font-mono underline underline-offset-4 hover:text-genuary"
-                                    >
-                                        {nameMap.get(row.wallet) || shortAddress(row.wallet)}
-                                    </Link>
-                                </span>
-                                <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-foreground">
-                                    {formatTez(Number(row.totalMutez))} ꜩ
-                                </span>
-                            </li>
-                        ))}
-                    </ol>
-                )}
-
-                <div className="mt-5">
-                    <Link
-                        href="/genuary/cup"
-                        className="inline-flex min-h-[44px] items-center rounded-md border border-border bg-background px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:border-genuary hover:bg-accent"
-                    >
-                        See the leaderboard
-                    </Link>
-                </div>
-            </div>
-        </section>
     );
 }
 

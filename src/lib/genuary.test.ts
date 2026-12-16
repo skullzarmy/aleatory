@@ -416,6 +416,7 @@ test("generative art engine is deterministic per day and varies across days", ()
 
 test("event accent color clears WCAG 2.2 AA contrast in light and dark themes", () => {
     const bg = readThemeVars("--background");
+    const fg = readThemeVars("--foreground");
     const card = readThemeVars("--card-background");
     const accent = readThemeVars("--genuary");
     const accentFg = readThemeVars("--genuary-foreground");
@@ -426,11 +427,13 @@ test("event accent color clears WCAG 2.2 AA contrast in light and dark themes", 
     assert.ok(contrast(accent.light, bg.light) >= 4.5, "light accent text on page");
     assert.ok(contrast(accent.light, card.light) >= 4.5, "light accent text on card");
     assert.ok(contrast(softFg.light, soft.light) >= 4.5, "light soft badge text");
+    assert.ok(contrast(fg.light, soft.light) >= 4.5, "light foreground text on soft band");
 
     assert.ok(contrast(accentFg.dark, accent.dark) >= 4.5, "dark CTA text on accent");
     assert.ok(contrast(accent.dark, bg.dark) >= 4.5, "dark accent text on page");
     assert.ok(contrast(accent.dark, card.dark) >= 4.5, "dark accent text on card");
     assert.ok(contrast(softFg.dark, soft.dark) >= 4.5, "dark soft badge text");
+    assert.ok(contrast(fg.dark, soft.dark) >= 4.5, "dark foreground text on soft band");
 });
 
 console.log(failures === 0 ? "\nAll Genuary checks passed.\n" : `\n${failures} failure(s).\n`);

@@ -53,7 +53,7 @@ export function CupAddressDisplay({
             {resolvedHref ? (
                 <Link
                     href={resolvedHref}
-                    className="truncate font-mono text-sm font-medium text-foreground underline decoration-border underline-offset-4 hover:text-genuary hover:decoration-genuary"
+                    className="truncate rounded font-mono text-sm font-medium text-foreground underline decoration-border underline-offset-4 hover:text-genuary hover:decoration-genuary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 >
                     {label}
                     {label !== displayAddress && (
@@ -72,7 +72,7 @@ export function CupAddressDisplay({
                 type="button"
                 onClick={() => void handleCopy()}
                 aria-label={copied ? `Copied ${displayAddress}` : `Copy address ${displayAddress}`}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
                 {copied ? (
                     <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />

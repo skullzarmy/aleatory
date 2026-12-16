@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { CupAddressDisplay } from "./CupAddressDisplay";
+import { CupPodium } from "./CupPodium";
 
 const TEZOS_ADDRESS_RE = /^(tz[1-4]|KT1)[1-9A-HJ-NP-Za-km-z]{33}$/;
 
@@ -88,9 +89,9 @@ export function CupLeaderboardClient({
                 </h2>
 
                 {rows.length === 0 ? (
-                    <p className="mt-4 rounded-xl border border-border bg-card-background p-6 text-sm text-muted-foreground">
-                        Nothing counted yet. The first mint of a Genuary piece starts the board.
-                    </p>
+                    <div className="mt-4 rounded-xl border border-border bg-card-background p-5 sm:p-6">
+                        <CupPodium entries={[]} />
+                    </div>
                 ) : (
                     <>
                         {/* Wide/medium table */}
@@ -202,8 +203,9 @@ export function CupLeaderboardClient({
 
             {/* Check a wallet */}
             <section
+                id="check-wallet"
                 aria-labelledby="cup-check-wallet-heading"
-                className="rounded-xl border border-border bg-card-background p-5 sm:p-6"
+                className="scroll-mt-24 rounded-xl border border-border bg-card-background p-5 sm:p-6"
             >
                 <form onSubmit={(e) => void handleCheckWallet(e)} className="space-y-3">
                     <label
@@ -228,7 +230,7 @@ export function CupLeaderboardClient({
                         <button
                             type="submit"
                             disabled={checking}
-                            className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-genuary px-5 py-2 text-sm font-semibold text-genuary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
+                            className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-genuary px-5 py-2 text-sm font-semibold text-genuary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-60"
                         >
                             {checking ? "Checking…" : "Check"}
                         </button>

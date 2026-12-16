@@ -28,12 +28,12 @@ export const metadata: Metadata = {
     alternates: { canonical: "/genuary/cup" },
     title: "Collector's Cup · Genuary 2027",
     description:
-        "400 tez to the collector who spends the most tez on Genuary 2027 art on Aleatory in January. Sponsored by FAFOlab. Run by Aleatory.",
+        "Win 400 tez in the Genuary 2027 Collector's Cup on Aleatory. Collect Genuary art in January; the top collector takes the prize.",
     openGraph: {
         type: "website",
         title: "Collector's Cup · Genuary 2027",
         description:
-            "400 tez to the collector who spends the most tez on Genuary 2027 art on Aleatory in January. Sponsored by FAFOlab. Run by Aleatory.",
+            "Win 400 tez in the Genuary 2027 Collector's Cup on Aleatory. Collect Genuary art in January; the top collector takes the prize.",
         url: `${BRAND.url}/genuary/cup`,
     },
 };
@@ -99,15 +99,32 @@ export default async function GenuaryCupPage() {
             {/* Header */}
             <header className="space-y-4 border-b border-border pb-8">
                 <p className="font-mono text-xs font-semibold uppercase tracking-widest text-genuary">
-                    Genuary 2027
+                    Genuary 2027 · Collector&apos;s Cup
+                </p>
+                <p className="text-[clamp(2.75rem,7.5vw,5.25rem)] font-bold leading-[0.92] tracking-[-0.035em] text-genuary">
+                    400 tez
                 </p>
                 <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-5xl">
                     Collector&apos;s Cup
                 </h1>
                 <p className="max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                    400 tez to the collector who spends the most tez on Genuary 2027 art on Aleatory
-                    in January. Sponsored by FAFOlab. Run by Aleatory.
+                    The collector who spends the most tez on Genuary 2027 art on Aleatory in January
+                    wins 400 tez. Sponsored by FAFOlab, run by Aleatory.
                 </p>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <a
+                        href="#check-wallet"
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-genuary px-5 py-2.5 text-sm font-semibold text-genuary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                    >
+                        Check your wallet
+                    </a>
+                    <Link
+                        href="/genuary/cup/rules"
+                        className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border bg-card-background px-5 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                    >
+                        Read the rules
+                    </Link>
+                </div>
 
                 {statusLine && (
                     <div className="rounded-xl border border-genuary/40 bg-genuary-soft/45 px-4 py-3 text-sm text-foreground">

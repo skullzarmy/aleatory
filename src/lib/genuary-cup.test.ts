@@ -9,8 +9,14 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { GET as getClockRoute } from "@/app/api/genuary/clock/route";
+import { metadata as cupPageMetadata } from "@/app/genuary/cup/page";
 import GenuaryRulesPage from "@/app/genuary/rules/page";
+import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
+import { CupPodium } from "@/components/genuary/CupPodium";
+import { GenuaryHero } from "@/components/genuary/GenuaryHero";
 import { applyGenuaryPrefill, GENUARY, genuaryPrefillDay } from "./genuary";
 import { resetCupStandingsCacheForTesting, resolveCachedCupStandings } from "./genuary-cup-chain";
 import {
@@ -1143,6 +1149,102 @@ async function run() {
         }
         assert.equal(failed, true, "check-env.mjs must fail on malformed CUP_PAYOUT_WALLET");
         assert.ok(output.includes("CUP_PAYOUT_WALLET"));
+    });
+
+    await test("CollectorsCupBand, GenuaryHero pill gating, CupPodium empty/filled states, and /genuary/cup metadata", async () => {
+        // Hero pill gating
+        const heroHidden = renderToStaticMarkup(createElement(GenuaryHero, { showCup: false }));
+        assert.equal(
+            heroHidden.includes("Collectors: win 400 tez in the Collector"),
+            false,
+            "hero pill must stay hidden when showCup is false",
+        );
+        const heroShown = renderToStaticMarkup(createElement(GenuaryHero, { showCup: true }));
+        assert.ok(
+            heroShown.includes("Collectors: win 400 tez in the Collector&#x27;s Cup"),
+            "hero pill must render exact copy when showCup is true",
+        );
+        assert.ok(heroShown.includes('href="#collectors-cup"'));
+
+        // Podium empty state
+        const emptyPodium = renderToStaticMarkup(createElement(CupPodium, { entries: [] }));
+        assert.ok(emptyPodium.includes("<ol"), "podium must render as an ordered list");
+        assert.equal(
+            (emptyPodium.match(/>Open</g) ?? []).length,
+            3,
+            "empty podium must render 3 Open slots",
+        );
+        assert.ok(
+            emptyPodium.includes(
+                "The board is wide open. Your first Genuary collect puts you on it.",
+            ),
+        );
+
+        // Podium filled state
+        const filledPodium = renderToStaticMarkup(
+            createElement(CupPodium, {
+                entries: [
+                    { rank: 1, wallet: W_ALICE, name: "alice.tez", totalFormatted: "186.142" },
+                    { rank: 2, wallet: W_BOB, name: null, totalFormatted: "142.31" },
+                ],
+            }),
+        );
+        assert.ok(filledPodium.includes("alice.tez"));
+        assert.ok(filledPodium.includes("186.142 tez"));
+        assert.ok(filledPodium.includes("142.31 tez"));
+        assert.equal(
+            (filledPodium.match(/>Open</g) ?? []).length,
+            1,
+            "partially filled podium must show Open for the remaining slot",
+        );
+        assert.equal(
+            filledPodium.includes("The board is wide open."),
+            false,
+            "empty message must not render when any slot is filled",
+        );
+
+        // CollectorsCupBand copy, links, and podium integration
+        const emptyCount = computeCollectorsCup({
+            windowStartIso: "2027-01-01T00:00:00.000Z",
+            stateLevel: null,
+            generators: [],
+            transactions: [],
+            chainTransfers: [],
+            consoleInputs: {},
+        });
+        const bandEmpty = renderToStaticMarkup(
+            createElement(CollectorsCupBand, {
+                count: emptyCount,
+                finalResult: null,
+                nameMap: new Map(),
+            }),
+        );
+        assert.ok(bandEmpty.includes('id="collectors-cup"'));
+        assert.ok(bandEmpty.includes("400 tez"));
+        assert.ok(bandEmpty.includes("For the biggest collector of Genuary art."));
+        assert.ok(bandEmpty.includes("Mint Genuary pieces from other artists."));
+        assert.ok(
+            bandEmpty.includes(
+                "Buy them on Aleatory&#x27;s marketplace, or have your offers accepted.",
+            ),
+        );
+        assert.ok(bandEmpty.includes("Top the leaderboard when January ends."));
+        assert.ok(bandEmpty.includes('href="https://fafolab.xyz"'));
+        assert.ok(bandEmpty.includes('rel="noopener noreferrer"'));
+        assert.ok(bandEmpty.includes('href="/genuary/cup"'));
+        assert.ok(bandEmpty.includes('href="/genuary/cup/rules"'));
+        assert.ok(bandEmpty.includes("Top collectors"));
+        assert.ok(
+            bandEmpty.includes(
+                "The board is wide open. Your first Genuary collect puts you on it.",
+            ),
+        );
+
+        // /genuary/cup metadata description
+        assert.equal(
+            cupPageMetadata.description,
+            "Win 400 tez in the Genuary 2027 Collector's Cup on Aleatory. Collect Genuary art in January; the top collector takes the prize.",
+        );
     });
 
     console.log(
