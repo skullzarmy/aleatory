@@ -13,7 +13,7 @@ import {
     type GeneratorSummary,
 } from "./generator";
 import { fetchLiveMints } from "./feed";
-import { fetchMintOperation } from "./tzkt";
+import { INDEXER_TIMEOUT_MS, fetchMintOperation } from "./tzkt";
 import { resolveName } from "./identity";
 import { HERO_SHOWCASE, HERO_SHOWCASE_HTML } from "./home-hero-art";
 import { shortAddress } from "./utils";
@@ -63,13 +63,32 @@ const HOME_CACHE: CacheOptions<HomePageData> = {
 /** Upstream reads of the live home fetch still running in this process, by name. */
 const pendingReads = new Map<string, number>();
 
-function track<T>(label: string, read: Promise<T>): Promise<T> {
+/**
+ * One upstream read of the live home fetch, named for the budget warning and
+ * rejected at `deadlineMs`, so a read still retrying falls to its fallback and
+ * the live fetch can finish and write the cache.
+ */
+export function track<T>(
+    label: string,
+    read: Promise<T>,
+    deadlineMs: number = INDEXER_TIMEOUT_MS,
+): Promise<T> {
     pendingReads.set(label, (pendingReads.get(label) ?? 0) + 1);
-    return read.finally(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} passed ${deadlineMs}ms`)), deadlineMs);
+    });
+    return Promise.race([read, deadline]).finally(() => {
+        clearTimeout(timer);
         const left = (pendingReads.get(label) ?? 1) - 1;
         if (left > 0) pendingReads.set(label, left);
         else pendingReads.delete(label);
     });
+}
+
+/** Names of the reads `track` is still waiting on. */
+export function pendingHomeReads(): string[] {
+    return [...pendingReads.keys()];
 }
 
 /** Keeps the invocation open until the live fetch lands in the cache. */
@@ -280,7 +299,7 @@ export async function loadHomeData(
 
     if (first === "timed out") {
         finishAfterResponse(fresh);
-        const waiting = [...pendingReads.keys()].join(", ") || "the cache read";
+        const waiting = pendingHomeReads().join(", ") || "the cache read";
         console.warn(
             `[home] live data passed ${budgetMs}ms, serving the last snapshot. Still waiting on: ${waiting}`,
         );

@@ -7,7 +7,13 @@
  */
 import assert from "node:assert/strict";
 import { cachePeek, resetRedisClientForTesting } from "./cache";
-import { buildShowcaseData, loadHomeData, type HomePageData } from "./home-data";
+import {
+    buildShowcaseData,
+    loadHomeData,
+    pendingHomeReads,
+    track,
+    type HomePageData,
+} from "./home-data";
 import type { GeneratorSummary } from "./generator";
 
 delete process.env.UPSTASH_REDIS_REST_URL;
@@ -115,6 +121,18 @@ async function main() {
             { budgetMs: 200 },
         );
         assert.deepEqual(value, buildShowcaseData());
+    });
+
+    await test("a read past its deadline rejects and leaves the pending list", async () => {
+        const read = track("live mints", new Promise<string>(() => {}), 50);
+        assert.deepEqual(pendingHomeReads(), ["live mints"]);
+        await assert.rejects(read, /live mints passed 50ms/);
+        assert.deepEqual(pendingHomeReads(), []);
+    });
+
+    await test("a read inside its deadline returns its value", async () => {
+        assert.equal(await track("hero pieces", Promise.resolve("ok"), 50), "ok");
+        assert.deepEqual(pendingHomeReads(), []);
     });
 
     if (failures > 0) {
