@@ -77,8 +77,12 @@ export function resetRedisClientForTesting() {
  */
 const SCHEMA = 6;
 
+function fullKeyFor(key: string): string {
+    return `aleatory:v${SCHEMA}:${NETWORK}:${key}`;
+}
+
 export function invalidateCache(key: string): void {
-    const fullKey = `aleatory:v${SCHEMA}:${NETWORK}:${key}`;
+    const fullKey = fullKeyFor(key);
     memoryCache.delete(fullKey);
     const redis = getRedis();
     if (redis) {
@@ -91,7 +95,7 @@ export async function cacheWrap<T>(
     fetcher: () => Promise<T>,
     opts: CacheOptions<T> = {},
 ): Promise<T> {
-    const fullKey = `aleatory:v${SCHEMA}:${NETWORK}:${key}`;
+    const fullKey = fullKeyFor(key);
     const freshMs = opts.freshMs ?? 30_000;
     const l1Ms = opts.l1Ms ?? 15_000;
     const redisTtlSec = opts.redisTtlSec ?? 86_400;
@@ -155,6 +159,41 @@ export async function cacheWrap<T>(
     } finally {
         inFlight.delete(fullKey);
     }
+}
+
+/**
+ * The last value `cacheWrap` stored under `key`, at any age, for a caller that
+ * cannot wait for a fresh one. Process memory first, then Redis within
+ * `timeoutMs`. Undefined when neither holds a value `staleOk` accepts.
+ */
+export async function cachePeek<T>(
+    key: string,
+    opts: { timeoutMs?: number; staleOk?: (data: T) => boolean } = {},
+): Promise<T | undefined> {
+    const fullKey = fullKeyFor(key);
+    const staleOk = opts.staleOk ?? (() => true);
+
+    const mem = memoryCache.get(fullKey);
+    if (mem && staleOk(mem.value as T)) return mem.value as T;
+
+    const redis = getRedis();
+    if (!redis) return undefined;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        const cached = await Promise.race([
+            redis.get<Envelope<T>>(fullKey),
+            new Promise<null>((resolve) => {
+                timer = setTimeout(() => resolve(null), opts.timeoutMs ?? 500);
+            }),
+        ]);
+        if (cached && cached.data !== undefined && staleOk(cached.data)) return cached.data;
+    } catch {
+        // Redis error: no snapshot.
+    } finally {
+        clearTimeout(timer);
+    }
+    return undefined;
 }
 
 function triggerBackgroundRevalidation<T>(
