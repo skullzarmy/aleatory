@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 import { RULES_LINK_CLASS, RulesClause, RulesSection } from "@/components/genuary/RulesClause";
 import {
     GENUARY_DAILY_PRIZE_TEZ,
@@ -66,15 +65,7 @@ export default function GenuaryRulesPage() {
 
     return (
         <div className="mx-auto max-w-3xl px-4 py-10 sm:py-12">
-            <Link
-                href="/genuary"
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-genuary"
-            >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                Back to Genuary 2027
-            </Link>
-
-            <article className="mt-6 space-y-8 text-sm leading-relaxed text-foreground sm:text-base">
+            <article className="space-y-8 text-sm leading-relaxed text-foreground sm:text-base">
                 <header className="border-b border-border pb-6">
                     <h1 className="text-3xl font-bold tracking-tight text-foreground">
                         Genuary 2027 Official Rules

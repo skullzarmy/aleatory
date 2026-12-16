@@ -1,0 +1,94 @@
+/**
+ * Genuary 2027 sub-navigation: which tabs exist, where they point, and which
+ * one is active for a path. Kept free of React so the rules are testable on
+ * their own and the component stays a thin view over them.
+ */
+
+export interface GenuaryNavFlags {
+    showCup: boolean;
+    showRules: boolean;
+}
+
+export interface GenuaryNavLink {
+    href: string;
+    label: string;
+    active: boolean;
+}
+
+/** Pages that belong to the Rules tab and carry the rule documents row. */
+const RULES_PATHS = [
+    "/genuary/rules",
+    "/genuary/cup/rules",
+    "/docs/genuary-tags",
+    "/docs/genuary-draw",
+    "/docs/genuary-cup",
+] as const;
+
+function clean(pathname: string | null | undefined): string {
+    const path = (pathname ?? "").split(/[?#]/)[0] || "/";
+    return path.length > 1 ? path.replace(/\/+$/, "") : path;
+}
+
+function isUnder(path: string, prefix: string): boolean {
+    return path === prefix || path.startsWith(`${prefix}/`);
+}
+
+/** True for every page that shows the rule documents row. */
+export function isGenuaryRulesPath(pathname: string | null | undefined): boolean {
+    const path = clean(pathname);
+    return RULES_PATHS.some((p) => p === path);
+}
+
+/** The Genuary tabs, in order, with the active one marked. */
+export function genuaryNavTabs(
+    pathname: string | null | undefined,
+    { showCup, showRules }: GenuaryNavFlags,
+): GenuaryNavLink[] {
+    const path = clean(pathname);
+    const rules = isGenuaryRulesPath(path);
+    const tabs: GenuaryNavLink[] = [
+        {
+            href: "/genuary",
+            label: "Overview",
+            active: path === "/genuary" || isUnder(path, "/genuary/draw"),
+        },
+    ];
+    if (showCup) {
+        tabs.push({
+            href: "/genuary/cup",
+            label: "Collector's Cup",
+            active: !rules && isUnder(path, "/genuary/cup"),
+        });
+    }
+    tabs.push(
+        {
+            href: showRules ? "/genuary/rules" : "/docs/genuary-tags",
+            label: "Rules",
+            active: rules,
+        },
+        {
+            href: "/genuary/changes",
+            label: "Changes log",
+            active: isUnder(path, "/genuary/changes"),
+        },
+    );
+    return tabs;
+}
+
+/** The rule documents, in order, with the current one marked. */
+export function genuaryRulesLinks(
+    pathname: string | null | undefined,
+    { showCup, showRules }: GenuaryNavFlags,
+): GenuaryNavLink[] {
+    const path = clean(pathname);
+    const links: Array<{ href: string; label: string; shown: boolean }> = [
+        { href: "/genuary/rules", label: "Official Rules", shown: showRules },
+        { href: "/genuary/cup/rules", label: "Collector's Cup rules", shown: showCup },
+        { href: "/docs/genuary-tags", label: "Entry spec", shown: true },
+        { href: "/docs/genuary-draw", label: "Draw method", shown: true },
+        { href: "/docs/genuary-cup", label: "Cup counting method", shown: showCup },
+    ];
+    return links
+        .filter((l) => l.shown)
+        .map(({ href, label }) => ({ href, label, active: path === href }));
+}

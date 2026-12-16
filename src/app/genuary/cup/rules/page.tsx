@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 import {
     RULES_LINK_CLASS as LINK_CLASS,
     RulesClause as Clause,
@@ -24,15 +23,7 @@ export default function GenuaryCupRulesPage() {
 
     return (
         <div className="mx-auto max-w-3xl px-4 py-10 sm:py-12">
-            <Link
-                href="/genuary/cup"
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-genuary"
-            >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                Back to the Collector&apos;s Cup
-            </Link>
-
-            <article className="mt-6 space-y-8 text-sm leading-relaxed text-foreground sm:text-base">
+            <article className="space-y-8 text-sm leading-relaxed text-foreground sm:text-base">
                 <header className="border-b border-border pb-6">
                     <h1 className="text-3xl font-bold tracking-tight text-foreground">
                         Collector&apos;s Cup Official Rules
@@ -395,27 +386,6 @@ export default function GenuaryCupRulesPage() {
                     </ol>
                 </section>
             </article>
-
-            <footer className="mt-10 flex flex-wrap gap-6 border-t border-border pt-6 text-sm font-medium">
-                <Link
-                    href="/genuary/cup"
-                    className="text-foreground underline underline-offset-4 hover:text-genuary"
-                >
-                    Collector&apos;s Cup
-                </Link>
-                <Link
-                    href="/docs/genuary-cup"
-                    className="text-foreground underline underline-offset-4 hover:text-genuary"
-                >
-                    Counting method
-                </Link>
-                <Link
-                    href="/genuary"
-                    className="text-foreground underline underline-offset-4 hover:text-genuary"
-                >
-                    Genuary 2027
-                </Link>
-            </footer>
         </div>
     );
 }

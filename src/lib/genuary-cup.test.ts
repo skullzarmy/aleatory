@@ -1424,7 +1424,8 @@ async function run() {
                 "section 9.2 next-wallet clause must match official wording",
             );
             assert.ok(html.includes('href="mailto:genuary27@aleatory.art"'));
-            assert.ok(html.includes("Counting method"));
+            // The shared Genuary bar links the other rule documents.
+            assert.ok(!html.includes("Back to the Collector"));
 
             // Verify updated positive-framed copy in /genuary/cup
             const cupSrc = readFileSync("src/app/genuary/cup/page.tsx", "utf8");
