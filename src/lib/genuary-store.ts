@@ -2018,6 +2018,13 @@ export function getCupPayoutWalletEnv(): string {
     return isTezosWalletAddress(raw) ? raw : "";
 }
 
+function cleanValidatedWallet(raw: unknown): string {
+    if (typeof raw !== "string") return "";
+    const trimmed = raw.trim();
+    if (!isTezosWalletAddress(trimmed)) return "";
+    return trimmed.replace(/[^A-Za-z0-9]/g, "");
+}
+
 export async function getPublishedCupPayoutWallet(): Promise<string> {
     const fromEnv = getCupPayoutWalletEnv();
     if (fromEnv) return fromEnv;
@@ -2026,15 +2033,12 @@ export async function getPublishedCupPayoutWallet(): Promise<string> {
         hgetField(GENUARY_STORE_KEYS.cupResult, "payout-wallet").catch(() => null),
         getAllPayouts().catch(() => ({}) as Partial<Record<GenuaryPayoutKey, StoredPayout>>),
     ]);
-    if (finalResult?.payoutWallet && isTezosWalletAddress(finalResult.payoutWallet)) {
-        return finalResult.payoutWallet;
-    }
-    if (typeof storedWallet === "string" && isTezosWalletAddress(storedWallet)) {
-        return storedWallet;
-    }
-    if (payouts.cup?.payoutWallet && isTezosWalletAddress(payouts.cup.payoutWallet)) {
-        return payouts.cup.payoutWallet;
-    }
+    const fromFinal = cleanValidatedWallet(finalResult?.payoutWallet);
+    if (fromFinal) return fromFinal;
+    const fromStored = cleanValidatedWallet(storedWallet);
+    if (fromStored) return fromStored;
+    const fromPayout = cleanValidatedWallet(payouts.cup?.payoutWallet);
+    if (fromPayout) return fromPayout;
     return "";
 }
 

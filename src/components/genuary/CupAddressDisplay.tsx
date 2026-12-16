@@ -25,17 +25,19 @@ export function CupAddressDisplay({
     className?: string;
 }) {
     const [copied, setCopied] = useState(false);
-    const label = name || shortAddress(address);
+    const safeAddress = TEZOS_ADDRESS_RE.test(address) ? address.replace(/[^A-Za-z0-9]/g, "") : "";
+    const displayAddress = safeAddress || address;
+    const label = name || shortAddress(displayAddress);
     const resolvedHref =
-        linkTarget && TEZOS_ADDRESS_RE.test(address)
+        linkTarget && safeAddress
             ? linkTarget === "cup-wallet"
-                ? `/genuary/cup/wallet/${encodeURIComponent(address)}`
-                : `/wallet/${encodeURIComponent(address)}`
+                ? `/genuary/cup/wallet/${encodeURIComponent(safeAddress)}`
+                : `/wallet/${encodeURIComponent(safeAddress)}`
             : null;
 
     async function handleCopy() {
         try {
-            await navigator.clipboard.writeText(address);
+            await navigator.clipboard.writeText(displayAddress);
             setCopied(true);
             window.setTimeout(() => setCopied(false), 1800);
         } catch {
@@ -44,29 +46,32 @@ export function CupAddressDisplay({
     }
 
     return (
-        <span className={`inline-flex max-w-full items-center gap-1.5 ${className}`}>
+        <span
+            title={displayAddress}
+            className={`inline-flex max-w-full items-center gap-1.5 ${className}`}
+        >
             {resolvedHref ? (
                 <Link
                     href={resolvedHref}
-                    title={address}
                     className="truncate font-mono text-sm font-medium text-foreground underline decoration-border underline-offset-4 hover:text-genuary hover:decoration-genuary"
                 >
                     {label}
-                    {label !== address && <span className="sr-only"> ({address})</span>}
+                    {label !== displayAddress && (
+                        <span className="sr-only"> ({displayAddress})</span>
+                    )}
                 </Link>
             ) : (
-                <span
-                    title={address}
-                    className="truncate font-mono text-sm font-medium text-foreground"
-                >
+                <span className="truncate font-mono text-sm font-medium text-foreground">
                     {label}
-                    {label !== address && <span className="sr-only"> ({address})</span>}
+                    {label !== displayAddress && (
+                        <span className="sr-only"> ({displayAddress})</span>
+                    )}
                 </span>
             )}
             <button
                 type="button"
                 onClick={() => void handleCopy()}
-                aria-label={copied ? `Copied ${address}` : `Copy address ${address}`}
+                aria-label={copied ? `Copied ${displayAddress}` : `Copy address ${displayAddress}`}
                 className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground"
             >
                 {copied ? (
