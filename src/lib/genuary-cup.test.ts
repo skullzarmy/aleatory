@@ -13,6 +13,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GET as getClockRoute } from "@/app/api/genuary/clock/route";
 import { metadata as cupPageMetadata } from "@/app/genuary/cup/page";
+import GenuaryCupRulesPage, { metadata as cupRulesMetadata } from "@/app/genuary/cup/rules/page";
 import GenuaryRulesPage from "@/app/genuary/rules/page";
 import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
 import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
@@ -1224,6 +1225,11 @@ async function run() {
         assert.ok(bandEmpty.includes('id="collectors-cup"'));
         assert.ok(bandEmpty.includes("400 tez"));
         assert.ok(bandEmpty.includes("For the biggest collector of Genuary art."));
+        assert.ok(
+            bandEmpty.includes(
+                "Every tez you spend collecting Genuary 2027 pieces on Aleatory in January counts. The wallet with the highest total takes 400 tez. The chain keeps score, and every wallet is counted automatically.",
+            ),
+        );
         assert.ok(bandEmpty.includes("Mint Genuary pieces from other artists."));
         assert.ok(
             bandEmpty.includes(
@@ -1351,6 +1357,75 @@ async function run() {
             closingIdx > 0 && stripIdx > closingIdx && gridIdx > stripIdx,
             "CollectorsCupStrip must appear directly under GenuaryTodayCard / GenuaryClosingCard and above LiveDayGrid",
         );
+    });
+
+    await test("GenuaryCupRulesPage renders all 12 official rule headings, section 9.2 next-wallet clause, and updated /genuary/cup copy", async () => {
+        assert.equal(cupRulesMetadata.title, "Collector's Cup Official Rules · Genuary 2027");
+        assert.equal(
+            cupRulesMetadata.description,
+            "Official rules for the Genuary 2027 Collector's Cup on Aleatory: 400 tez to the collector with the highest qualifying spend on Genuary pieces in January 2027, sponsored by FAFOlab and administered by Aleatory.",
+        );
+
+        const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
+        const prevStart = process.env.GENUARY_REHEARSAL_START;
+        try {
+            process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";
+            process.env.GENUARY_REHEARSAL_START = "2026-12-20";
+            const html = renderToStaticMarkup(createElement(GenuaryCupRulesPage));
+            assert.ok(html.includes("Collector&#x27;s Cup Official Rules"));
+            assert.ok(html.includes("Last updated December 16, 2026"));
+
+            const expectedHeadings = [
+                "1. Sponsor and administrator",
+                "2. Eligibility",
+                "3. Promotion period",
+                "4. How to qualify",
+                "5. What counts",
+                "6. Qualifying conditions",
+                "7. Ranking and ties",
+                "8. Prize",
+                "9. Winner confirmation and payout",
+                "10. Disqualification",
+                "11. Changes and disputes",
+                "12. General terms",
+            ];
+            for (const heading of expectedHeadings) {
+                assert.ok(html.includes(heading), `missing heading: ${heading}`);
+            }
+
+            assert.ok(html.includes("6.1"), "section 6.1 clause number must render");
+            assert.ok(html.includes("(a) It is a mint, purchase or accepted offer"));
+            assert.ok(html.includes("(e) The transaction completes on chain."));
+            assert.ok(html.includes("9.2"), "section 9.2 clause number must render");
+            assert.ok(
+                html.includes(
+                    "After 14 days without confirmation, or on a finding of ineligibility, the prize passes to the next eligible wallet in the Final Count, under the same process.",
+                ),
+                "section 9.2 next-wallet clause must match official wording",
+            );
+            assert.ok(html.includes('href="mailto:genuary27@aleatory.art"'));
+            assert.ok(html.includes("Counting method"));
+
+            // Verify updated positive-framed copy in /genuary/cup
+            const cupSrc = readFileSync("src/app/genuary/cup/page.tsx", "utf8");
+            assert.ok(
+                cupSrc.includes(
+                    "Your Cup total covers pieces by other artists, bought from independent wallets.",
+                ),
+            );
+            assert.ok(cupSrc.includes("Removed transactions"));
+            assert.ok(cupSrc.includes("The list is empty so far."));
+            assert.ok(cupSrc.includes("Collector&apos;s Cup counting method"));
+            assert.ok(cupSrc.includes("Prize payouts require only the winning wallet address."));
+            assert.ok(
+                cupSrc.includes("The live leaderboard updates as new transactions are indexed."),
+            );
+        } finally {
+            if (prevCtx === undefined) delete process.env.GENUARY_DEPLOY_CONTEXT;
+            else process.env.GENUARY_DEPLOY_CONTEXT = prevCtx;
+            if (prevStart === undefined) delete process.env.GENUARY_REHEARSAL_START;
+            else process.env.GENUARY_REHEARSAL_START = prevStart;
+        }
     });
 
     console.log(

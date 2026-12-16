@@ -62,8 +62,8 @@ export function CollectorsCupBand({
 
                         <p className="max-w-2xl text-sm leading-relaxed text-genuary-soft-foreground sm:text-base">
                             Every tez you spend collecting Genuary 2027 pieces on Aleatory in
-                            January counts. The wallet with the highest total takes 400 tez. No
-                            sign-up: the chain keeps score.
+                            January counts. The wallet with the highest total takes 400 tez. The
+                            chain keeps score, and every wallet is counted automatically.
                         </p>
 
                         <ol className="space-y-2 text-sm leading-relaxed text-genuary-soft-foreground sm:text-base">

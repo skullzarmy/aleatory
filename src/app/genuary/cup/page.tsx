@@ -225,9 +225,8 @@ export default async function GenuaryCupPage() {
                     </li>
                 </ul>
                 <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
-                    Pieces from your own generators, buys from yourself or a linked wallet, and
-                    pieces sold back to their previous seller aren&apos;t counted. There&apos;s
-                    nothing to sign up for: every wallet is counted from the chain.
+                    Your Cup total covers pieces by other artists, bought from independent wallets.
+                    Every wallet is counted automatically from the chain.
                 </p>
             </section>
 
@@ -238,21 +237,21 @@ export default async function GenuaryCupPage() {
                 finalized={Boolean(finalResult)}
             />
 
-            {/* Not counted */}
+            {/* Removed transactions */}
             <section aria-labelledby="cup-excluded-heading" className="space-y-3">
                 <h2
                     id="cup-excluded-heading"
                     className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
                 >
-                    Not counted
+                    Removed transactions
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                    Every excluded transaction, with its reason.
+                    Every transaction removed from a Cup total, with its reason.
                 </p>
 
                 {data.excluded.length === 0 ? (
                     <p className="rounded-xl border border-border bg-card-background p-6 text-sm text-muted-foreground">
-                        No exclusions so far.
+                        The list is empty so far.
                     </p>
                 ) : (
                     <>
@@ -378,12 +377,12 @@ export default async function GenuaryCupPage() {
                 </p>
                 <CopyCommandButton command="node scripts/genuary-cup.mjs" />
                 <p className="text-xs text-muted-foreground">
-                    Full methodology and event fields are in the{" "}
+                    The full counting method is in the{" "}
                     <Link
                         href="/docs/genuary-cup"
                         className="font-medium text-foreground underline underline-offset-4 hover:text-genuary"
                     >
-                        Collector&apos;s Cup counting spec
+                        Collector&apos;s Cup counting method
                     </Link>
                     .
                 </p>
@@ -406,17 +405,18 @@ export default async function GenuaryCupPage() {
                     )}
                 </div>
                 <p className="text-sm font-bold leading-relaxed text-foreground">
-                    Aleatory and FAFOlab will never ask you to log in, connect a wallet, pay a fee
-                    or share a recovery phrase to receive a prize.
+                    Prize payouts require only the winning wallet address. Any request to log in,
+                    connect a wallet, pay a fee or share a recovery phrase in connection with a
+                    prize comes from an impostor.
                 </p>
             </section>
 
             {/* Fine print & sponsor invite */}
             <section className="space-y-4 border-t border-border pt-6 text-sm leading-relaxed text-muted-foreground">
                 <p>
-                    The running total is a courtesy and may lag or change. The official
-                    Collector&apos;s Cup result is counted from finalized Tezos chain state after{" "}
-                    {dates.lastDayDate}, using UTC block time, and published on {dates.publishDate}.
+                    The live leaderboard updates as new transactions are indexed. The official
+                    Collector&apos;s Cup result is the final count from finalized Tezos chain state
+                    after the event closes on {dates.lastDayDate}, published on {dates.publishDate}.
                 </p>
                 <p>
                     Want to add to the Cup or sponsor a prize of your own? Reach out on X at{" "}
