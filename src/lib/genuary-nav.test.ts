@@ -139,4 +139,18 @@ test("a rules page renders the rules row with its own current link", () => {
     assert.match(html, /Cup counting method/);
 });
 
+test("each How to enter link has one display class per breakpoint", () => {
+    const html = render("/genuary");
+    const classes = [...html.matchAll(/<a class="([^"]*)" href="\/genuary#how-to-enter"/g)].map(
+        (m) => m[1].split(/\s+/),
+    );
+    assert.equal(classes.length, 2);
+    for (const list of classes) {
+        const base = list.filter((c) => c === "hidden" || c === "inline-flex");
+        const sm = list.filter((c) => c === "sm:hidden" || c === "sm:inline-flex");
+        assert.equal(base.length, 1, list.join(" "));
+        assert.equal(sm.length, 1, list.join(" "));
+    }
+});
+
 console.log(`\n${passed} passed`);

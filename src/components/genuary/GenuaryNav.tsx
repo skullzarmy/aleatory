@@ -25,7 +25,9 @@ function useCenterActive(pathname: string | null) {
         if (!row || row.scrollWidth <= row.clientWidth) return;
         const active = row.querySelector<HTMLElement>('[aria-current="page"]');
         if (!active) return;
-        row.scrollLeft = active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2;
+        const rowBox = row.getBoundingClientRect();
+        const box = active.getBoundingClientRect();
+        row.scrollLeft += box.left - rowBox.left - (row.clientWidth - box.width) / 2;
     }, [pathname]);
     return ref;
 }
@@ -50,7 +52,7 @@ function HowToEnterLink({ className }: { className: string }) {
     return (
         <Link
             href="/genuary#how-to-enter"
-            className={`inline-flex min-h-[32px] shrink-0 snap-start items-center justify-center whitespace-nowrap rounded-md bg-genuary px-3 py-1.5 text-xs font-semibold text-genuary-foreground transition-opacity hover:opacity-90 ${FOCUS} ${className}`}
+            className={`min-h-[32px] shrink-0 snap-start items-center justify-center whitespace-nowrap rounded-md bg-genuary px-3 py-1.5 text-xs font-semibold text-genuary-foreground transition-opacity hover:opacity-90 ${FOCUS} ${className}`}
         >
             How to enter
         </Link>
@@ -87,7 +89,7 @@ export function GenuaryNavView({
                             {tabs.map((tab) => (
                                 <TabLink key={tab.label} link={tab} />
                             ))}
-                            <HowToEnterLink className="ml-2 sm:hidden" />
+                            <HowToEnterLink className="ml-2 inline-flex sm:hidden" />
                         </div>
                     </nav>
                     <HowToEnterLink className="hidden sm:inline-flex" />
