@@ -804,6 +804,8 @@ async function run() {
             );
             assert.match(rulesHtml, /grand prize on January 8, 2027/);
             assert.match(rulesHtml, /a reserve of 39 tez for transfer fees/);
+            assert.match(rulesHtml, /The Administrator draws the winner at random/);
+            assert.doesNotMatch(rulesHtml, /reproduce|draw script/);
             for (const heading of [
                 "1. Sponsor and administrator",
                 "4. How to enter",

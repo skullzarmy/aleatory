@@ -28,7 +28,7 @@ export const metadata: Metadata = {
     },
 };
 
-const RULES_AS_OF = "December 16, 2026";
+const RULES_AS_OF = "December 17, 2026";
 const PRIZE_POOL_TEZ = 3_000;
 const WEEKLY_PICKS = 4;
 const CONTACT_EMAIL = "genuary27@aleatory.art";
@@ -351,14 +351,13 @@ export default function GenuaryRulesPage() {
                             .
                         </RulesClause>
                         <RulesClause number="6.3">
-                            The winner is chosen at random, seeded by the hash of the first Tezos
-                            block whose timestamp is at or after the Day N Cutoff, by the method
-                            published at{" "}
+                            The Administrator draws the winner at random from the eligible entrants
+                            for Event Day N, seeded by the hash of the first Tezos block whose
+                            timestamp is at or after the Day N Cutoff, by the method published at{" "}
                             <Link href="/docs/genuary-draw" className={RULES_LINK_CLASS}>
                                 aleatory.art/docs/genuary-draw
                             </Link>
-                            . The entrant list, the method and the draw script are public, so anyone
-                            can reproduce each result.
+                            .
                         </RulesClause>
                         <RulesClause number="6.4">
                             The odds of winning depend on the number of eligible entrants for that
@@ -486,7 +485,7 @@ export default function GenuaryRulesPage() {
                         </RulesClause>
                         <RulesClause number="9.2">
                             Each disqualification is published with its reason and listed in the
-                            public ineligible file used by the draw script.
+                            public ineligible file used for the daily draw.
                         </RulesClause>
                         <RulesClause number="9.3">
                             A prize withheld for a disqualification after the win is added to the
