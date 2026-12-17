@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { tzktLink } from "@/lib/config";
 import { getPublicChangesLog, safePublicRead } from "@/lib/genuary-store";
 
@@ -48,15 +47,7 @@ export default async function GenuaryChangesPage() {
 
     return (
         <div className="mx-auto max-w-4xl px-4 py-10 sm:py-12">
-            <Link
-                href="/genuary"
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-genuary"
-            >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                Back to Genuary 2027
-            </Link>
-
-            <header className="mt-5 border-b border-border pb-6">
+            <header className="border-b border-border pb-6">
                 <h1 className="text-3xl font-bold tracking-tight text-foreground">
                     Genuary changes log
                 </h1>

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { DocPage } from "@/components/docs/DocPage";
+import { GenuaryNav } from "@/components/genuary/GenuaryNav";
+import { isCupVisible, isRulesVisible } from "@/lib/genuary-cup-visibility";
 
 export const metadata: Metadata = {
     alternates: { canonical: "/docs/genuary-cup" },
@@ -17,16 +18,9 @@ export const metadata: Metadata = {
 
 export default function GenuaryCupDocPage() {
     return (
-        <DocPage file="genuary/cup.md">
-            <Link href="/genuary/cup" className="underline hover:text-foreground">
-                Collector&apos;s Cup
-            </Link>
-            <Link href="/genuary/cup/rules" className="underline hover:text-foreground">
-                Collector&apos;s Cup rules
-            </Link>
-            <Link href="/docs/genuary-tags" className="underline hover:text-foreground">
-                Entry spec
-            </Link>
-        </DocPage>
+        <>
+            <GenuaryNav showCup={isCupVisible()} showRules={isRulesVisible()} />
+            <DocPage file="genuary/cup.md" belowSubNav />
+        </>
     );
 }

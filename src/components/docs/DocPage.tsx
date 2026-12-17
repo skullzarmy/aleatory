@@ -19,11 +19,14 @@ import { renderMarkdown } from "@/lib/markdown";
 export async function DocPage({
     file,
     children,
+    belowSubNav = false,
 }: {
     /** Name inside `docs/`, with the extension. */
     file: string;
     /** Links for the foot of the page, before the source link. */
     children?: ReactNode;
+    /** The page carries a sticky sub-navigation, so the contents list sits below it. */
+    belowSubNav?: boolean;
 }) {
     const source = await readFile(join(process.cwd(), "docs", file), "utf8");
     const { html, headings } = renderMarkdown(source);
@@ -33,7 +36,11 @@ export async function DocPage({
         <div className="mx-auto max-w-6xl px-4 py-8">
             <div className="gap-10 lg:flex">
                 {sections.length > 0 && (
-                    <nav className="mb-8 shrink-0 lg:sticky lg:top-24 lg:mb-0 lg:h-fit lg:w-56">
+                    <nav
+                        className={`mb-8 shrink-0 lg:sticky lg:mb-0 lg:h-fit lg:w-56 ${
+                            belowSubNav ? "lg:top-40" : "lg:top-24"
+                        }`}
+                    >
                         <p className="mb-2 text-[10px] uppercase tracking-wide text-muted-foreground">
                             Contents
                         </p>

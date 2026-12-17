@@ -438,22 +438,6 @@ export default async function GenuaryCupPage() {
                     .
                 </p>
             </section>
-
-            {/* Footer links */}
-            <footer className="flex flex-wrap items-center gap-6 border-t border-border pt-6 text-sm font-medium">
-                <Link
-                    href="/genuary/cup/rules"
-                    className="text-foreground underline underline-offset-4 hover:text-genuary"
-                >
-                    Collector&apos;s Cup rules
-                </Link>
-                <Link
-                    href="/genuary"
-                    className="text-foreground underline underline-offset-4 hover:text-genuary"
-                >
-                    Genuary 2027
-                </Link>
-            </footer>
         </div>
     );
 }

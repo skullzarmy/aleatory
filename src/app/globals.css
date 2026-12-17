@@ -150,6 +150,11 @@ body {
         scroll-padding-bottom: 5rem;
     }
 
+    /* Genuary pages add a sticky sub-navigation under the header. */
+    :root:has([data-genuary-nav]) {
+        scroll-padding-top: 9rem;
+    }
+
     /* Touch targets at least 44x44px on coarse pointers (WCAG 2.5.8 & mobile ergonomics). */
     @media (pointer: coarse) {
         .coarse-touch-target {

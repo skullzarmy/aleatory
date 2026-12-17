@@ -793,6 +793,26 @@ async function run() {
             assert.equal(isCupVisible(), true);
             const rendered = GenuaryRulesPage();
             assert.ok(rendered, "GenuaryRulesPage should render on rehearsal deploy");
+            const rulesHtml = renderToStaticMarkup(rendered);
+            assert.match(rulesHtml, /Genuary 2027 Official Rules/);
+            assert.match(rulesHtml, /No purchase necessary to enter or win the daily draw/);
+            assert.match(rulesHtml, /00:00:00 UTC on December 1, 2026/);
+            assert.match(rulesHtml, /23:59:59 UTC on December 31, 2026/);
+            assert.match(
+                rulesHtml,
+                /weekly picks on December 11, 2026, December 18, 2026, December 25, 2026 and January 4, 2027/,
+            );
+            assert.match(rulesHtml, /grand prize on January 8, 2027/);
+            assert.match(rulesHtml, /a reserve of 39 tez for transfer fees/);
+            for (const heading of [
+                "1. Sponsor and administrator",
+                "4. How to enter",
+                "6. Daily draw",
+                "7. Jury awards",
+                "13. General terms",
+            ]) {
+                assert.ok(rulesHtml.includes(heading), `rules page missing section "${heading}"`);
+            }
 
             const prevClockRes = await getClockRoute();
             const prevClock = (await prevClockRes.json()) as {
@@ -1404,7 +1424,8 @@ async function run() {
                 "section 9.2 next-wallet clause must match official wording",
             );
             assert.ok(html.includes('href="mailto:genuary27@aleatory.art"'));
-            assert.ok(html.includes("Counting method"));
+            // The shared Genuary bar links the other rule documents.
+            assert.ok(!html.includes("Back to the Collector"));
 
             // Verify updated positive-framed copy in /genuary/cup
             const cupSrc = readFileSync("src/app/genuary/cup/page.tsx", "utf8");
