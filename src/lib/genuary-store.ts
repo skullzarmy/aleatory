@@ -830,18 +830,24 @@ export async function safePublicRead<T>(
 
 /**
  * Rehearsal overrides (`GENUARY_REHEARSAL_START` and `GENUARY_REHEARSAL_DATE`)
- * apply only in Netlify `deploy-preview` and `branch-deploy` contexts.
- * In production (or unset context), the real event calendar and clock apply.
+ * apply in Netlify `deploy-preview` and `branch-deploy` contexts, and in
+ * `production` when `NEXT_PUBLIC_TEZOS_NETWORK` is exactly `shadownet`, so the
+ * shadownet site and console can host a full rehearsal. Mainnet production,
+ * and production with the network unset, always run the real event calendar
+ * and clock.
  */
 export function isRehearsalAllowed(): boolean {
     const ctx = process.env.GENUARY_DEPLOY_CONTEXT?.trim().toLowerCase();
-    return ctx === "deploy-preview" || ctx === "branch-deploy";
+    if (ctx === "deploy-preview" || ctx === "branch-deploy") return true;
+    if (ctx === "production") {
+        return process.env.NEXT_PUBLIC_TEZOS_NETWORK?.trim().toLowerCase() === "shadownet";
+    }
+    return false;
 }
 
 /**
  * UTC midnight ISO string of Event Day 1. Reads `GENUARY_REHEARSAL_START` only
- * in preview or branch-deploy contexts; always returns `2027-01-01T00:00:00.000Z`
- * in production.
+ * where `isRehearsalAllowed()` holds; otherwise returns `2027-01-01T00:00:00.000Z`.
  */
 export function getGenuaryWindowStartIso(): string {
     if (!isRehearsalAllowed()) return GENUARY_START_ISO;
@@ -886,7 +892,7 @@ export function getGenuaryRehearsalInfo(): GenuaryRehearsalInfo {
 
 /**
  * Current Genuary UTC clock. Respects server-only `GENUARY_REHEARSAL_DATE`
- * only when `CONTEXT` is `deploy-preview` or `branch-deploy`.
+ * only where `isRehearsalAllowed()` holds.
  */
 export function getGenuaryNow(): Date {
     if (isRehearsalAllowed()) {
