@@ -173,11 +173,7 @@ export interface StoredPick {
 }
 
 export type PayoutStatus =
-    | "awaiting-signature"
-    | "confirming"
-    | "paid"
-    | "needs-review"
-    | "cancelled";
+    "awaiting-signature" | "confirming" | "paid" | "needs-review" | "cancelled";
 
 export interface StoredCancelledPayout {
     readonly transfers: PayoutTransfer[];
