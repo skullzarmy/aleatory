@@ -142,6 +142,15 @@ function csp(): string {
 
 const config: NextConfig = {
     /**
+     * Netlify exposes CONTEXT and REVIEW_ID only at build time, not inside
+     * serverless functions. Inlining them here gives server routes, proxy, and
+     * layouts the exact deploy context at request time.
+     */
+    env: {
+        GENUARY_DEPLOY_CONTEXT: process.env.CONTEXT ?? "",
+        GENUARY_REVIEW_ID: process.env.REVIEW_ID ?? "",
+    },
+    /**
      * Next writes an agent-rules block into AGENTS.md when `next dev` detects
      * a coding agent, pointing it at `node_modules/next/dist/docs/`. Ours is
      * written by hand, it is the file that says how to work in this

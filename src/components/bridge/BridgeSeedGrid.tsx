@@ -4,9 +4,10 @@ import { Dice5 } from "lucide-react";
 import { Frame } from "@/components/studio/Frame";
 import { seedAt } from "@/lib/draft";
 import type { ParamSpec } from "@/lib/params";
+import { shortAddress } from "@/lib/utils";
 
 export function shortSeed(seed: string): string {
-    return seed.length > 10 ? `${seed.slice(0, 6)}…${seed.slice(-4)}` : seed;
+    return shortAddress(seed, 6, 4);
 }
 
 /**

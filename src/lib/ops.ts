@@ -1,7 +1,7 @@
 /** Every write this app makes, and so every signature it can ask for. */
 import type { DAppClient, TezosOperationType } from "@tezos-x/octez.connect-sdk";
 import { rpcUrl, tzktApi } from "./config";
-import { addresses, allFactories, currentFactory } from "./router";
+import { addresses, allFactories, currentFactory, currentMarketplace } from "./router";
 import { indexerFetch } from "./tzkt";
 import { feeFor } from "@provider/fees";
 import { yieldToMain } from "./utils";
@@ -187,7 +187,7 @@ const bytes = (hex: string) => ({ bytes: hex.replace(/^0x/, "") });
  * address, because the wrong one fails after the wallet has asked to sign.
  */
 async function marketplace(): Promise<string> {
-    const a = (await addresses()).marketplaces[0];
+    const a = await currentMarketplace();
     if (!a) throw new Error("No marketplace is configured for this network.");
     return a;
 }

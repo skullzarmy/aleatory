@@ -29,11 +29,86 @@ export function typicalPublishCostRangeTez(): { readonly min: string; readonly m
 
 const PUBLISH_COST = typicalPublishCostRangeTez();
 
+export type GenuaryAwardId = "week-1" | "week-2" | "week-3" | "week-4" | "grand";
+
+export interface GenuaryAwardSchedule {
+    readonly id: GenuaryAwardId;
+    readonly label: string;
+    readonly startDay: number;
+    readonly endDay: number;
+    readonly votingStartIso: string;
+    readonly votingEndIso: string;
+    readonly announceDateLabel: string;
+    readonly prizeTez: number;
+}
+
+export const GENUARY_DAILY_PRIZE_TEZ = 31;
+export const GENUARY_WEEKLY_PRIZE_TEZ = 250;
+export const GENUARY_GRAND_PRIZE_TEZ = 1_000;
+
+export const GENUARY_AWARDS: readonly GenuaryAwardSchedule[] = [
+    {
+        id: "week-1",
+        label: "Week 1",
+        startDay: 1,
+        endDay: 7,
+        votingStartIso: "2027-01-08T00:00:00Z",
+        votingEndIso: "2027-01-11T00:00:00Z",
+        announceDateLabel: "January 11",
+        prizeTez: GENUARY_WEEKLY_PRIZE_TEZ,
+    },
+    {
+        id: "week-2",
+        label: "Week 2",
+        startDay: 8,
+        endDay: 14,
+        votingStartIso: "2027-01-15T00:00:00Z",
+        votingEndIso: "2027-01-18T00:00:00Z",
+        announceDateLabel: "January 18",
+        prizeTez: GENUARY_WEEKLY_PRIZE_TEZ,
+    },
+    {
+        id: "week-3",
+        label: "Week 3",
+        startDay: 15,
+        endDay: 21,
+        votingStartIso: "2027-01-22T00:00:00Z",
+        votingEndIso: "2027-01-25T00:00:00Z",
+        announceDateLabel: "January 25",
+        prizeTez: GENUARY_WEEKLY_PRIZE_TEZ,
+    },
+    {
+        id: "week-4",
+        label: "Week 4",
+        startDay: 22,
+        endDay: 31,
+        votingStartIso: "2027-02-01T00:00:00Z",
+        votingEndIso: "2027-02-04T00:00:00Z",
+        announceDateLabel: "February 4",
+        prizeTez: GENUARY_WEEKLY_PRIZE_TEZ,
+    },
+    {
+        id: "grand",
+        label: "Grand prize",
+        startDay: 1,
+        endDay: 31,
+        votingStartIso: "2027-02-04T00:00:00Z",
+        votingEndIso: "2027-02-08T00:00:00Z",
+        announceDateLabel: "February 8",
+        prizeTez: GENUARY_GRAND_PRIZE_TEZ,
+    },
+] as const;
+
+export const GENUARY_FREE_ENTRY_COPY =
+    "Free entry to the daily draw: email genuary27@aleatory.art with the subject \"Genuary Day N\", your Tezos address and a link to a work you made for that day's prompt, before that day's cutoff (00:00 UTC the next day). One free entry per person per event day. Free entries are drawn exactly like published entries. Weekly picks and the grand prize are judged on published work.";
+
 export interface GenuaryPrizeTier {
     readonly id: "daily" | "weekly" | "grand";
     readonly label: string;
     readonly summary: string;
     readonly amount: string;
+    /** Profile badge the winner earns, shown on the prize card. */
+    readonly badge?: string;
 }
 
 export interface GenuaryWeek {
@@ -81,6 +156,15 @@ export const GENUARY = {
     dateRange: "Jan 1–31",
     startLabel: "Jan 1, 2027 · 00:00 UTC",
     bannerDismissKey: GENUARY_BANNER_DISMISS_KEY,
+    /** Switch on once `/genuary/rules` is published. */
+    showRules: true as boolean,
+    /** Switch on once the Collector's Cup rules are published. */
+    showCup: true as boolean,
+    rules: {
+        href: "/genuary/rules",
+        prefix: "No purchase necessary.",
+        linkLabel: "See the official rules.",
+    },
     /** Daily prompts keyed by day number (1..31), populated as prompts are announced. */
     prompts: {} as Readonly<Record<number, string>>,
 
@@ -106,7 +190,7 @@ export const GENUARY = {
 
     meta: {
         title: `Genuary ${GENUARY_YEAR}`,
-        description: `A daily generative art prompt in January on ${BRAND.name}. Make something, publish on chain, win from a 3,000 tez prize pool.`,
+        description: `A daily generative art prompt in January on ${BRAND.name}. Make something, publish on chain, win from 3,400 XTZ in prizes.`,
         ogAlt: `Genuary ${GENUARY_YEAR} on ${BRAND.name}, Jan 1–31`,
         ogTagline: `on ${BRAND.name} · Jan 1–31 · Daily prompts on Tezos`,
         ogFooter: "Supported by Art on Tezos",
@@ -120,10 +204,10 @@ export const GENUARY = {
         subtitle: `on ${BRAND.name}`,
         startLabel: "Jan 1, 2027 · 00:00 UTC",
         summary:
-            "A daily generative art prompt in January. Make something, publish on chain, win from a 3,000 tez prize pool.",
+            "A daily generative art prompt in January. Make something, publish on chain, win from 3,400 XTZ in prizes.",
         primaryCtaBefore: "How to enter",
         primaryCtaLive: "Enter today's prompt",
-        secondaryCta: "Follow for daily prompts",
+        secondaryCta: "Follow for the prompts",
         newSeedLabel: "New seed",
     },
 
@@ -136,28 +220,35 @@ export const GENUARY = {
     whoItsFor: {
         heading: "Who it's for",
         items: [
-            { text: "Anyone. No sign-up, no application, no approval." },
+            { text: "Open to everyone. Publish and you're in." },
             { text: "Enter one day or all 31." },
             {
                 text: "Any tools you like, including AI-assisted code. Tell us how you made it if you want to.",
             },
             {
                 text: "New to code?",
-                link: { label: "Start from a template.", href: "/templates" },
+                link: { label: "Start with The Bridge.", href: "/bridge" },
             },
         ] as const,
     },
 
     prizes: {
         heading: "Prizes",
-        totalPool: "3,000 tez",
+        // Creator prizes plus the Collector's Cup.
+        totalPool: "3,400 XTZ",
+        creatorHeading: "Creator prizes",
+        creatorPool: "3,000 XTZ",
+        cupHeading: "Collector's Cup",
+        cupPool: "400 XTZ",
         showTotal: true as boolean,
-        // Keep false until per-tier prize amounts are confirmed for public announcement.
-        showAmounts: false as boolean,
+        // Per-tier prize amounts are public (Joe, Dec 18).
+        showAmounts: true as boolean,
         // Set when the public payout wallet address is finalized.
         payoutWallet: "",
         summary: "Every day, every week, and a grand prize, funded by",
         closer: "And whatever you make stays on chain, rendering, for as long as Tezos does.",
+        badgeNote:
+            "The hack.tez badge appears once the winner has claimed a free hack.tez subdomain.",
         weeks: [
             { week: 1, label: "Week 1", range: "Jan 1–7", startDay: 1, endDay: 7 },
             { week: 2, label: "Week 2", range: "Jan 8–14", startDay: 8, endDay: 14 },
@@ -169,19 +260,21 @@ export const GENUARY = {
                 id: "daily",
                 label: "Daily draw",
                 summary: "One entrant each day wins at random. Every entry has a chance.",
-                amount: "30 tez / day",
+                amount: "31 XTZ / day",
             },
             {
                 id: "weekly",
                 label: "Weekly picks",
                 summary: "The jury's favorite each week (Jan 1–7, 8–14, 15–21, 22–31).",
-                amount: "250 tez / week",
+                amount: "250 XTZ / week",
+                badge: "Each weekly winner also earns a permanent Genuary Honors 2027 Weekly Honor badge on their profile, on Aleatory and on hack.tez.",
             },
             {
                 id: "grand",
                 label: "Grand prize",
                 summary: "One award for the best work of the month.",
-                amount: "1,050 tez",
+                amount: "1,000 XTZ",
+                badge: "The grand prize winner also earns a permanent Genuary Honors 2027 Grand Honor badge on their profile, on Aleatory and on hack.tez.",
             },
         ] as readonly GenuaryPrizeTier[],
     },
@@ -191,32 +284,32 @@ export const GENUARY = {
         steps: [
             {
                 number: "1",
-                title: `Make a generator in ${BRAND.name} Studio, or start from a template.`,
+                title: `Make a generator in ${BRAND.name} Studio, or take The Bridge.`,
                 body: "",
             },
             {
                 number: "2",
-                title: `Add the tag ${GENUARY_TAG}.`,
+                title: `Add the tag ${GENUARY_TAG}. A day tag like day-01 is optional, for browsing.`,
                 body: "",
             },
             {
                 number: "3",
-                title: "Publish. You're in. No form, no submission.",
+                title: "Publish. You're in.",
                 body: "",
             },
         ] as readonly GenuaryStep[],
-        exampleLabel: "Click to copy",
-        exampleTags: [GENUARY_TAG] as const,
+        exampleLabel: "Your tags",
+        exampleTags: [GENUARY_TAG, "day-01"] as const,
         tipLabel: "Tip",
-        tip: "your piece counts for the UTC day you publish it. A day tag like day-01 is optional and helps people browse.",
+        tip: "use the day you publish, in UTC. If the day tag doesn't match, your piece still counts for the day it was published.",
+        freeEntry: GENUARY_FREE_ENTRY_COPY,
     },
 
     grid: {
         heading: "The month",
-        leadPrefix: "Prompts drop at 00:00 UTC each day.",
+        leadPrefix: "All 31 prompts drop together.",
         leadLinkLabel: "Follow us",
-        leadSuffix: "so you don't miss one.",
-        tileHoverPrefix: "Prompt drops Jan",
+        leadSuffix: "to catch them when they land.",
     },
 
     faq: {
@@ -231,7 +324,7 @@ export const GENUARY = {
             {
                 id: "cost",
                 question: "How much does publishing cost?",
-                answer: `About ${PUBLISH_COST.min} to ${PUBLISH_COST.max} tez in Tezos storage burn for a typical 2 to 10 KB sketch, paid once when you publish. Studio shows the exact amount before you sign.`,
+                answer: `About ${PUBLISH_COST.min} to ${PUBLISH_COST.max} XTZ in Tezos storage burn for a typical 2 to 10 KB sketch, paid once when you publish. Studio shows the exact amount before you sign.`,
             },
             {
                 id: "every-day",
@@ -241,7 +334,7 @@ export const GENUARY = {
             {
                 id: "late",
                 question: "Can I enter a day late?",
-                answer: "Each piece counts for the UTC day it's published. Something published on January 3 (UTC) counts for Day 3, whatever its day tag says. Days run 00:00 to 23:59 UTC. Full rules for weekly picks and the grand prize will be posted with the announcement on Dec 28.",
+                answer: "Each piece counts for the UTC day it's published. Something published on January 3 (UTC) counts for Day 3, whatever its day tag says. Days run 00:00 to 23:59 UTC.",
             },
             {
                 id: "collect",
@@ -251,7 +344,7 @@ export const GENUARY = {
             {
                 id: "entry",
                 question: "What counts as an entry?",
-                answer: `Any generator published on ${BRAND.name} in January (UTC) with the ${GENUARY_TAG} tag. It counts once, for the UTC day it's published, as recorded on chain. A day tag like day-07 is optional and only helps people browse. Collaborations credit every confirmed creator. Generators on our blocklist don't count.`,
+                answer: `Any generator published on ${BRAND.name} in January (UTC) with the ${GENUARY_TAG} tag. You can also add a day tag, like day-07, so entries are easy to browse. Which day a piece counts for is set by when it's published, as recorded on chain. Collaborations credit every confirmed creator. Generators on our blocklist don't count.`,
                 link: {
                     label: "Read the entry spec",
                     href: "/docs/genuary-tags",
@@ -261,7 +354,7 @@ export const GENUARY = {
             {
                 id: "payouts",
                 question: "How are winners paid?",
-                answer: "Prizes are sent directly to the creator wallet that published the winning generator, from one published payout wallet, within 7 days. You will never have to log in, claim a prize, connect a wallet, or share a recovery phrase to get paid. Anyone asking you to claim a prize is trying to scam you.",
+                answer: "Prizes are sent to the winning wallet from one published payout wallet. Each week's daily draw prizes are paid with that week's jury pick, on the day the pick is announced (January 11, 18 and 25, and February 4). The grand prize is paid on February 8. You will never have to log in, claim a prize, connect a wallet, or share a recovery phrase to get paid. Anyone asking you to claim a prize is trying to scam you.",
             },
         ] as readonly GenuaryFaqItem[],
     },
@@ -326,21 +419,53 @@ export function formatDayTag(day: number): string {
     return `${GENUARY_DAY_PREFIX}${String(day).padStart(2, "0")}`;
 }
 
+/**
+ * Current day tag for the `/genuary` two-tag helper:
+ * `day-01` before day 1 UTC, today's event day during the 31-day window, `day-31` after.
+ */
+export function currentGenuaryDayTag(
+    nowMs: number = Date.now(),
+    windowStartIso: string = GENUARY.startsAtIso,
+): string {
+    const clock = getGenuaryClockState(nowMs, windowStartIso);
+    if (clock.phase === "before") return formatDayTag(1);
+    if (clock.phase === "after") return formatDayTag(GENUARY_DAYS);
+    return formatDayTag(clock.day);
+}
+
 /** Returns true when normalized TZIP-21 tags include `genuary27` (case-insensitive, 10-tag cap). */
 export function hasGenuaryTag(rawTags: unknown): boolean {
     return cleanTags(rawTags).some((t) => t.toLowerCase() === GENUARY_TAG);
 }
 
+function resolveWindowStartMs(windowStartIso: string = GENUARY.startsAtIso): number {
+    const raw = windowStartIso.trim();
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+    if (m) {
+        const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0);
+        if (Number.isFinite(ms)) return ms;
+    }
+    const ms = Date.parse(raw);
+    if (!Number.isFinite(ms)) return START_MS;
+    const d = new Date(ms);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 0, 0, 0);
+}
+
 /**
  * Returns the Genuary day (1..31) for a generator's code seal timestamp in UTC.
- * Window: [2027-01-01T00:00:00Z, 2027-02-01T00:00:00Z). Returns null outside it.
+ * Window: `[windowStart, windowStart + 31 days)`. Returns null outside it.
  */
-export function genuaryEntryDay(sealedAtIso: string | null | undefined): number | null {
+export function genuaryEntryDay(
+    sealedAtIso: string | null | undefined,
+    windowStartIso: string = GENUARY.startsAtIso,
+): number | null {
     if (!sealedAtIso) return null;
     const ms = Date.parse(sealedAtIso);
     if (!Number.isFinite(ms)) return null;
-    if (ms < START_MS || ms >= END_MS) return null;
-    return new Date(ms).getUTCDate();
+    const startMs = resolveWindowStartMs(windowStartIso);
+    const endMs = startMs + GENUARY_DAYS * MS_PER_DAY;
+    if (ms < startMs || ms >= endMs) return null;
+    return Math.floor((ms - startMs) / MS_PER_DAY) + 1;
 }
 
 export type GenuaryEntryResult =
@@ -353,15 +478,16 @@ export type GenuaryEntryResult =
 
 /**
  * Evaluates a generator for Genuary 2027 eligibility from chain state:
- * blocklist check, UTC seal day inside Jan 2027, and `genuary27` present at cutoff.
+ * blocklist check, UTC seal day inside the 31-day window, and `genuary27` present at cutoff.
  */
 export function evaluateGenuaryEntry(input: {
     address: string;
     sealedAtIso: string | null | undefined;
     tagsAtCutoff: unknown;
     blocked?: ReadonlySet<string>;
+    windowStartIso?: string;
 }): GenuaryEntryResult {
-    const day = genuaryEntryDay(input.sealedAtIso);
+    const day = genuaryEntryDay(input.sealedAtIso, input.windowStartIso);
     if (day === null) {
         return { eligible: false, reason: "Outside window", day: null };
     }
@@ -378,48 +504,73 @@ export function evaluateGenuaryEntry(input: {
 }
 
 /**
+ * Returns the clamped Genuary day (1..31) for Studio tag pre-fill:
+ * before Day 1 UTC -> 1, after Day 31 UTC -> 31, during the 31-day window -> event day.
+ */
+export function genuaryPrefillDay(
+    now: Date = new Date(),
+    windowStartIso: string = GENUARY.startsAtIso,
+): number {
+    const ms = now.getTime();
+    const startMs = resolveWindowStartMs(windowStartIso);
+    const endMs = startMs + GENUARY_DAYS * MS_PER_DAY;
+    if (ms < startMs) return 1;
+    if (ms >= endMs) return GENUARY_DAYS;
+    return Math.min(GENUARY_DAYS, Math.max(1, Math.floor((ms - startMs) / MS_PER_DAY) + 1));
+}
+
+/**
  * Applies the Studio "This is a Genuary 2027 entry" checkbox to a tag list.
- * Adds `genuary27` and today's UTC day tag when 2+ slots are free, `genuary27`
- * alone when 1 slot is free, and reports an error when all 10 slots are taken.
+ * Adds `genuary27` and the clamped UTC day tag (`day-01` before Day 1, `day-31`
+ * after Day 31) when 2+ slots are free, `genuary27` alone when 1 slot is free,
+ * and reports an error when all 10 slots are taken. Unchecking removes `genuary27`
+ * and `addedDayTag` when supplied.
  */
 export function applyGenuaryPrefill(
     existingTags: readonly string[],
     checked: boolean,
     now: Date = new Date(),
     maxTags = 10,
-): { readonly tags: string[]; readonly error: string | null } {
+    addedDayTag: string | null = null,
+    windowStartIso: string = GENUARY.startsAtIso,
+): { readonly tags: string[]; readonly addedDayTag: string | null; readonly error: string | null } {
     const current = [...existingTags];
     if (!checked) {
+        const dropDay = addedDayTag?.trim().toLowerCase() ?? null;
         return {
-            tags: current.filter((t) => t.trim().toLowerCase() !== GENUARY_TAG),
+            tags: current.filter((t) => {
+                const l = t.trim().toLowerCase();
+                return l !== GENUARY_TAG && (dropDay === null || l !== dropDay);
+            }),
+            addedDayTag: null,
             error: null,
         };
     }
 
     const lower = new Set(current.map((t) => t.trim().toLowerCase()));
-    const day = Math.min(GENUARY_DAYS, Math.max(1, now.getUTCDate()));
-    const dayTag = formatDayTag(day);
+    const dayTag = formatDayTag(genuaryPrefillDay(now, windowStartIso));
 
     if (lower.has(GENUARY_TAG)) {
         if (!lower.has(dayTag) && current.length < maxTags) {
-            return { tags: [...current, dayTag], error: null };
+            return { tags: [...current, dayTag], addedDayTag: dayTag, error: null };
         }
-        return { tags: current, error: null };
+        return { tags: current, addedDayTag: null, error: null };
     }
 
     const freeSlots = maxTags - current.length;
     if (freeSlots <= 0) {
         return {
             tags: current,
+            addedDayTag: null,
             error: "Genuary needs 1 tag slot. Remove a tag to add genuary27.",
         };
     }
 
     if (freeSlots === 1 || lower.has(dayTag)) {
-        return { tags: [...current, GENUARY_TAG], error: null };
+        return { tags: [...current, GENUARY_TAG], addedDayTag: null, error: null };
     }
 
-    return { tags: [...current, GENUARY_TAG, dayTag], error: null };
+    return { tags: [...current, GENUARY_TAG, dayTag], addedDayTag: dayTag, error: null };
 }
 
 /**
@@ -442,12 +593,13 @@ export function parseGenuaryDay(rawTags: unknown): number | null {
     return lowest;
 }
 
-/** Default UTC draw cutoff for day N: Jan (N + 1) 00:00:00Z (Feb 1 for day 31). */
-export function dayCutoffIso(day: number): string {
+/** Default UTC draw cutoff for day N: `windowStart + N days` at 00:00:00Z. */
+export function dayCutoffIso(day: number, windowStartIso: string = GENUARY.startsAtIso): string {
     if (!Number.isInteger(day) || day < 1 || day > GENUARY_DAYS) {
         throw new RangeError(`Genuary day must be an integer between 1 and ${GENUARY_DAYS}`);
     }
-    return new Date(Date.UTC(GENUARY_YEAR, 0, day + 1, 0, 0, 0)).toISOString();
+    const startMs = resolveWindowStartMs(windowStartIso);
+    return new Date(startMs + day * MS_PER_DAY).toISOString();
 }
 
 export type GenuaryClockState =
@@ -466,18 +618,59 @@ const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
 
-/** Computes countdown state relative to Jan 1..31, 2027 UTC. */
-export function getGenuaryClockState(nowMs: number): GenuaryClockState {
-    if (nowMs < START_MS) {
-        const diff = START_MS - nowMs;
+/** Computes countdown state relative to the 31-day Genuary window (UTC). */
+export function getGenuaryClockState(
+    nowMs: number,
+    windowStartIso: string = GENUARY.startsAtIso,
+): GenuaryClockState {
+    const startMs = resolveWindowStartMs(windowStartIso);
+    const endMs = startMs + GENUARY_DAYS * MS_PER_DAY;
+    if (nowMs < startMs) {
+        const diff = startMs - nowMs;
         const days = Math.floor(diff / MS_PER_DAY);
         const hours = Math.floor((diff % MS_PER_DAY) / MS_PER_HOUR);
         const minutes = Math.floor((diff % MS_PER_HOUR) / MS_PER_MINUTE);
         return { phase: "before", days, hours, minutes };
     }
-    if (nowMs < END_MS) {
-        const day = Math.min(GENUARY_DAYS, Math.floor((nowMs - START_MS) / MS_PER_DAY) + 1);
+    if (nowMs < endMs) {
+        const day = Math.min(GENUARY_DAYS, Math.floor((nowMs - startMs) / MS_PER_DAY) + 1);
         return { phase: "live", day };
     }
     return { phase: "after" };
+}
+
+/** Month names for the plain UTC dates the event pages and rules print. */
+export const UTC_MONTHS = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+] as const;
+
+/** Shifts award voting and announcement windows when running a rehearsal window. */
+export function getGenuaryAwardsForWindow(
+    windowStartIso: string = GENUARY.startsAtIso,
+): readonly GenuaryAwardSchedule[] {
+    const startMs = resolveWindowStartMs(windowStartIso);
+    const deltaMs = startMs - START_MS;
+    if (deltaMs === 0) return GENUARY_AWARDS;
+    return GENUARY_AWARDS.map((a) => {
+        const vs = new Date(Date.parse(a.votingStartIso) + deltaMs);
+        const ve = new Date(Date.parse(a.votingEndIso) + deltaMs);
+        const announceLabel = `${UTC_MONTHS[ve.getUTCMonth()]} ${ve.getUTCDate()}`;
+        return {
+            ...a,
+            votingStartIso: vs.toISOString(),
+            votingEndIso: ve.toISOString(),
+            announceDateLabel: announceLabel,
+        };
+    });
 }

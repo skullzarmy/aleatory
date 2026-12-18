@@ -4,7 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { X, ArrowRight, RotateCw, AlertCircle, CheckCircle2 } from "lucide-react";
 import type { Draft } from "@/lib/draft";
 import type { ParamSpec } from "@/lib/params";
-import { executeChecks, INITIAL_CHECKS, type Check } from "@/lib/checks";
+import {
+    allChecksPassed,
+    executeChecks,
+    hasFailingChecks,
+    INITIAL_CHECKS,
+    type Check,
+} from "@/lib/checks";
 import { ipfsImageUrl } from "@/utils/ipfs";
 import { CheckMark } from "./Checks";
 import { GenuaryEntryReminder } from "./GenuaryEntryToggle";
@@ -80,14 +86,9 @@ export function PreflightModal({
         return () => window.removeEventListener("keydown", onKeyDown);
     }, [open, onClose]);
 
-    const hasFailed = checks.some((c) => c.status === "fail");
+    const hasFailed = hasFailingChecks(checks);
     const hasCover = Boolean(draft.cover?.uri);
-    const hasPassed =
-        hasRun &&
-        !running &&
-        !hasFailed &&
-        hasCover &&
-        checks.every((c) => c.status === "pass" || c.status === "warn");
+    const hasPassed = hasRun && !running && !hasFailed && hasCover && allChecksPassed(checks);
 
     if (!open) return null;
 

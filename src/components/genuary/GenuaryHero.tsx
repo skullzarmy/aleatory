@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Pause, Play, Shuffle } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Pause, Play, Shuffle, Trophy } from "lucide-react";
 import { GENUARY, type GenuaryClockState } from "@/lib/genuary";
 import {
     ART_PALETTE_DARK,
@@ -19,7 +19,15 @@ const INITIAL_SEED = hashSeed("aleatory-genuary-2027-hero");
 // 30fps keeps slow orbital drift smooth while leaving mobile main-thread headroom.
 const FRAME_INTERVAL_MS = 33;
 
-export function GenuaryHero() {
+export function GenuaryHero({
+    windowStartIso = GENUARY.startsAtIso,
+    clockOffsetMs = 0,
+    showCup = false,
+}: {
+    windowStartIso?: string;
+    clockOffsetMs?: number;
+    showCup?: boolean;
+}) {
     const containerRef = useRef<HTMLElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [seed, setSeed] = useState<number>(INITIAL_SEED);
@@ -205,8 +213,31 @@ export function GenuaryHero() {
                             {GENUARY.hero.summary}
                         </p>
 
+                        {showCup && (
+                            <div className="mt-5">
+                                <a
+                                    href="#collectors-cup"
+                                    className="group inline-flex min-h-[38px] items-center gap-2 rounded-full border border-genuary/30 bg-genuary-soft px-3.5 py-1.5 text-sm font-medium text-genuary-soft-foreground transition-colors hover:border-genuary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                                >
+                                    <Trophy className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                    <span>
+                                        Collectors: win {GENUARY.prizes.cupPool} in the
+                                        Collector&apos;s Cup
+                                    </span>
+                                    <ArrowRight
+                                        className="h-3.5 w-3.5 shrink-0 opacity-75 transition-transform group-hover:translate-x-0.5 group-hover:opacity-100"
+                                        aria-hidden="true"
+                                    />
+                                </a>
+                            </div>
+                        )}
+
                         <div className="mt-6">
-                            <GenuaryCountdown onClockChange={handleClockChange} />
+                            <GenuaryCountdown
+                                onClockChange={handleClockChange}
+                                windowStartIso={windowStartIso}
+                                clockOffsetMs={clockOffsetMs}
+                            />
                         </div>
 
                         <div className="mt-7 flex flex-wrap items-center gap-3">

@@ -9,13 +9,16 @@ import { readFileSync } from "node:fs";
 import { BRAND } from "./config";
 import {
     GENUARY,
+    GENUARY_FREE_ENTRY_COPY,
     GENUARY_TAG,
     applyGenuaryPrefill,
+    currentGenuaryDayTag,
     dayCutoffIso,
     evaluateGenuaryEntry,
     formatDayTag,
     formatTotalPoolLine,
     genuaryEntryDay,
+    getGenuaryAwardsForWindow,
     getGenuaryClockState,
     hasGenuaryTag,
     parseGenuaryDay,
@@ -85,19 +88,21 @@ function readThemeVars(varName: string): { light: string; dark: string } {
 
 console.log("\nGenuary 2027\n");
 
-test("totalPool is shown via showTotal while per-tier amounts stay hidden behind showAmounts", () => {
-    assert.equal(GENUARY.prizes.totalPool, "3,000 tez");
+test("totalPool is shown via showTotal and per-tier amounts are public via showAmounts", () => {
+    assert.equal(GENUARY.prizes.totalPool, "3,400 XTZ");
+    assert.equal(GENUARY.prizes.creatorPool, "3,000 XTZ");
+    assert.equal(GENUARY.prizes.cupPool, "400 XTZ");
     assert.equal(GENUARY.prizes.showTotal, true);
-    assert.equal(formatTotalPoolLine(), "3,000 tez in prizes");
-    assert.equal(formatTotalPoolLine({ totalPool: "3,000 tez", showTotal: false }), null);
+    assert.equal(formatTotalPoolLine(), "3,400 XTZ in prizes");
+    assert.equal(formatTotalPoolLine({ totalPool: "3,400 XTZ", showTotal: false }), null);
 
-    assert.equal(GENUARY.prizes.showAmounts, false);
+    assert.equal(GENUARY.prizes.showAmounts, true);
     assert.deepEqual(
         GENUARY.prizes.tiers.map((t) => [t.id, t.amount]),
         [
-            ["daily", "30 tez / day"],
-            ["weekly", "250 tez / week"],
-            ["grand", "1,050 tez"],
+            ["daily", "31 XTZ / day"],
+            ["weekly", "250 XTZ / week"],
+            ["grand", "1,000 XTZ"],
         ],
     );
     assert.deepEqual(
@@ -143,17 +148,50 @@ test("copy constraints: hero <= 20 words, no jargon above FAQ, no em dashes", ()
         );
     }
 
-    const allGenuaryCopy = JSON.stringify(GENUARY);
+    // Profile badges are described as permanent; tags never are.
+    const allGenuaryCopy = JSON.stringify(GENUARY).replace(/permanent [^."]*badge/gi, "");
     assert.ok(
         !/permanent|can't be added|cannot be added/i.test(allGenuaryCopy),
         "Genuary copy must not claim tags are permanent or cannot be added after publishing",
     );
     assert.ok(!/\bfinale\b/i.test(allGenuaryCopy), "Genuary copy must use grand prize");
-    assert.equal(GENUARY.howToEnter.steps[1].title, "Add the tag genuary27.");
-    assert.deepEqual([...GENUARY.howToEnter.exampleTags], [GENUARY_TAG]);
-    assert.equal(GENUARY.howToEnter.exampleLabel, "Click to copy");
+    assert.equal(
+        GENUARY.howToEnter.steps[1].title,
+        "Add the tag genuary27. A day tag like day-01 is optional, for browsing.",
+    );
+    assert.deepEqual([...GENUARY.howToEnter.exampleTags], [GENUARY_TAG, "day-01"]);
+    assert.equal(GENUARY.howToEnter.exampleLabel, "Your tags");
+    assert.equal(
+        GENUARY.howToEnter.tip,
+        "use the day you publish, in UTC. If the day tag doesn't match, your piece still counts for the day it was published.",
+    );
+    const bridgeItem = GENUARY.whoItsFor.items.find((i) => i.text === "New to code?");
+    assert.deepEqual(bridgeItem && "link" in bridgeItem ? bridgeItem.link : null, {
+        label: "Start with The Bridge.",
+        href: "/bridge",
+    });
     const entryFaq = GENUARY.faq.items.find((i) => i.id === "entry");
     assert.equal(entryFaq?.link?.label, "Read the entry spec");
+    assert.ok(entryFaq?.answer.includes("You can also add a day tag, like day-07"));
+    const lateFaq = GENUARY.faq.items.find((i) => i.id === "late");
+    assert.ok(!lateFaq?.answer.includes("Dec 28"));
+    const payoutsFaq = GENUARY.faq.items.find((i) => i.id === "payouts");
+    assert.ok(payoutsFaq?.answer.includes("January 11, 18 and 25, and February 4"));
+    assert.ok(payoutsFaq?.answer.includes("February 8"));
+    assert.ok(!payoutsFaq?.answer.includes("within 7 days"));
+    assert.equal(GENUARY.hero.secondaryCta, "Follow for the prompts");
+    assert.equal(GENUARY.grid.leadPrefix, "All 31 prompts drop together.");
+    assert.equal(GENUARY.grid.leadLinkLabel, "Follow us");
+    assert.equal(GENUARY.grid.leadSuffix, "to catch them when they land.");
+    assert.ok(!("tileHoverPrefix" in GENUARY.grid));
+});
+
+test("currentGenuaryDayTag returns day-01 before Jan, day-NN in Jan, and day-31 after Jan", () => {
+    assert.equal(currentGenuaryDayTag(Date.parse("2026-12-28T12:00:00Z")), "day-01");
+    assert.equal(currentGenuaryDayTag(Date.parse("2027-01-01T00:00:00Z")), "day-01");
+    assert.equal(currentGenuaryDayTag(Date.parse("2027-01-09T23:59:59Z")), "day-09");
+    assert.equal(currentGenuaryDayTag(Date.parse("2027-01-31T18:00:00Z")), "day-31");
+    assert.equal(currentGenuaryDayTag(Date.parse("2027-02-01T00:00:00Z")), "day-31");
 });
 
 test("genuaryEntryDay enforces UTC seal-day boundaries on Dec 31, Jan 1, Jan 31, and Feb 1", () => {
@@ -241,9 +279,28 @@ test("applyGenuaryPrefill handles 2+ free slots, 1 free slot, 0 free slots, and 
     assert.equal(zeroFree.error, "Genuary needs 1 tag slot. Remove a tag to add genuary27.");
     assert.deepEqual(zeroFree.tags, tenTags);
 
-    const unchecked = applyGenuaryPrefill(["generative", "genuary27", "day-07"], false, jan7);
+    const unchecked = applyGenuaryPrefill(
+        ["generative", "genuary27", "day-07"],
+        false,
+        jan7,
+        10,
+        "day-07",
+    );
     assert.equal(unchecked.error, null);
-    assert.deepEqual(unchecked.tags, ["generative", "day-07"]);
+    assert.deepEqual(unchecked.tags, ["generative"]);
+
+    // Before Jan 1 UTC clamps to day-01; after Jan 31 UTC clamps to day-31.
+    const dec = applyGenuaryPrefill([], true, new Date("2026-12-15T12:00:00Z"));
+    assert.deepEqual(dec.tags, ["genuary27", "day-01"]);
+    assert.equal(dec.addedDayTag, "day-01");
+
+    const feb = applyGenuaryPrefill([], true, new Date("2027-02-10T12:00:00Z"));
+    assert.deepEqual(feb.tags, ["genuary27", "day-31"]);
+    assert.equal(feb.addedDayTag, "day-31");
+
+    // Unchecking preserves a pre-existing day tag that the checkbox did not add.
+    const keptExisting = applyGenuaryPrefill(["day-03", "genuary27"], false, jan7, 10, null);
+    assert.deepEqual(keptExisting.tags, ["day-03"]);
 });
 
 test("formatDayTag zero-pads days 1 through 31", () => {
@@ -305,6 +362,33 @@ test("dayCutoffIso produces Jan N+1 00:00 UTC and Feb 1 for day 31", () => {
     assert.throws(() => dayCutoffIso(32), RangeError);
 });
 
+test("showRules flag is on and free-entry copy matches official wording", () => {
+    assert.equal(GENUARY.showRules, true);
+    assert.equal(GENUARY.rules.href, "/genuary/rules");
+    assert.equal(GENUARY.rules.prefix, "No purchase necessary.");
+    assert.equal(GENUARY.rules.linkLabel, "See the official rules.");
+    assert.ok(GENUARY_FREE_ENTRY_COPY.includes('with the subject "Genuary Day N",'));
+    assert.ok(GENUARY_FREE_ENTRY_COPY.includes("One free entry per person per event day."));
+    assert.ok(!GENUARY_FREE_ENTRY_COPY.includes("One free entry per address per day."));
+});
+
+test("rehearsal window shifts day cutoffs, entry days, clock state, and award schedules", () => {
+    const start = "2026-12-01T00:00:00.000Z";
+    assert.equal(dayCutoffIso(1, start), "2026-12-02T00:00:00.000Z");
+    assert.equal(dayCutoffIso(10, start), "2026-12-11T00:00:00.000Z");
+    assert.equal(genuaryEntryDay("2026-12-01T05:00:00Z", start), 1);
+    assert.equal(genuaryEntryDay("2026-12-12T12:00:00Z", start), 12);
+    assert.equal(genuaryEntryDay("2026-11-30T23:59:59Z", start), null);
+    assert.deepEqual(getGenuaryClockState(Date.parse("2026-12-05T12:00:00Z"), start), {
+        phase: "live",
+        day: 5,
+    });
+    const awards = getGenuaryAwardsForWindow(start);
+    assert.equal(awards[0].id, "week-1");
+    assert.equal(awards[0].votingStartIso, "2026-12-08T00:00:00.000Z");
+    assert.equal(awards[0].votingEndIso, "2026-12-11T00:00:00.000Z");
+});
+
 test("getGenuaryClockState handles before, live, and after January 2027 UTC", () => {
     const before = getGenuaryClockState(Date.parse("2026-12-30T22:45:00Z"));
     assert.deepEqual(before, { phase: "before", days: 1, hours: 1, minutes: 15 });
@@ -335,6 +419,7 @@ test("generative art engine is deterministic per day and varies across days", ()
 
 test("event accent color clears WCAG 2.2 AA contrast in light and dark themes", () => {
     const bg = readThemeVars("--background");
+    const fg = readThemeVars("--foreground");
     const card = readThemeVars("--card-background");
     const accent = readThemeVars("--genuary");
     const accentFg = readThemeVars("--genuary-foreground");
@@ -345,11 +430,15 @@ test("event accent color clears WCAG 2.2 AA contrast in light and dark themes", 
     assert.ok(contrast(accent.light, bg.light) >= 4.5, "light accent text on page");
     assert.ok(contrast(accent.light, card.light) >= 4.5, "light accent text on card");
     assert.ok(contrast(softFg.light, soft.light) >= 4.5, "light soft badge text");
+    assert.ok(contrast(fg.light, soft.light) >= 4.5, "light foreground text on soft band");
+    assert.ok(contrast(accent.light, soft.light) >= 3.0, "light large display accent on soft band");
 
     assert.ok(contrast(accentFg.dark, accent.dark) >= 4.5, "dark CTA text on accent");
     assert.ok(contrast(accent.dark, bg.dark) >= 4.5, "dark accent text on page");
     assert.ok(contrast(accent.dark, card.dark) >= 4.5, "dark accent text on card");
     assert.ok(contrast(softFg.dark, soft.dark) >= 4.5, "dark soft badge text");
+    assert.ok(contrast(fg.dark, soft.dark) >= 4.5, "dark foreground text on soft band");
+    assert.ok(contrast(accent.dark, soft.dark) >= 3.0, "dark large display accent on soft band");
 });
 
 console.log(failures === 0 ? "\nAll Genuary checks passed.\n" : `\n${failures} failure(s).\n`);

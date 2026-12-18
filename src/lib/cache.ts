@@ -90,6 +90,38 @@ export function invalidateCache(key: string): void {
     }
 }
 
+/**
+ * Reads a cached value from process memory or Redis without invoking a fetcher.
+ * Returns null on a cold cache so request paths can render without blocking.
+ */
+export async function peekCache<T>(
+    key: string,
+    opts: { freshMs?: number; l1Ms?: number } = {},
+): Promise<{ data: T; stale: boolean } | null> {
+    const fullKey = `aleatory:v${SCHEMA}:${NETWORK}:${key}`;
+    const freshMs = opts.freshMs ?? 30_000;
+    const l1Ms = opts.l1Ms ?? 15_000;
+    const now = Date.now();
+
+    const mem = memoryCache.get(fullKey);
+    if (mem) {
+        return { data: mem.value as T, stale: now - mem.at >= l1Ms };
+    }
+
+    const redis = getRedis();
+    if (!redis) return null;
+    try {
+        const cached = await redis.get<Envelope<T>>(fullKey);
+        if (cached && cached.data !== undefined) {
+            memoryCache.set(fullKey, { at: cached.timestamp, value: cached.data });
+            return { data: cached.data, stale: now - cached.timestamp >= freshMs };
+        }
+    } catch {
+        // Cold / unavailable cache degrades to miss.
+    }
+    return null;
+}
+
 export async function cacheWrap<T>(
     key: string,
     fetcher: () => Promise<T>,

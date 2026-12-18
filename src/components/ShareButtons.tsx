@@ -20,12 +20,15 @@ export function ShareButtons({
     url,
     text,
     artistHandles,
+    hashtags,
     className,
 }: {
     url: string;
     text: string;
     /** One entry per credited creator, in the order the post should name them. */
     artistHandles?: ArtistHandles[];
+    /** Optional hashtags placed after mentions (e.g. `["#genuary", "#genuary27"]`). */
+    hashtags?: readonly string[];
     className?: string;
 }) {
     const [copied, setCopied] = useState(false);
@@ -57,15 +60,23 @@ export function ShareButtons({
     }, [url]);
 
     const u = encodeURIComponent(shareUrl);
+    const hashtagSuffix = (hashtags ?? [])
+        .map((h) => h.trim())
+        .filter(Boolean)
+        .map((h) => (h.startsWith("#") ? h : `#${h}`))
+        .join(" ");
+
     // A network gets every credited creator who has a handle there tagged in
-    // the post. One with no handles at all gets the plain text, so a
-    // collaboration where nobody filled in a profile does not post "by".
+    // the post, followed by any hashtags. One with no handles gets plain text + hashtags.
     const tagged = (kind: Network) => {
         const handles = (artistHandles ?? [])
             .map((a) => a[kind])
             .filter((h): h is string => Boolean(h));
-        return handles.length > 0 ? `${text} by ${handles.join(" and ")}` : text;
+        const body = handles.length > 0 ? `${text} by ${handles.join(" and ")}` : text;
+        return hashtagSuffix ? `${body} ${hashtagSuffix}` : body;
     };
+
+    const plainText = hashtagSuffix ? `${text} ${hashtagSuffix}` : text;
 
     /**
      * TezCity refuses an oversized draft rather than trimming it, so the text
@@ -74,11 +85,20 @@ export function ShareButtons({
      */
     const TEZCITY_MAX = 500;
     const tezcityText = (() => {
-        const base = text.includes(BRAND.tezcityHandle)
-            ? text
-            : text.includes(`on ${BRAND.name}`)
-              ? text.replace(`on ${BRAND.name}`, `on ${BRAND.tezcityHandle}`)
-              : `${text} on ${BRAND.tezcityHandle}`;
+        const tzHandles = (artistHandles ?? [])
+            .map((a) => a.twitter || a.bluesky)
+            .filter((h): h is string => Boolean(h));
+        const withMentions =
+            tzHandles.length > 0 && !text.includes(" by ")
+                ? `${text} by ${tzHandles.join(" and ")}`
+                : text;
+        const withTags = hashtagSuffix ? `${withMentions} ${hashtagSuffix}` : withMentions;
+        const base =
+            withTags.includes(BRAND.tezcityHandle) || hashtagSuffix
+                ? withTags
+                : withTags.includes(`on ${BRAND.name}`)
+                  ? withTags.replace(`on ${BRAND.name}`, `on ${BRAND.tezcityHandle}`)
+                  : `${withTags} on ${BRAND.tezcityHandle}`;
         const room = TEZCITY_MAX - shareUrl.length - 1;
         if (base.length <= room) return base;
         return `${base.slice(0, Math.max(0, room - 1))}…`;
@@ -126,7 +146,7 @@ export function ShareButtons({
      */
     async function share() {
         try {
-            await navigator.share({ text, url: shareUrl });
+            await navigator.share({ text: plainText, url: shareUrl });
         } catch {
             /* dismissed, or refused */
         }
@@ -134,7 +154,7 @@ export function ShareButtons({
 
     async function copy() {
         try {
-            await navigator.clipboard.writeText(`${text}\n${shareUrl}`);
+            await navigator.clipboard.writeText(`${plainText}\n${shareUrl}`);
             setCopied(true);
             window.setTimeout(() => setCopied(false), 1600);
         } catch {

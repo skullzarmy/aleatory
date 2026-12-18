@@ -126,8 +126,7 @@ export interface RecordedLibrary {
  * record is not something a caller can reach for.
  */
 export type LibraryRecord =
-    | { ok: true; libraries: RecordedLibrary[] }
-    | { ok: false; problems: string[] };
+    { ok: true; libraries: RecordedLibrary[] } | { ok: false; problems: string[] };
 
 const DIGEST = /^[0-9a-f]{64}$/;
 

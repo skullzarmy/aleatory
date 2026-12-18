@@ -11,7 +11,7 @@ export interface GenuaryDayTileMeta {
 /**
  * Reusable 31-day Genuary calendar grid.
  * Each day renders a deterministic generative SVG seeded from its day number.
- * Locked tiles stay dimmed and reveal "Prompt drops Jan N" on hover or focus.
+ * Locked tiles stay dimmed until prompts are revealed.
  */
 export function DayGrid({
     revealedThroughDay = 0,
@@ -67,11 +67,7 @@ export function DayGrid({
                         <li key={day}>
                             <a
                                 href={meta?.href ?? "#how-to-enter"}
-                                aria-label={
-                                    locked
-                                        ? `Day ${day}, ${GENUARY.grid.tileHoverPrefix} ${day}`
-                                        : `Day ${day}, Jan ${day}`
-                                }
+                                aria-label={locked ? `Day ${day}` : `Day ${day}, Jan ${day}`}
                                 className={`group relative flex h-full flex-col overflow-hidden rounded-lg border transition-colors ${
                                     isActive
                                         ? "border-genuary bg-card-background ring-1 ring-genuary"
@@ -91,15 +87,6 @@ export function DayGrid({
                                         // Deterministic build-time SVG generated strictly from day number.
                                         dangerouslySetInnerHTML={{ __html: svg }}
                                     />
-
-                                    {locked && (
-                                        <span
-                                            aria-hidden="true"
-                                            className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/80 px-2 text-center font-mono text-[11px] font-semibold leading-tight text-foreground opacity-0 backdrop-blur-[2px] transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
-                                        >
-                                            {GENUARY.grid.tileHoverPrefix} {day}
-                                        </span>
-                                    )}
                                 </div>
 
                                 <div className="flex items-center justify-between gap-1 border-t border-border/60 px-2.5 py-2">

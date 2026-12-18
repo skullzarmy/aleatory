@@ -4,27 +4,45 @@
 @config "../../tailwind.config.ts";
 
 /**
- * Dark only: a colour meaning "something is wrong" should look the same every
- * time. Bare RGB channels so Tailwind can reach inside for `bg-warn/10`.
- *
- * Every pair clears WCAG 2.2 AA on the surface it sits on, 4.5:1 for text and
- * 3:1 for borders. Ratios noted are measured.
+ * Light and dark token pairs, each clearing WCAG 2.2 AA (4.5:1 text, 3:1 borders).
+ * Bare RGB channels so Tailwind opacity modifiers (`bg-warn/10`) resolve cleanly.
  */
 :root {
     --base: 13 15 18; /* #0d0f12 */
     --sunk: 22 25 30; /* #16191e */
-    /* 3.49:1 on --base and 3.21:1 on --sunk. Both ends of that range have to
-       clear 3:1 because cards sit on a blend of the two. */
     --line: 96 106 118; /* #606a76 */
-    --fg: 233 236 240; /* #e9ecf0, 16.20:1 */
-    --dim: 163 173 184; /* #a3adb8, 8.43:1 */
-    --ok: 74 222 128; /* #4ade80, 11.01:1 */
-    --warn: 251 191 36; /* #fbbf24, 11.50:1 */
-    --bad: 252 165 165; /* #fca5a5, 10.11:1 */
+    --fg: 233 236 240; /* #e9ecf0 */
+    --dim: 163 173 184; /* #a3adb8 */
+    --ok: 74 222 128; /* #4ade80 */
+    --warn: 251 191 36; /* #fbbf24 */
+    --bad: 252 165 165; /* #fca5a5 */
+    color-scheme: dark;
 }
 
-html {
-    color-scheme: dark;
+@media (prefers-color-scheme: light) {
+    html:not(.dark) {
+        --base: 248 249 251; /* #f8f9fb */
+        --sunk: 255 255 255; /* #ffffff */
+        --line: 118 126 138; /* #767e8a, 4.0:1 on #f8f9fb */
+        --fg: 17 20 26; /* #11141a, 17.5:1 */
+        --dim: 82 90 102; /* #525a66, 6.7:1 */
+        --ok: 20 108 50; /* #146c32, 6.3:1 on white, 5.6:1 on ok/10 */
+        --warn: 161 72 8; /* #a14808, 6.0:1 */
+        --bad: 185 28 28; /* #b91c1c, 6.3:1 */
+        color-scheme: light;
+    }
+}
+
+html.light {
+    --base: 248 249 251;
+    --sunk: 255 255 255;
+    --line: 118 126 138;
+    --fg: 17 20 26;
+    --dim: 82 90 102;
+    --ok: 20 108 50;
+    --warn: 161 72 8;
+    --bad: 185 28 28;
+    color-scheme: light;
 }
 
 body {
@@ -35,26 +53,40 @@ body {
 
 @layer components {
     .btn {
-        @apply rounded border border-line px-3 py-1.5 text-sm text-fg transition-colors;
+        @apply inline-flex min-h-[38px] items-center justify-center rounded border border-line px-3 py-1.5 text-sm font-medium text-fg transition-colors;
         @apply hover:bg-sunk disabled:cursor-not-allowed disabled:opacity-50;
     }
 
-    /* The one that does the thing, as opposed to the one that cancels it. */
+    /* Primary action button distinct from cancel/secondary actions. */
     .btn-go {
-        @apply border-warn/60 bg-warn/10;
+        @apply border-warn/70 bg-warn/15 font-semibold text-fg;
     }
 
     .card {
-        @apply rounded-lg border border-line bg-sunk/40 p-4;
+        @apply rounded-lg border border-line bg-sunk/70 p-4;
     }
 
     .label {
-        @apply text-xs uppercase tracking-wide text-dim;
+        @apply text-xs font-semibold uppercase tracking-wide text-dim;
     }
 
     .num {
         @apply font-mono text-lg tabular-nums;
     }
+
+    .field {
+        @apply w-full rounded border border-line bg-base px-3 py-2 text-sm text-fg placeholder:text-dim;
+    }
+}
+
+/* Native modal dialog scroll containment (WCAG / Modern Web Guidance). */
+dialog:modal {
+    overscroll-behavior: contain;
+}
+dialog::backdrop {
+    background: rgb(0 0 0 / 0.65);
+    overflow: hidden;
+    overscroll-behavior: contain;
 }
 
 /* 2.4.7 Focus Visible. Never removed, never relying on colour alone. */

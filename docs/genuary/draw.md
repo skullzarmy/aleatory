@@ -1,13 +1,13 @@
 # Genuary 2027 Draw Specification
 
-Public method for selecting the daily random draw winner for **Genuary 2027 on Aleatory**. Every input comes from Tezos chain state and public configuration files in this repository so anyone can rerun a draw and verify the result independently.
+Public method for selecting the daily random draw winner for **Genuary 2027 on Aleatory**. Every input comes from Tezos chain state and files published on aleatory.art: each day's free entries, the blocklist and the ineligible list.
 
-For entry tag rules, see [tags.md](tags.md).
+For entry tag rules, see [entry spec](https://aleatory.art/docs/genuary-tags).
 
 ## Draw method
 
-1. Entrants for day N are the distinct confirmed creator wallets with at least one entry for day N (see [tags.md](tags.md)): a generator whose code was sealed during day N (UTC) and which carries `genuary27` at day N's cutoff block (Jan N+1 00:00 UTC), plus that day's free entries. Blocklisted generators aren't entries and are listed as excluded.
-2. Remove wallets that already have 2 draw wins. Invited artists choose their own days and are eligible for every prize.
+1. Entrants for day N are the distinct confirmed creator wallets with at least one entry for day N (see [entry spec](https://aleatory.art/docs/genuary-tags)): a generator whose code was sealed during day N (UTC) and which carries `genuary27` at day N's cutoff block (Jan N+1 00:00 UTC), plus that day's free entries. Blocklisted generators aren't entries and are listed as excluded.
+2. Remove wallets on the ineligible list ([/genuary/ineligible.json](https://aleatory.art/genuary/ineligible.json)): jury members as of that day's cutoff and disqualified wallets. Remove wallets that already have 2 draw wins. Invited artists choose their own days and are eligible for every prize.
 3. Sort the remaining addresses ascending (plain string compare).
 4. Seed: the hash of the first block with timestamp ≥ the cutoff.
 5. Winner index = `BigInt('0x' + sha256(seed + ':' + N)) % count`.
@@ -36,6 +36,8 @@ const digest = crypto
 const index = Number(BigInt(`0x${digest}`) % BigInt(count));
 ```
 
+Expected result: digest `ad825043c0c03b91773be41a799ee941a8ebfc18a65620bfa7416e4f73176a7b`, index `3`.
+
 ## Transparency and exclusions
 
 Each daily draw run prints and records:
@@ -43,7 +45,7 @@ Each daily draw run prints and records:
 - The day number `N`, UTC cutoff timestamp, Tezos block level, block timestamp, and block hash (`seed`).
 - Every factory queried (deduplicated from the Router contract).
 - Every matching entry (generator address, seal time, tags, and confirmed creators).
-- The full entrant list before exclusions, every excluded generator or wallet with its exact reason (`Blocklisted` or `max-wins`), and the final sorted eligible list.
+- The full entrant list before exclusions, every excluded generator or wallet with its exact reason (`Blocklisted`, `Ineligible` or `max-wins`), and the final sorted eligible list.
 - The computed SHA-256 digest, winner index, and winning wallet (or rollover notice when `count === 0`, rolling into day `N+1` or the grand prize on Day 31).
 
-Generators listed in `src/lib/blocklist.ts` aren't entries and are listed explicitly on draw pages as excluded with the reason `Blocklisted`.
+Generators on Aleatory's published blocklist ([/genuary/blocklist.json](https://aleatory.art/genuary/blocklist.json)) aren't entries and are listed explicitly on draw pages as excluded with the reason `Blocklisted`.

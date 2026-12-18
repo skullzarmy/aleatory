@@ -8,6 +8,7 @@ import { OffersProvider } from "@/context/OffersContext";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
 import { MaintenanceBanner } from "@/components/layout/MaintenanceBanner";
+import { RehearsalBanner } from "@/components/layout/RehearsalBanner";
 import { GenuaryBanner } from "@/components/layout/GenuaryBanner";
 import { LineSync } from "@/components/layout/LineSync";
 import { BRAND } from "@/lib/config";
@@ -73,6 +74,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                         <OffersProvider>
                             <LineSync />
                             <div className="flex min-h-screen flex-col bg-background">
+                                <RehearsalBanner />
                                 <MaintenanceBanner />
                                 <GenuaryBanner />
                                 <Header />
