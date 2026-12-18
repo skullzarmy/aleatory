@@ -146,7 +146,8 @@ test("copy constraints: hero <= 20 words, no jargon above FAQ, no em dashes", ()
         );
     }
 
-    const allGenuaryCopy = JSON.stringify(GENUARY);
+    // Profile badges are described as permanent; tags never are.
+    const allGenuaryCopy = JSON.stringify(GENUARY).replace(/permanent [^."]*badge/gi, "");
     assert.ok(
         !/permanent|can't be added|cannot be added/i.test(allGenuaryCopy),
         "Genuary copy must not claim tags are permanent or cannot be added after publishing",

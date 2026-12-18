@@ -282,6 +282,11 @@ export default function GenuaryCupRulesPage() {
                         <Clause number="8.3">
                             The Sponsor may substitute a prize of equal or greater value.
                         </Clause>
+                        <Clause number="8.4">
+                            The Cup winner also earns a permanent Collector&apos;s Cup 2027 badge on
+                            their profile, on Aleatory and on hack.tez. The hack.tez badge appears
+                            once the winner has claimed a free hack.tez subdomain.
+                        </Clause>
                     </ol>
                 </section>
 

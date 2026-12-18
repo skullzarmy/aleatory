@@ -65,6 +65,11 @@ export function CollectorsCupBand({
                             January counts. The wallet with the highest total takes 400 tez. The
                             chain keeps score, and every wallet is counted automatically.
                         </p>
+                        <p className="max-w-2xl text-sm leading-relaxed text-genuary-soft-foreground sm:text-base">
+                            The Cup winner also earns a permanent Collector&apos;s Cup 2027 badge on
+                            their profile, on Aleatory and on hack.tez. The hack.tez badge appears
+                            once the winner has claimed a free hack.tez subdomain.
+                        </p>
 
                         <ol className="space-y-2 text-sm leading-relaxed text-genuary-soft-foreground sm:text-base">
                             {HOW_TO_WIN.map((step, idx) => (

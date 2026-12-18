@@ -756,11 +756,17 @@ function PrizesSection({
                             <p className="mt-4 text-sm leading-relaxed text-foreground sm:text-base">
                                 {tier.summary}
                             </p>
+                            {tier.badge && (
+                                <p className="mt-3 text-sm leading-relaxed text-genuary-soft-foreground">
+                                    {tier.badge}
+                                </p>
+                            )}
                         </div>
                     </li>
                 ))}
             </ul>
 
+            <p className="mt-4 text-sm text-muted-foreground">{GENUARY.prizes.badgeNote}</p>
             <p className="mt-5 text-sm font-medium text-foreground sm:text-base">
                 {GENUARY.prizes.closer}
             </p>

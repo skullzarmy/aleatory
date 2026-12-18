@@ -107,6 +107,8 @@ export interface GenuaryPrizeTier {
     readonly label: string;
     readonly summary: string;
     readonly amount: string;
+    /** Profile badge the winner earns, shown on the prize card. */
+    readonly badge?: string;
 }
 
 export interface GenuaryWeek {
@@ -240,6 +242,8 @@ export const GENUARY = {
         payoutWallet: "",
         summary: "Every day, every week, and a grand prize, funded by",
         closer: "And whatever you make stays on chain, rendering, for as long as Tezos does.",
+        badgeNote:
+            "The hack.tez badge appears once the winner has claimed a free hack.tez subdomain.",
         weeks: [
             { week: 1, label: "Week 1", range: "Jan 1–7", startDay: 1, endDay: 7 },
             { week: 2, label: "Week 2", range: "Jan 8–14", startDay: 8, endDay: 14 },
@@ -258,12 +262,14 @@ export const GENUARY = {
                 label: "Weekly picks",
                 summary: "The jury's favorite each week (Jan 1–7, 8–14, 15–21, 22–31).",
                 amount: "250 tez / week",
+                badge: "Each weekly winner also earns a permanent Genuary Honors 2027 Weekly Honor badge on their profile, on Aleatory and on hack.tez.",
             },
             {
                 id: "grand",
                 label: "Grand prize",
                 summary: "One award for the best work of the month.",
                 amount: "1,000 tez",
+                badge: "The grand prize winner also earns a permanent Genuary Honors 2027 Grand Honor badge on their profile, on Aleatory and on hack.tez.",
             },
         ] as readonly GenuaryPrizeTier[],
     },

@@ -416,6 +416,13 @@ export default function GenuaryRulesPage() {
                             An entrant may win more than one jury award. The Administrator announces
                             each pick with a short note from the jury.
                         </RulesClause>
+                        <RulesClause number="7.9">
+                            Each weekly winner also earns a permanent Genuary Honors 2027 Weekly
+                            Honor badge on their profile, on Aleatory and on hack.tez. The grand
+                            prize winner also earns a permanent Genuary Honors 2027 Grand Honor
+                            badge on their profile, on Aleatory and on hack.tez. The hack.tez badge
+                            appears once the winner has claimed a free hack.tez subdomain.
+                        </RulesClause>
                     </ol>
                 </RulesSection>
 
