@@ -359,8 +359,8 @@ test("dayCutoffIso produces Jan N+1 00:00 UTC and Feb 1 for day 31", () => {
     assert.throws(() => dayCutoffIso(32), RangeError);
 });
 
-test("showRules flag defaults to false and free-entry copy matches official wording", () => {
-    assert.equal(GENUARY.showRules, false);
+test("showRules flag is on and free-entry copy matches official wording", () => {
+    assert.equal(GENUARY.showRules, true);
     assert.equal(GENUARY.rules.href, "/genuary/rules");
     assert.equal(GENUARY.rules.prefix, "No purchase necessary.");
     assert.equal(GENUARY.rules.linkLabel, "See the official rules.");

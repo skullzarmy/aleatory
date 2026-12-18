@@ -28,7 +28,7 @@ export const metadata: Metadata = {
     },
 };
 
-const RULES_AS_OF = "December 17, 2026";
+const RULES_AS_OF = "December 18, 2026";
 const PRIZE_POOL_TEZ = 3_000;
 const WEEKLY_PICKS = 4;
 const CONTACT_EMAIL = "genuary27@aleatory.art";
@@ -319,8 +319,10 @@ export default function GenuaryRulesPage() {
                             The Sponsor provides a prize pool of {tez(PRIZE_POOL_TEZ)}:{" "}
                             {tez(dailyTotal)} for the daily draw, {tez(weeklyTotal)} for the weekly
                             jury picks, {tez(GENUARY_GRAND_PRIZE_TEZ)} for the grand prize and a
-                            reserve of {tez(reserve)} for transfer fees. The balance of the reserve
-                            after the final weekly payout is added to the grand prize.
+                            reserve of {tez(reserve)} for transfer fees. The Sponsor transfers the
+                            full prize pool to Aleatory&apos;s Genuary 2027 payout wallet, and every
+                            prize is paid from that wallet. The balance of the reserve after the
+                            final weekly payout is added to the grand prize.
                         </RulesClause>
                         <RulesClause number="5.3">
                             Prizes are paid in tez (XTZ). Prize amounts are fixed in tez. The value
@@ -532,8 +534,8 @@ export default function GenuaryRulesPage() {
                             If blockchain, network, indexer or website failures, or other events
                             beyond the Administrator&apos;s reasonable control, prevent the Event
                             from running as planned, the Sponsor may modify, suspend or end the
-                            Event and award prizes from eligible entries received before the event,
-                            with notice on this page.
+                            Event and award prizes from eligible entries received before the
+                            disruption, with notice on this page.
                         </RulesClause>
                         <RulesClause number="12.2">
                             Any change to these rules is posted on this page with a new &quot;last

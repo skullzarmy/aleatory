@@ -16,7 +16,7 @@ export const metadata: Metadata = {
         "Official rules for the Genuary 2027 Collector's Cup on Aleatory: 400 tez to the collector with the highest qualifying spend on Genuary pieces in January 2027, sponsored by FAFOlab and administered by Aleatory.",
 };
 
-const RULES_AS_OF = "December 16, 2026";
+const RULES_AS_OF = "December 18, 2026";
 
 export default function GenuaryCupRulesPage() {
     if (!isCupVisible()) notFound();
@@ -337,8 +337,8 @@ export default function GenuaryCupRulesPage() {
                             If blockchain, network, indexer or website failures, or other events
                             beyond the Administrator&apos;s reasonable control, prevent the Cup from
                             running as planned, the Sponsor may modify, suspend or end the Cup and
-                            award the prize from qualifying transactions recorded before the event,
-                            with notice on this page.
+                            award the prize from qualifying transactions recorded before the
+                            disruption, with notice on this page.
                         </Clause>
                         <Clause number="11.2">
                             Any change to these rules is posted on this page with a new &quot;last

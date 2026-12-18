@@ -155,9 +155,9 @@ export const GENUARY = {
     startLabel: "Jan 1, 2027 · 00:00 UTC",
     bannerDismissKey: GENUARY_BANNER_DISMISS_KEY,
     /** Switch on once `/genuary/rules` is published. */
-    showRules: false as boolean,
+    showRules: true as boolean,
     /** Switch on once the Collector's Cup rules are published. */
-    showCup: false as boolean,
+    showCup: true as boolean,
     rules: {
         href: "/genuary/rules",
         prefix: "No purchase necessary.",

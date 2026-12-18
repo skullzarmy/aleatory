@@ -756,9 +756,15 @@ async function run() {
         const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
         const prevStart = process.env.GENUARY_REHEARSAL_START;
         const prevDate = process.env.GENUARY_REHEARSAL_DATE;
+        // Both flags ship on; switch them off here to exercise the gate.
+        const flags = GENUARY as unknown as { showRules: boolean; showCup: boolean };
+        const prevShowRules = flags.showRules;
+        const prevShowCup = flags.showCup;
         try {
-            assert.equal(GENUARY.showRules, false);
-            assert.equal(GENUARY.showCup, false);
+            assert.equal(GENUARY.showRules, true);
+            assert.equal(GENUARY.showCup, true);
+            flags.showRules = false;
+            flags.showCup = false;
 
             process.env.GENUARY_DEPLOY_CONTEXT = "production";
             process.env.GENUARY_REHEARSAL_START = "2026-12-01";
@@ -840,7 +846,26 @@ async function run() {
                 "2026-12-01T00:00:00.000Z",
             );
             assert.deepEqual(prefill.tags, ["genuary27", "day-10"]);
+
+            // With both flags on, mainnet production serves the rules and the Cup
+            // on the real calendar, outside rehearsal.
+            flags.showRules = true;
+            flags.showCup = true;
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "mainnet";
+            process.env.GENUARY_DEPLOY_CONTEXT = "production";
+            assert.equal(isRulesVisible(), true);
+            assert.equal(isCupVisible(), true);
+            const liveHtml = renderToStaticMarkup(GenuaryRulesPage());
+            assert.match(liveHtml, /00:00:00 UTC on January 1, 2027/);
+            assert.match(liveHtml, /grand prize on February 8, 2027/);
+            assert.match(liveHtml, /31 tez/);
+            assert.match(
+                liveHtml,
+                /full prize pool to Aleatory(&#x27;|')s Genuary 2027 payout wallet/,
+            );
         } finally {
+            flags.showRules = prevShowRules;
+            flags.showCup = prevShowCup;
             if (prevNet === undefined) delete process.env.NEXT_PUBLIC_TEZOS_NETWORK;
             else process.env.NEXT_PUBLIC_TEZOS_NETWORK = prevNet;
             if (prevCtx === undefined) delete process.env.GENUARY_DEPLOY_CONTEXT;
@@ -1401,7 +1426,7 @@ async function run() {
             process.env.GENUARY_REHEARSAL_START = "2026-12-20";
             const html = renderToStaticMarkup(createElement(GenuaryCupRulesPage));
             assert.ok(html.includes("Collector&#x27;s Cup Official Rules"));
-            assert.ok(html.includes("Last updated December 16, 2026"));
+            assert.ok(html.includes("Last updated December 18, 2026"));
 
             const expectedHeadings = [
                 "1. Sponsor and administrator",
