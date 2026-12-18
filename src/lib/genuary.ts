@@ -634,6 +634,22 @@ export function getGenuaryClockState(
     return { phase: "after" };
 }
 
+/** Month names for the plain UTC dates the event pages and rules print. */
+export const UTC_MONTHS = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+] as const;
+
 /** Shifts award voting and announcement windows when running a rehearsal window. */
 export function getGenuaryAwardsForWindow(
     windowStartIso: string = GENUARY.startsAtIso,
@@ -641,24 +657,10 @@ export function getGenuaryAwardsForWindow(
     const startMs = resolveWindowStartMs(windowStartIso);
     const deltaMs = startMs - START_MS;
     if (deltaMs === 0) return GENUARY_AWARDS;
-    const months = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
     return GENUARY_AWARDS.map((a) => {
         const vs = new Date(Date.parse(a.votingStartIso) + deltaMs);
         const ve = new Date(Date.parse(a.votingEndIso) + deltaMs);
-        const announceLabel = `${months[ve.getUTCMonth()]} ${ve.getUTCDate()}`;
+        const announceLabel = `${UTC_MONTHS[ve.getUTCMonth()]} ${ve.getUTCDate()}`;
         return {
             ...a,
             votingStartIso: vs.toISOString(),

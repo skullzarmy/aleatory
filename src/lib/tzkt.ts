@@ -442,56 +442,6 @@ export async function fetchPrices(generators: string[]): Promise<Map<string, str
 }
 
 /**
- * Both `sale.paused` and `sale.price` in one request per generator, populating
- * both caches so callers that need both do not double their indexer traffic.
- */
-export async function fetchSaleStates(
-    generators: string[],
-): Promise<Map<string, { paused: boolean; price?: string }>> {
-    const out = new Map<string, { paused: boolean; price?: string }>();
-    const now = Date.now();
-    const queue: string[] = [];
-    for (const address of generators) {
-        const pCached = pausedCache.get(address);
-        const prCached = priceCache.get(address);
-        if (
-            pCached &&
-            now - pCached.at < PAUSED_TTL_MS &&
-            prCached &&
-            now - prCached.at < PRICE_TTL_MS
-        ) {
-            out.set(address, { paused: pCached.paused, price: prCached.price });
-        } else {
-            queue.push(address);
-        }
-    }
-    if (queue.length === 0) return out;
-
-    async function worker() {
-        for (;;) {
-            const address = queue.shift();
-            if (address === undefined) return;
-            const s = await narrow<{ paused?: boolean; price?: string | number }>(
-                `/v1/contracts/${address}/storage?path=sale`,
-                30,
-            );
-            if (s && typeof s.paused === "boolean") {
-                const ts = Date.now();
-                pausedCache.set(address, { paused: s.paused, at: ts });
-                let price: string | undefined;
-                if (s.price !== null && s.price !== undefined) {
-                    price = String(s.price);
-                    priceCache.set(address, { price, at: ts });
-                }
-                out.set(address, { paused: s.paused, price });
-            }
-        }
-    }
-    await Promise.all(Array.from({ length: Math.min(PAUSED_CONCURRENCY, queue.length) }, worker));
-    return out;
-}
-
-/**
  * Who each generator credits: the collaborators who confirmed, or the one
  * administrator for a generator deployed before collaborations existed.
  *

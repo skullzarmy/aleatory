@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Check, Copy } from "lucide-react";
 import { shortAddress } from "@/lib/utils";
 
-const TEZOS_ADDRESS_RE = /^(tz[1-4]|KT1)[1-9A-HJ-NP-Za-km-z]{33}$/;
+export const TEZOS_ADDRESS_RE = /^(tz[1-4]|KT1)[1-9A-HJ-NP-Za-km-z]{33}$/;
 
 export type CupAddressLinkTarget = "cup-wallet" | "wallet";
 

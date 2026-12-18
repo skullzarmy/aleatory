@@ -12,7 +12,7 @@ import {
 } from "react";
 import { useWallet } from "@/context/WalletContext";
 import Link from "next/link";
-import { addresses } from "@/lib/router";
+import { currentMarketplace } from "@/lib/router";
 import { royaltyPreview, type RoyaltySplit } from "@provider/metadata";
 import { parseTez, shortAddress } from "@/lib/utils";
 import { tzktApi, tzktLink, objktManageLink, objktTokenLinkTemplate } from "@/lib/config";
@@ -220,9 +220,8 @@ export function DeployForm({ providers, draft }: { providers: Provider[]; draft?
      */
     const [platformAddress, setPlatformAddress] = useState("");
     useEffect(() => {
-        void addresses()
-            .then(async (a) => {
-                const market = a.marketplaces[0];
+        void currentMarketplace()
+            .then(async (market) => {
                 if (!market) return;
                 const res = await fetch(`${tzktApi()}/v1/contracts/${market}/storage`);
                 if (!res.ok) return;

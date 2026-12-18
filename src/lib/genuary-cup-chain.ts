@@ -6,8 +6,8 @@
  * `src/lib/genuary-cup-core.mjs`.
  */
 import { cacheWrap } from "./cache";
-import { CONTRACTS, tzktApi } from "./config";
-import { fetchGenuaryEntries } from "./genuary-chain";
+import { CONTRACTS } from "./config";
+import { fetchGenuaryEntries, runPool, tzktJson } from "./genuary-chain";
 import {
     canonicalWalletPairKey,
     computeCollectorsCup,
@@ -27,12 +27,10 @@ import {
     safePublicRead,
 } from "./genuary-store";
 import { lineage } from "./router";
-import { indexerFetch } from "./tzkt";
 
 const PAGE_SIZE = 1000;
 const CHUNK_SIZE = 40;
 const TX_CHUNK_SIZE = 100;
-const CONCURRENCY = 6;
 
 interface TzktEventRow {
     id?: number;
@@ -66,30 +64,6 @@ interface TzktStorageHistoryRow {
     level?: number;
     timestamp?: string;
     value?: { administrator?: string };
-}
-
-async function tzktJson<T>(path: string): Promise<T | null> {
-    try {
-        const res = await indexerFetch(`${tzktApi()}${path}`, { cache: "no-store" });
-        if (!res.ok || res.status === 204) return null;
-        return (await res.json()) as T;
-    } catch {
-        return null;
-    }
-}
-
-async function runPool<T, R>(items: readonly T[], worker: (item: T) => Promise<R>): Promise<R[]> {
-    const results = new Array<R>(items.length);
-    let cursor = 0;
-    async function next() {
-        for (;;) {
-            const idx = cursor++;
-            if (idx >= items.length) return;
-            results[idx] = await worker(items[idx]);
-        }
-    }
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, () => next()));
-    return results;
 }
 
 function chunkArray<T>(items: readonly T[], size: number): T[][] {

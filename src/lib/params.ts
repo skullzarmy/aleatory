@@ -47,10 +47,6 @@ export const PARAMS_SCHEMA_VERSION = 1;
 const ID_RE = /^[a-z][a-z0-9_]{0,23}$/;
 const HEX_RE = /^#[0-9a-f]{6}$/i;
 
-export function emptySchema(): ParamsSchema {
-    return { version: PARAMS_SCHEMA_VERSION, params: [] };
-}
-
 /** A fresh declaration with an id that does not collide. */
 export function newParam(existing: ParamSpec[]): ParamSpec {
     const taken = new Set(existing.map((p) => p.id));
@@ -374,11 +370,4 @@ export function fromFxParams(definition: unknown): { params: ParamSpec[]; notes:
 export function formatParamValue(spec: ParamSpec, value: ParamValue): string {
     if (spec.type === "bool") return value ? "on" : "off";
     return String(value);
-}
-
-/** One-line human summary of a whole set, for token descriptions and lists. */
-export function summarizeParams(specs: ParamSpec[], values: ParamValues): string {
-    return specs
-        .map((spec) => `${spec.label}: ${formatParamValue(spec, values[spec.id])}`)
-        .join(" · ");
 }

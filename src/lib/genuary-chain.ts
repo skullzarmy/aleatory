@@ -7,26 +7,14 @@ import { BLOCKED_GENERATORS } from "./blocklist";
 import { cacheWrap, peekCache } from "./cache";
 import { tzktApi } from "./config";
 import { fetchLiveCatalog, type GeneratorSummary } from "./generator";
-import { dayCutoffIso, evaluateGenuaryEntry, GENUARY_DAYS } from "./genuary";
+import { dayCutoffIso, evaluateGenuaryEntry } from "./genuary";
 import {
-    computeDayDraw,
     eventWindowEndIso,
     genuaryEntryDayCore,
     stateLevelForCutoff,
     type DrawSeedBlock,
-    type FrozenDrawResult,
-    type PublishedEntryInput,
 } from "./genuary-draw-core.mjs";
-import {
-    getAllDrawResults,
-    getAllForfeits,
-    getAllFreeEntries,
-    getEffectiveBlocklist,
-    getEffectiveIneligibleSet,
-    getGenuaryWindowStartIso,
-    safePublicRead,
-    type StoredFreeEntry,
-} from "./genuary-store";
+import { getEffectiveBlocklist, getGenuaryWindowStartIso, safePublicRead } from "./genuary-store";
 import { allFactories } from "./router";
 import { creatorsFromStorage, fetchGenerators, indexerFetch, type TzktContract } from "./tzkt";
 import { bytesToString, ipfsImageUrl } from "@/utils/ipfs";
@@ -57,7 +45,10 @@ export interface GenuaryCatalogSnapshot {
 
 const CONCURRENCY = 6;
 
-async function runPool<T, R>(items: readonly T[], worker: (item: T) => Promise<R>): Promise<R[]> {
+export async function runPool<T, R>(
+    items: readonly T[],
+    worker: (item: T) => Promise<R>,
+): Promise<R[]> {
     const results = new Array<R>(items.length);
     let cursor = 0;
     async function next() {
@@ -71,7 +62,7 @@ async function runPool<T, R>(items: readonly T[], worker: (item: T) => Promise<R
     return results;
 }
 
-async function tzktJson<T>(path: string): Promise<T | null> {
+export async function tzktJson<T>(path: string): Promise<T | null> {
     try {
         const res = await indexerFetch(`${tzktApi()}${path}`, { cache: "no-store" });
         if (!res.ok || res.status === 204) return null;
@@ -407,70 +398,4 @@ export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
     const summaryByAddr = new Map(liveCatalog.generators.map((g) => [g.address, g]));
 
     return buildSnapshotFromCandidates(raw, blocked, summaryByAddr, windowStartIso);
-}
-
-/**
- * Recomputes a single day's draw live from chain state, stored free entries,
- * effective blocklist, ineligible wallets, forfeits, and prior frozen results.
- */
-export async function recomputeDayDraw(
-    day: number,
-    options: { closedAt?: string | null; freeEntriesOverride?: readonly StoredFreeEntry[] } = {},
-): Promise<{ result: FrozenDrawResult | null; reason?: string }> {
-    if (!Number.isInteger(day) || day < 1 || day > GENUARY_DAYS) {
-        return { result: null, reason: "Invalid day" };
-    }
-    const windowStartIso = getGenuaryWindowStartIso();
-    const seedBlock = await fetchCutoffBlock(day);
-    if (!seedBlock) {
-        return { result: null, reason: `Cutoff block for Day ${day} does not exist yet.` };
-    }
-
-    const [snapshot, allFree, allResults, allForfeits] = await Promise.all([
-        fetchGenuaryEntries(),
-        getAllFreeEntries(),
-        getAllDrawResults(),
-        getAllForfeits(),
-    ]);
-    const effectiveClosedAt = options.closedAt ?? allFree[day]?.closedAt ?? null;
-    const [blocked, ineligible] = await Promise.all([
-        getEffectiveBlocklist(effectiveClosedAt),
-        getEffectiveIneligibleSet(effectiveClosedAt),
-    ]);
-
-    const startMs = Date.parse(windowStartIso);
-    const publishedEntries: PublishedEntryInput[] = [
-        ...snapshot.entries.map((e) => ({
-            address: e.address,
-            name: e.name,
-            sealedAt: e.sealedAt,
-            tagsAtCutoff: e.tags,
-            creators: e.creators,
-        })),
-        ...snapshot.excluded.map((ex) => ({
-            address: ex.address,
-            sealedAt: new Date(startMs + (ex.day - 1) * 86_400_000 + 43_200_000).toISOString(),
-            tagsAtCutoff: ["genuary27"],
-            creators: [],
-        })),
-    ];
-
-    const freeEntries = options.freeEntriesOverride ?? allFree[day]?.entries ?? [];
-    const priorResults = Object.values(allResults).filter((r) => r.day < day);
-
-    const result = computeDayDraw({
-        day,
-        seedBlock,
-        factories: snapshot.factories,
-        publishedEntries,
-        freeEntries,
-        blockedAddresses: blocked,
-        ineligibleAddresses: ineligible,
-        priorResults,
-        forfeits: Object.values(allForfeits),
-        closedAt: effectiveClosedAt,
-        windowStartIso,
-    });
-
-    return { result };
 }

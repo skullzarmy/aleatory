@@ -3,7 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Circle, Info, Loader2 } from "lucide-react";
 import type { ParamSpec } from "@/lib/params";
-import { executeChecks, INITIAL_CHECKS, type Check, type CheckStatus } from "@/lib/checks";
+import {
+    allChecksPassed,
+    executeChecks,
+    INITIAL_CHECKS,
+    type Check,
+    type CheckStatus,
+} from "@/lib/checks";
 import {
     checksKey,
     createAutoRunController,
@@ -98,9 +104,7 @@ export function Checks({
                 );
             }
             callbacksRef.current.onResults?.(results);
-            const passed =
-                results.length > 0 &&
-                results.every((c) => c.status === "pass" || c.status === "warn");
+            const passed = allChecksPassed(results);
             callbacksRef.current.onCompleted?.(passed);
         } finally {
             setRunning(false);

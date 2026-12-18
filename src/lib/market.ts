@@ -1,7 +1,7 @@
 /** Marketplace state, read from the contract's storage through TzKT. */
 import { CONTRACTS, tzktApi } from "./config";
 import { isBlockedGenerator } from "./blocklist";
-import { addresses } from "./router";
+import { addresses, currentMarketplace } from "./router";
 import { fetchCreators, fetchGeneratorMetas, fetchHeldAmong, indexerFetch } from "./tzkt";
 import { cacheWrap } from "./cache";
 import { piecesFor, type FeedPiece } from "./feed";
@@ -237,7 +237,7 @@ export async function fetchLiveMarket(): Promise<LiveMarketStore> {
         "market:live",
         async () => {
             const [mPlace, allListings] = await Promise.all([
-                addresses().then((a) => a.marketplaces[0] ?? ""),
+                currentMarketplace(),
                 fetchAllActiveListings(),
             ]);
 

@@ -1,22 +1,7 @@
-import { GENUARY } from "./genuary";
+import { GENUARY, UTC_MONTHS } from "./genuary";
 import { cupAnnounceDateIso } from "./genuary-cup-core.mjs";
 import { eventWindowEndIso, normalizeWindowStartIso } from "./genuary-draw-core.mjs";
 import { getGenuaryRehearsalInfo } from "./genuary-store";
-
-const MONTHS = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-] as const;
 
 export function isCupVisible(): boolean {
     return GENUARY.showCup || getGenuaryRehearsalInfo().active;
@@ -31,7 +16,7 @@ export function formatUtcLongDate(iso: string): string {
     const ms = Date.parse(iso);
     if (!Number.isFinite(ms)) return iso;
     const d = new Date(ms);
-    return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+    return `${UTC_MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
 }
 
 /** Returns key human-readable UTC dates for the Collector's Cup window. */

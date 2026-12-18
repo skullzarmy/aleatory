@@ -1,34 +1,10 @@
 import { NextResponse } from "next/server";
 import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
 import { isCupVisible } from "@/lib/genuary-cup-visibility";
-import { isTezosWalletAddress } from "@/lib/genuary-draw-core.mjs";
+import { resolveTezosInput } from "@/lib/genuary-streaks";
 import { isAddress } from "@/lib/tzkt";
 
 export const dynamic = "force-dynamic";
-
-const TEZOS_DOMAINS_API = "https://api.tezos.domains/graphql";
-
-async function resolveTezDomainForward(name: string): Promise<string | null> {
-    const clean = name.trim().toLowerCase();
-    if (!clean.endsWith(".tez") || clean.length > 120) return null;
-    try {
-        const res = await fetch(TEZOS_DOMAINS_API, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-                query: "query Domain($name: String!) { domain(name: $name) { address } }",
-                variables: { name: clean },
-            }),
-            signal: AbortSignal.timeout(4_000),
-        });
-        if (!res.ok) return null;
-        const body = (await res.json()) as { data?: { domain?: { address?: string | null } } };
-        const addr = body.data?.domain?.address ?? null;
-        return addr && isAddress(addr) ? addr : null;
-    } catch {
-        return null;
-    }
-}
 
 /**
  * Resolves a wallet address or `.tez` domain for the "Check a wallet" form on
@@ -48,10 +24,11 @@ export async function GET(request: Request) {
     }
 
     let address: string | null = null;
-    if (isTezosWalletAddress(raw) || isAddress(raw)) {
+    if (isAddress(raw)) {
         address = raw;
-    } else if (raw.toLowerCase().endsWith(".tez")) {
-        address = await resolveTezDomainForward(raw);
+    } else {
+        const resolved = await resolveTezosInput(raw);
+        address = resolved.ok ? resolved.address : null;
     }
 
     if (!address) {

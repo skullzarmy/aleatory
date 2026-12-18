@@ -174,18 +174,6 @@ export function computeServerAwardTransfers(
     });
 }
 
-export function transfersMatchExactly(
-    a: readonly PayoutTransfer[],
-    b: readonly PayoutTransfer[],
-): boolean {
-    if (a.length !== b.length) return false;
-    const norm = (list: readonly PayoutTransfer[]) =>
-        list.map((t) => `${t.recipient}:${t.amountMutez}:${t.kind}`).sort();
-    const na = norm(a);
-    const nb = norm(b);
-    return na.every((v, i) => v === nb[i]);
-}
-
 export function findAwardSchedule(
     awardId: string | null | undefined,
     windowStartIso: string = getGenuaryWindowStartIso(),

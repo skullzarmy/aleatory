@@ -2,10 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { CupAddressDisplay } from "./CupAddressDisplay";
+import { CupAddressDisplay, TEZOS_ADDRESS_RE } from "./CupAddressDisplay";
 import { CupPodium } from "./CupPodium";
-
-const TEZOS_ADDRESS_RE = /^(tz[1-4]|KT1)[1-9A-HJ-NP-Za-km-z]{33}$/;
 
 export interface CupLeaderboardRowView {
     readonly rank: number;

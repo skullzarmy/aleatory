@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { cn, formatTez } from "@/lib/utils";
+import { formatTez } from "@/lib/utils";
 import { TimeAgo } from "@/components/TimeAgo";
 import type { FeedPiece } from "@/lib/feed";
 import { AccountName } from "@/components/account/AccountName";
@@ -66,22 +66,5 @@ export function PieceCard({
                 </div>
             </div>
         </Link>
-    );
-}
-
-export function PieceCardSkeleton({ className }: { className?: string }) {
-    return (
-        <div
-            className={cn(
-                "overflow-hidden rounded-lg border border-border bg-card-background",
-                className,
-            )}
-        >
-            <div className="pending-shimmer aspect-square" />
-            <div className="space-y-2 p-3">
-                <div className="h-4 w-2/3 rounded bg-muted" />
-                <div className="h-3 w-1/2 rounded bg-muted" />
-            </div>
-        </div>
     );
 }

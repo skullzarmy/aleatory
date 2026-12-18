@@ -8,7 +8,7 @@ import { ArtifactFrame } from "@/components/piece/ArtifactFrame";
 import { PieceArriving } from "@/components/piece/PieceArriving";
 import { JustMinted } from "@/components/piece/JustMinted";
 import { fetchGenerator } from "@/lib/generator";
-import { decodeParams } from "@/lib/params";
+import { decodeParams, specsOf } from "@/lib/params";
 import { PieceFacts } from "@/components/piece/PieceFacts";
 import { PieceFeatures } from "@/components/piece/PieceFeatures";
 import { PieceMarket } from "@/components/piece/PieceMarket";
@@ -134,7 +134,7 @@ export default async function PiecePage({ params }: { params: Params }) {
     const cachedImage = piece.pending ? undefined : piece.imageUrl;
     const schemaUnknown = !generator && Boolean(cachedImage);
 
-    const paramsSchema = generator?.paramsSchema?.params ?? [];
+    const paramsSchema = specsOf(generator?.paramsSchema);
     const resolvedParams = decodeParams(paramsSchema, piece.params);
 
     const paramIds = new Set(paramsSchema.map((p) => p.id));

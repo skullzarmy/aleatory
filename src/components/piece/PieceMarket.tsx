@@ -6,7 +6,7 @@ import { useWallet } from "@/context/WalletContext";
 import { formatTez, parseTez, CONFIRM_ABOVE_MUTEZ } from "@/lib/utils";
 import { fetchListingFor, proceeds, type Listing, type Offer } from "@/lib/market";
 import { invalidateCache } from "@/lib/cache";
-import { addresses } from "@/lib/router";
+import { currentMarketplace } from "@/lib/router";
 import * as ops from "@/lib/ops";
 import { AccountLink } from "@/components/account/AccountLink";
 import {
@@ -46,8 +46,8 @@ export function PieceMarket({
     // the address carried on it.
     const [marketplace, setMarketplace] = useState("");
     useEffect(() => {
-        void addresses()
-            .then((a) => setMarketplace(a.marketplaces[0] ?? ""))
+        void currentMarketplace()
+            .then(setMarketplace)
             .catch(() => {});
     }, []);
     const [busy, setBusy] = useState<string | null>(null);
