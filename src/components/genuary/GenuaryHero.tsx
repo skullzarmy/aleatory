@@ -220,7 +220,10 @@ export function GenuaryHero({
                                     className="group inline-flex min-h-[38px] items-center gap-2 rounded-full border border-genuary/30 bg-genuary-soft px-3.5 py-1.5 text-sm font-medium text-genuary-soft-foreground transition-colors hover:border-genuary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                                 >
                                     <Trophy className="h-4 w-4 shrink-0" aria-hidden="true" />
-                                    <span>Collectors: win 400 tez in the Collector&apos;s Cup</span>
+                                    <span>
+                                        Collectors: win {GENUARY.prizes.cupPool} in the
+                                        Collector&apos;s Cup
+                                    </span>
                                     <ArrowRight
                                         className="h-3.5 w-3.5 shrink-0 opacity-75 transition-transform group-hover:translate-x-0.5 group-hover:opacity-100"
                                         aria-hidden="true"

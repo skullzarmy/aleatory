@@ -29,10 +29,13 @@ export function CupPodium({
     entries,
     winnerWallet = null,
     className = "",
+    unit = "tez",
 }: {
     entries: readonly CupPodiumEntry[];
     winnerWallet?: string | null;
     className?: string;
+    /** Currency label after each total, e.g. "XTZ" on `/genuary`. */
+    unit?: string;
 }) {
     const byRank = new Map<1 | 2 | 3, CupPodiumEntry>();
     for (const entry of entries) {
@@ -96,7 +99,7 @@ export function CupPodium({
                                             isFirst ? "text-lg" : "text-base"
                                         }`}
                                     >
-                                        {entry.totalFormatted} tez
+                                        {entry.totalFormatted} {unit}
                                     </p>
                                 </div>
                             ) : (

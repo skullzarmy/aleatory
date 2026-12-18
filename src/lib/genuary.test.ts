@@ -89,18 +89,20 @@ function readThemeVars(varName: string): { light: string; dark: string } {
 console.log("\nGenuary 2027\n");
 
 test("totalPool is shown via showTotal and per-tier amounts are public via showAmounts", () => {
-    assert.equal(GENUARY.prizes.totalPool, "3,000 tez");
+    assert.equal(GENUARY.prizes.totalPool, "3,400 XTZ");
+    assert.equal(GENUARY.prizes.creatorPool, "3,000 XTZ");
+    assert.equal(GENUARY.prizes.cupPool, "400 XTZ");
     assert.equal(GENUARY.prizes.showTotal, true);
-    assert.equal(formatTotalPoolLine(), "3,000 tez in prizes");
-    assert.equal(formatTotalPoolLine({ totalPool: "3,000 tez", showTotal: false }), null);
+    assert.equal(formatTotalPoolLine(), "3,400 XTZ in prizes");
+    assert.equal(formatTotalPoolLine({ totalPool: "3,400 XTZ", showTotal: false }), null);
 
     assert.equal(GENUARY.prizes.showAmounts, true);
     assert.deepEqual(
         GENUARY.prizes.tiers.map((t) => [t.id, t.amount]),
         [
-            ["daily", "31 tez / day"],
-            ["weekly", "250 tez / week"],
-            ["grand", "1,000 tez"],
+            ["daily", "31 XTZ / day"],
+            ["weekly", "250 XTZ / week"],
+            ["grand", "1,000 XTZ"],
         ],
     );
     assert.deepEqual(

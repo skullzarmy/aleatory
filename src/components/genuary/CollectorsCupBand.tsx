@@ -5,9 +5,11 @@ import {
     type CupCountResult,
     type CupFinalResult,
 } from "@/lib/genuary-cup-core.mjs";
+import { GENUARY } from "@/lib/genuary";
 import { formatTez } from "@/lib/utils";
 import { CupAddressDisplay } from "./CupAddressDisplay";
 import { CupPodium, type CupPodiumEntry } from "./CupPodium";
+import { PrizeGroupHeading } from "./PrizeGroupHeading";
 
 const HOW_TO_WIN = [
     "Mint Genuary pieces from other artists.",
@@ -16,8 +18,8 @@ const HOW_TO_WIN = [
 ] as const;
 
 /**
- * Headline Collector's Cup feature band on `/genuary`, placed directly after
- * the Art on Tezos prizes section and gated by `isCupVisible()`.
+ * Collector's Cup prize group on `/genuary`, rendered inside the prizes
+ * section after the creator prizes and gated by `isCupVisible()`.
  */
 export function CollectorsCupBand({
     count,
@@ -40,31 +42,26 @@ export function CollectorsCupBand({
         <section
             id="collectors-cup"
             aria-labelledby="genuary-cup-heading"
-            className="mx-auto max-w-7xl scroll-mt-24 px-4 pt-16 sm:pt-20"
+            className="mt-14 scroll-mt-24 sm:mt-16"
         >
-            <div className="rounded-2xl border border-genuary/30 bg-genuary-soft p-6 text-genuary-soft-foreground sm:p-10 lg:p-12">
+            <PrizeGroupHeading
+                id="genuary-cup-heading"
+                label={GENUARY.prizes.cupHeading}
+                amount={GENUARY.prizes.showTotal ? GENUARY.prizes.cupPool : null}
+            />
+            <div className="mt-6 rounded-2xl border border-genuary/30 bg-genuary-soft p-6 text-genuary-soft-foreground sm:p-10 lg:p-12">
                 <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center lg:gap-10">
                     {/* Left column */}
                     <div className="space-y-5 lg:col-span-7">
-                        <div>
-                            <p className="text-xs font-semibold uppercase tracking-wider text-genuary-soft-foreground">
-                                Collector&apos;s Cup
-                            </p>
-                            <p className="mt-2 text-4xl font-bold leading-none tracking-tight text-genuary sm:text-5xl">
-                                400 tez
-                            </p>
-                            <h2
-                                id="genuary-cup-heading"
-                                className="mt-3 text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
-                            >
-                                For the biggest collector of Genuary art.
-                            </h2>
-                        </div>
+                        <h4 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+                            For the biggest collector of Genuary art.
+                        </h4>
 
                         <p className="max-w-2xl text-sm leading-relaxed text-genuary-soft-foreground sm:text-base">
                             Every tez you spend collecting Genuary 2027 pieces on Aleatory in
-                            January counts. The wallet with the highest total takes 400 tez. The
-                            chain keeps score, and every wallet is counted automatically.
+                            January counts. The wallet with the highest total takes{" "}
+                            {GENUARY.prizes.cupPool}. The chain keeps score, and every wallet is
+                            counted automatically.
                         </p>
                         <p className="max-w-2xl text-sm leading-relaxed text-genuary-soft-foreground sm:text-base">
                             The Cup winner also earns a permanent Collector&apos;s Cup 2027 badge on
@@ -114,9 +111,9 @@ export function CollectorsCupBand({
 
                     {/* Right column: Top collectors podium */}
                     <div className="rounded-xl border border-genuary/25 bg-card-background p-5 text-foreground sm:p-6 lg:col-span-5">
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-genuary">
+                        <h4 className="text-xs font-semibold uppercase tracking-wider text-genuary">
                             Top collectors
-                        </h3>
+                        </h4>
                         {finalResult && winner && (
                             <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-semibold text-foreground">
                                 <CupAddressDisplay
@@ -132,6 +129,7 @@ export function CollectorsCupBand({
                             entries={podiumEntries}
                             winnerWallet={winner?.wallet ?? null}
                             className="mt-4"
+                            unit="XTZ"
                         />
                     </div>
                 </div>

@@ -190,7 +190,7 @@ export const GENUARY = {
 
     meta: {
         title: `Genuary ${GENUARY_YEAR}`,
-        description: `A daily generative art prompt in January on ${BRAND.name}. Make something, publish on chain, win from a 3,000 tez prize pool.`,
+        description: `A daily generative art prompt in January on ${BRAND.name}. Make something, publish on chain, win from 3,400 XTZ in prizes.`,
         ogAlt: `Genuary ${GENUARY_YEAR} on ${BRAND.name}, Jan 1–31`,
         ogTagline: `on ${BRAND.name} · Jan 1–31 · Daily prompts on Tezos`,
         ogFooter: "Supported by Art on Tezos",
@@ -204,7 +204,7 @@ export const GENUARY = {
         subtitle: `on ${BRAND.name}`,
         startLabel: "Jan 1, 2027 · 00:00 UTC",
         summary:
-            "A daily generative art prompt in January. Make something, publish on chain, win from a 3,000 tez prize pool.",
+            "A daily generative art prompt in January. Make something, publish on chain, win from 3,400 XTZ in prizes.",
         primaryCtaBefore: "How to enter",
         primaryCtaLive: "Enter today's prompt",
         secondaryCta: "Follow for the prompts",
@@ -234,7 +234,12 @@ export const GENUARY = {
 
     prizes: {
         heading: "Prizes",
-        totalPool: "3,000 tez",
+        // Creator prizes plus the Collector's Cup.
+        totalPool: "3,400 XTZ",
+        creatorHeading: "Creator prizes",
+        creatorPool: "3,000 XTZ",
+        cupHeading: "Collector's Cup",
+        cupPool: "400 XTZ",
         showTotal: true as boolean,
         // Per-tier prize amounts are public (Joe, Dec 18).
         showAmounts: true as boolean,
@@ -255,20 +260,20 @@ export const GENUARY = {
                 id: "daily",
                 label: "Daily draw",
                 summary: "One entrant each day wins at random. Every entry has a chance.",
-                amount: "31 tez / day",
+                amount: "31 XTZ / day",
             },
             {
                 id: "weekly",
                 label: "Weekly picks",
                 summary: "The jury's favorite each week (Jan 1–7, 8–14, 15–21, 22–31).",
-                amount: "250 tez / week",
+                amount: "250 XTZ / week",
                 badge: "Each weekly winner also earns a permanent Genuary Honors 2027 Weekly Honor badge on their profile, on Aleatory and on hack.tez.",
             },
             {
                 id: "grand",
                 label: "Grand prize",
                 summary: "One award for the best work of the month.",
-                amount: "1,000 tez",
+                amount: "1,000 XTZ",
                 badge: "The grand prize winner also earns a permanent Genuary Honors 2027 Grand Honor badge on their profile, on Aleatory and on hack.tez.",
             },
         ] as readonly GenuaryPrizeTier[],
@@ -319,7 +324,7 @@ export const GENUARY = {
             {
                 id: "cost",
                 question: "How much does publishing cost?",
-                answer: `About ${PUBLISH_COST.min} to ${PUBLISH_COST.max} tez in Tezos storage burn for a typical 2 to 10 KB sketch, paid once when you publish. Studio shows the exact amount before you sign.`,
+                answer: `About ${PUBLISH_COST.min} to ${PUBLISH_COST.max} XTZ in Tezos storage burn for a typical 2 to 10 KB sketch, paid once when you publish. Studio shows the exact amount before you sign.`,
             },
             {
                 id: "every-day",

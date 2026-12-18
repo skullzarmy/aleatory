@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { AccountLink } from "@/components/account/AccountLink";
 import { AutoList } from "@/components/feed/AutoGrid";
 import { GeneratorCard } from "@/components/generator/GeneratorCard";
 import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
+import { PrizeGroupHeading } from "@/components/genuary/PrizeGroupHeading";
 import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
 import { DayGrid } from "@/components/genuary/DayGrid";
 import { GenuaryFaq } from "@/components/genuary/GenuaryFaq";
@@ -131,14 +133,19 @@ export default async function GenuaryPage({
                     showCup={showCup}
                 />
                 <WhoItsForSection />
-                <PrizesSection totalPoolLine={totalPoolLine} showRules={showRules} />
-                {showCup && cupState && (
-                    <CollectorsCupBand
-                        count={cupState.data}
-                        finalResult={cupState.finalResult}
-                        nameMap={cupNameMap}
-                    />
-                )}
+                <PrizesSection
+                    totalPoolLine={totalPoolLine}
+                    showRules={showRules}
+                    cup={
+                        showCup && cupState ? (
+                            <CollectorsCupBand
+                                count={cupState.data}
+                                finalResult={cupState.finalResult}
+                                nameMap={cupNameMap}
+                            />
+                        ) : null
+                    }
+                />
                 <HowToEnter dayTag={dayTag} />
                 <PreEventPromptsSection
                     prompts={promptsRead.data}
@@ -499,7 +506,7 @@ export default async function GenuaryPage({
 
                                     {GENUARY.prizes.showAmounts && (
                                         <p className="mt-1 font-mono text-lg font-bold text-foreground">
-                                            {award.prizeTez.toLocaleString("en-US")} tez
+                                            {award.prizeTez.toLocaleString("en-US")} XTZ
                                         </p>
                                     )}
 
@@ -552,14 +559,19 @@ export default async function GenuaryPage({
 
             <ParticipationTracker />
             <HowToEnter dayTag={dayTag} />
-            <PrizesSection totalPoolLine={totalPoolLine} showRules={showRules} />
-            {showCup && cupState && (
-                <CollectorsCupBand
-                    count={cupState.data}
-                    finalResult={cupState.finalResult}
-                    nameMap={cupNameMap}
-                />
-            )}
+            <PrizesSection
+                totalPoolLine={totalPoolLine}
+                showRules={showRules}
+                cup={
+                    showCup && cupState ? (
+                        <CollectorsCupBand
+                            count={cupState.data}
+                            finalResult={cupState.finalResult}
+                            nameMap={cupNameMap}
+                        />
+                    ) : null
+                }
+            />
             <GenuaryFaq showRules={showRules} />
             <OpenByDesignSection showChangesLink />
             <CreditsSection />
@@ -682,7 +694,7 @@ function WhoItsForSection() {
     );
 }
 
-/** A tier amount like "31 tez / day": the figure as the card headline, its period beside it. */
+/** A tier amount like "31 XTZ / day": the figure as the card headline, its period beside it. */
 function TierAmount({ amount }: { amount: string }) {
     const [figure, period] = amount.split(" / ");
     return (
@@ -702,34 +714,46 @@ function TierAmount({ amount }: { amount: string }) {
 function PrizesSection({
     totalPoolLine,
     showRules = GENUARY.showRules,
+    cup = null,
 }: {
     totalPoolLine: string | null;
     showRules?: boolean;
+    /** The Collector's Cup prize group, shown after the creator prizes. */
+    cup?: ReactNode;
 }) {
+    const { prizes } = GENUARY;
     return (
         <section
             aria-labelledby="genuary-prizes-heading"
             className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
         >
-            <div className="max-w-2xl">
-                <h2
-                    id="genuary-prizes-heading"
-                    className="text-xs font-semibold uppercase tracking-wider text-genuary"
-                >
-                    {GENUARY.prizes.heading}
-                </h2>
-                {totalPoolLine && (
-                    <p className="mt-2">
-                        <span className="block text-[clamp(3.25rem,10vw,7rem)] font-bold leading-[0.9] tracking-[-0.04em] text-genuary">
-                            {GENUARY.prizes.totalPool}
+            <h2
+                id="genuary-prizes-heading"
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-1"
+            >
+                {totalPoolLine ? (
+                    <>
+                        <span className="text-[clamp(3.25rem,10vw,7rem)] font-bold leading-[0.9] tracking-[-0.04em] text-genuary">
+                            {prizes.totalPool}
                         </span>
-                        <span className="mt-2 block text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+                        <span className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
                             in prizes
                         </span>
-                    </p>
+                    </>
+                ) : (
+                    <span className="text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
+                        {prizes.heading}
+                    </span>
                 )}
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-base">
-                    {GENUARY.prizes.summary}{" "}
+            </h2>
+
+            <div className="mt-10 sm:mt-12">
+                <PrizeGroupHeading
+                    label={prizes.creatorHeading}
+                    amount={totalPoolLine ? prizes.creatorPool : null}
+                />
+                <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+                    {prizes.summary}{" "}
                     <a
                         href={GENUARY.links.artOnTezos.href}
                         target="_blank"
@@ -740,38 +764,41 @@ function PrizesSection({
                     </a>
                     .
                 </p>
+
+                <ul className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
+                    {prizes.tiers.map((tier) => (
+                        <li
+                            key={tier.id}
+                            className="flex flex-col justify-between rounded-2xl border border-genuary/30 bg-genuary-soft p-6 sm:p-8"
+                        >
+                            <div>
+                                <h4 className="text-sm font-semibold uppercase tracking-wider text-genuary-soft-foreground">
+                                    {tier.label}
+                                </h4>
+                                {prizes.showAmounts && <TierAmount amount={tier.amount} />}
+                                <p className="mt-4 text-sm leading-relaxed text-foreground sm:text-base">
+                                    {tier.summary}
+                                </p>
+                                {tier.badge && (
+                                    <p className="mt-3 text-sm leading-relaxed text-genuary-soft-foreground">
+                                        {tier.badge}
+                                    </p>
+                                )}
+                            </div>
+                        </li>
+                    ))}
+                </ul>
+
+                <p className="mt-4 text-sm text-muted-foreground">{prizes.badgeNote}</p>
+                <p className="mt-5 text-sm font-medium text-foreground sm:text-base">
+                    {prizes.closer}
+                </p>
             </div>
 
-            <ul className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
-                {GENUARY.prizes.tiers.map((tier) => (
-                    <li
-                        key={tier.id}
-                        className="flex flex-col justify-between rounded-2xl border border-genuary/30 bg-genuary-soft p-6 sm:p-8"
-                    >
-                        <div>
-                            <h3 className="text-sm font-semibold uppercase tracking-wider text-genuary-soft-foreground">
-                                {tier.label}
-                            </h3>
-                            {GENUARY.prizes.showAmounts && <TierAmount amount={tier.amount} />}
-                            <p className="mt-4 text-sm leading-relaxed text-foreground sm:text-base">
-                                {tier.summary}
-                            </p>
-                            {tier.badge && (
-                                <p className="mt-3 text-sm leading-relaxed text-genuary-soft-foreground">
-                                    {tier.badge}
-                                </p>
-                            )}
-                        </div>
-                    </li>
-                ))}
-            </ul>
+            {cup}
 
-            <p className="mt-4 text-sm text-muted-foreground">{GENUARY.prizes.badgeNote}</p>
-            <p className="mt-5 text-sm font-medium text-foreground sm:text-base">
-                {GENUARY.prizes.closer}
-            </p>
             {showRules && (
-                <p className="mt-3 text-sm text-muted-foreground">
+                <p className="mt-8 text-sm text-muted-foreground">
                     {GENUARY.rules.prefix}{" "}
                     <Link
                         href={GENUARY.rules.href}

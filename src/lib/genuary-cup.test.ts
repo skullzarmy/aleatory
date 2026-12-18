@@ -1209,13 +1209,13 @@ async function run() {
         // Hero pill gating
         const heroHidden = renderToStaticMarkup(createElement(GenuaryHero, { showCup: false }));
         assert.equal(
-            heroHidden.includes("Collectors: win 400 tez in the Collector"),
+            heroHidden.includes("Collectors: win 400 XTZ in the Collector"),
             false,
             "hero pill must stay hidden when showCup is false",
         );
         const heroShown = renderToStaticMarkup(createElement(GenuaryHero, { showCup: true }));
         assert.ok(
-            heroShown.includes("Collectors: win 400 tez in the Collector&#x27;s Cup"),
+            heroShown.includes("Collectors: win 400 XTZ in the Collector&#x27;s Cup"),
             "hero pill must render exact copy when showCup is true",
         );
         assert.ok(heroShown.includes('href="#collectors-cup"'));
@@ -1274,11 +1274,12 @@ async function run() {
             }),
         );
         assert.ok(bandEmpty.includes('id="collectors-cup"'));
-        assert.ok(bandEmpty.includes("400 tez"));
+        assert.ok(bandEmpty.includes("Collector&#x27;s Cup"));
+        assert.ok(bandEmpty.includes("400 XTZ"));
         assert.ok(bandEmpty.includes("For the biggest collector of Genuary art."));
         assert.ok(
             bandEmpty.includes(
-                "Every tez you spend collecting Genuary 2027 pieces on Aleatory in January counts. The wallet with the highest total takes 400 tez. The chain keeps score, and every wallet is counted automatically.",
+                "Every tez you spend collecting Genuary 2027 pieces on Aleatory in January counts. The wallet with the highest total takes 400 XTZ. The chain keeps score, and every wallet is counted automatically.",
             ),
         );
         assert.ok(bandEmpty.includes("Mint Genuary pieces from other artists."));
