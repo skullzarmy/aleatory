@@ -220,7 +220,7 @@ export const GENUARY = {
     whoItsFor: {
         heading: "Who it's for",
         items: [
-            { text: "Anyone. No sign-up, no application, no approval." },
+            { text: "Open to everyone. Publish and you're in." },
             { text: "Enter one day or all 31." },
             {
                 text: "Any tools you like, including AI-assisted code. Tell us how you made it if you want to.",
@@ -289,7 +289,7 @@ export const GENUARY = {
             },
             {
                 number: "3",
-                title: "Publish. You're in. No form, no submission.",
+                title: "Publish. You're in.",
                 body: "",
             },
         ] as readonly GenuaryStep[],
