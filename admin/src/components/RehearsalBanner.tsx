@@ -1,8 +1,9 @@
 import { getGenuaryRehearsalInfo } from "@/lib/genuary-store";
 
 /**
- * Shown on every admin console screen when a preview or branch-deploy has a
- * Genuary rehearsal window or clock active. Never renders in production.
+ * Shown on every admin console screen while a Genuary rehearsal window or clock is active:
+ * on deploy previews, branch deploys and shadownet production. Mainnet
+ * production runs the real event and never shows it.
  */
 export function RehearsalBanner() {
     const info = getGenuaryRehearsalInfo();
@@ -27,7 +28,8 @@ export function RehearsalBanner() {
                 </span>
                 <span>
                     Genuary rehearsal active
-                    {parts.length > 0 ? ` (${parts.join(" · ")})` : ""}. Preview data only.
+                    {parts.length > 0 ? ` (${parts.join(" · ")})` : ""}. Everything here is
+                    rehearsal data.
                 </span>
             </div>
         </aside>

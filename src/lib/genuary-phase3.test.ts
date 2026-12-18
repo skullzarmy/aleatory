@@ -58,6 +58,7 @@ import {
     getGenuaryNow,
     getGenuaryRehearsalInfo,
     getGenuaryStorePrefix,
+    isRehearsalAllowed,
     getGenuaryWindowStartIso,
     getJurorEntries,
     getJurors,
@@ -1439,6 +1440,56 @@ async function run() {
             else process.env.GENUARY_DEPLOY_CONTEXT = prevCtx;
             if (prevRuntimeCtx === undefined) delete process.env.CONTEXT;
             else process.env.CONTEXT = prevRuntimeCtx;
+            if (prevStart === undefined) delete process.env.GENUARY_REHEARSAL_START;
+            else process.env.GENUARY_REHEARSAL_START = prevStart;
+            if (prevDate === undefined) delete process.env.GENUARY_REHEARSAL_DATE;
+            else process.env.GENUARY_REHEARSAL_DATE = prevDate;
+        }
+    });
+
+    await test("shadownet production runs rehearsal settings; mainnet production and production with no network keep the real calendar", () => {
+        const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
+        const prevRev = process.env.GENUARY_REVIEW_ID;
+        const prevNet = process.env.NEXT_PUBLIC_TEZOS_NETWORK;
+        const prevStart = process.env.GENUARY_REHEARSAL_START;
+        const prevDate = process.env.GENUARY_REHEARSAL_DATE;
+        try {
+            process.env.GENUARY_DEPLOY_CONTEXT = "production";
+            delete process.env.GENUARY_REVIEW_ID;
+            process.env.GENUARY_REHEARSAL_START = "2026-12-20";
+            delete process.env.GENUARY_REHEARSAL_DATE;
+
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
+            assert.equal(isRehearsalAllowed(), true);
+            assert.equal(getGenuaryWindowStartIso(), "2026-12-20T00:00:00.000Z");
+            assert.equal(getGenuaryRehearsalInfo().active, true);
+            assert.equal(getGenuaryStorePrefix(), "genuary27:shadownet:production:");
+            process.env.GENUARY_REHEARSAL_DATE = "2026-12-20T23:00:00Z";
+            assert.equal(getGenuaryNow().toISOString(), "2026-12-20T23:00:00.000Z");
+            delete process.env.GENUARY_REHEARSAL_DATE;
+
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = " Shadownet ";
+            assert.equal(isRehearsalAllowed(), true);
+
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "mainnet";
+            process.env.GENUARY_REHEARSAL_DATE = "2026-12-20T23:00:00Z";
+            assert.equal(isRehearsalAllowed(), false);
+            assert.equal(getGenuaryWindowStartIso(), "2027-01-01T00:00:00.000Z");
+            assert.equal(getGenuaryRehearsalInfo().active, false);
+            assert.ok(Math.abs(getGenuaryNow().getTime() - Date.now()) < 5_000);
+            assert.equal(getGenuaryStorePrefix(), "genuary27:mainnet:production:");
+
+            delete process.env.NEXT_PUBLIC_TEZOS_NETWORK;
+            assert.equal(isRehearsalAllowed(), false);
+            assert.equal(getGenuaryWindowStartIso(), "2027-01-01T00:00:00.000Z");
+            assert.equal(getGenuaryRehearsalInfo().active, false);
+        } finally {
+            if (prevCtx === undefined) delete process.env.GENUARY_DEPLOY_CONTEXT;
+            else process.env.GENUARY_DEPLOY_CONTEXT = prevCtx;
+            if (prevRev === undefined) delete process.env.GENUARY_REVIEW_ID;
+            else process.env.GENUARY_REVIEW_ID = prevRev;
+            if (prevNet === undefined) delete process.env.NEXT_PUBLIC_TEZOS_NETWORK;
+            else process.env.NEXT_PUBLIC_TEZOS_NETWORK = prevNet;
             if (prevStart === undefined) delete process.env.GENUARY_REHEARSAL_START;
             else process.env.GENUARY_REHEARSAL_START = prevStart;
             if (prevDate === undefined) delete process.env.GENUARY_REHEARSAL_DATE;

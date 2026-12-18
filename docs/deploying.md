@@ -87,8 +87,11 @@ production, deploy previews and branch deploys without the Upstash pair and
 `ADMIN_SESSION_SECRET`; see `admin/.env.example`. Set `GENUARY_PAYOUT_WALLET`
 for Art on Tezos prize payouts and `CUP_PAYOUT_WALLET` for the Collector's Cup
 payout wallet (also optionally set `CUP_PAYOUT_WALLET` on the site to display it
-on `/genuary/cup`). To rehearse on a preview, set `GENUARY_REHEARSAL_START` in
-the deploy-preview context only.
+on `/genuary/cup`). To rehearse, set `GENUARY_REHEARSAL_START` (UTC date of
+rehearsal Day 1) on the shadownet site and the shadownet console, in their
+production context, or in any site's deploy-preview context. Rehearsal settings
+take effect in production only when `NEXT_PUBLIC_TEZOS_NETWORK` is `shadownet`;
+mainnet production always runs the real January 2027 calendar.
 
 Security headers live in `next.config.ts`, not in `netlify.toml`, because they
 name hosts that are environment variables. A browser enforces the intersection

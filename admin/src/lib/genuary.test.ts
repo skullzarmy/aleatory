@@ -61,6 +61,7 @@ import {
     getGenuaryNow,
     getGenuaryRehearsalInfo,
     getGenuaryStorePrefix,
+    isRehearsalAllowed,
     getGenuaryWindowStartIso,
     getJurorEntries,
     getJurors,
@@ -613,7 +614,7 @@ async function run() {
         assert.equal(valid.ok, true);
     });
 
-    await test("admin store reads inlined GENUARY_DEPLOY_CONTEXT and GENUARY_REVIEW_ID; empty and production ignore rehearsal settings", () => {
+    await test("admin store reads inlined GENUARY_DEPLOY_CONTEXT and GENUARY_REVIEW_ID; empty and mainnet production ignore rehearsal settings; shadownet production runs them", () => {
         const prevNet = process.env.NEXT_PUBLIC_TEZOS_NETWORK;
         const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
         const prevRev = process.env.GENUARY_REVIEW_ID;
@@ -642,6 +643,21 @@ async function run() {
             assert.equal(getGenuaryWindowStartIso(), "2027-01-01T00:00:00.000Z");
             assert.equal(getGenuaryRehearsalInfo().active, false);
             assert.ok(Math.abs(getGenuaryNow().getTime() - Date.now()) < 5_000);
+
+            // Production with no network set keeps the real calendar.
+            delete process.env.NEXT_PUBLIC_TEZOS_NETWORK;
+            assert.equal(isRehearsalAllowed(), false);
+            assert.equal(getGenuaryRehearsalInfo().active, false);
+
+            // Shadownet production hosts the rehearsal and shares the public site's prefix.
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
+            process.env.GENUARY_REHEARSAL_START = "2026-12-20";
+            assert.equal(isRehearsalAllowed(), true);
+            assert.equal(getGenuaryStorePrefix(), "genuary27:shadownet:production:");
+            assert.equal(getGenuaryWindowStartIso(), "2026-12-20T00:00:00.000Z");
+            assert.equal(getGenuaryRehearsalInfo().active, true);
+            assert.equal(getGenuaryNow().toISOString(), "2026-12-10T12:00:00.000Z");
+            process.env.GENUARY_REHEARSAL_START = "2026-12-01";
 
             process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
             process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";

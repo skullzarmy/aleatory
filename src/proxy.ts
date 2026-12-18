@@ -1,8 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+/** Mirrors `isRehearsalAllowed()` in `src/lib/genuary-store.ts`. */
 function isRehearsalContext(): boolean {
     const ctx = process.env.GENUARY_DEPLOY_CONTEXT?.trim().toLowerCase();
-    return ctx === "deploy-preview" || ctx === "branch-deploy";
+    if (ctx === "deploy-preview" || ctx === "branch-deploy") return true;
+    if (ctx === "production") {
+        return process.env.NEXT_PUBLIC_TEZOS_NETWORK?.trim().toLowerCase() === "shadownet";
+    }
+    return false;
 }
 
 function secondsUntilNextUtcMidnight(): number {
