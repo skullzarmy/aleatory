@@ -614,7 +614,7 @@ async function run() {
         assert.equal(valid.ok, true);
     });
 
-    await test("admin store reads inlined GENUARY_DEPLOY_CONTEXT and GENUARY_REVIEW_ID; empty and mainnet production ignore rehearsal settings; shadownet production runs them", () => {
+    await test("admin store reads inlined GENUARY_DEPLOY_CONTEXT and GENUARY_REVIEW_ID; empty and mainnet builds in every context ignore rehearsal settings; shadownet production and previews run them", () => {
         const prevNet = process.env.NEXT_PUBLIC_TEZOS_NETWORK;
         const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
         const prevRev = process.env.GENUARY_REVIEW_ID;
@@ -666,6 +666,15 @@ async function run() {
             assert.equal(getGenuaryWindowStartIso(), "2026-12-01T00:00:00.000Z");
             assert.equal(getGenuaryRehearsalInfo().active, true);
             assert.equal(getGenuaryNow().toISOString(), "2026-12-10T12:00:00.000Z");
+
+            // Mainnet previews and branch deploys keep the real calendar.
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "mainnet";
+            for (const ctx of ["deploy-preview", "branch-deploy"]) {
+                process.env.GENUARY_DEPLOY_CONTEXT = ctx;
+                assert.equal(isRehearsalAllowed(), false);
+                assert.equal(getGenuaryWindowStartIso(), "2027-01-01T00:00:00.000Z");
+                assert.equal(getGenuaryRehearsalInfo().active, false);
+            }
         } finally {
             if (prevNet === undefined) delete process.env.NEXT_PUBLIC_TEZOS_NETWORK;
             else process.env.NEXT_PUBLIC_TEZOS_NETWORK = prevNet;

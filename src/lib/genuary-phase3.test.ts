@@ -483,11 +483,15 @@ async function run() {
             await setPrompt(1, { title: "Vertical lines", credit: "Vera" });
             await setPrompt(2, { title: "Secret day two" });
 
-            // Rehearsal date works in deploy-preview context (inlined at build time).
+            // Rehearsal date works in a shadownet deploy-preview context (inlined at build time).
+            const prevNet = process.env.NEXT_PUBLIC_TEZOS_NETWORK;
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
             process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";
             process.env.GENUARY_REHEARSAL_DATE = "2026-12-31T23:59:59Z";
             assert.equal(getGenuaryNow().toISOString(), "2026-12-31T23:59:59.000Z");
             delete process.env.GENUARY_DEPLOY_CONTEXT;
+            if (prevNet === undefined) delete process.env.NEXT_PUBLIC_TEZOS_NETWORK;
+            else process.env.NEXT_PUBLIC_TEZOS_NETWORK = prevNet;
 
             // Before publishing, getRevealedPrompts returns nothing at any date.
             assert.deepEqual(await getRevealedPrompts(new Date("2026-12-31T23:59:59Z")), {});
@@ -1405,12 +1409,14 @@ async function run() {
         }
     });
 
-    await test("inlined GENUARY_DEPLOY_CONTEXT=production or empty ignores rehearsal settings; preview activates them", () => {
+    await test("inlined GENUARY_DEPLOY_CONTEXT=production or empty ignores rehearsal settings; shadownet previews activate them; mainnet previews keep the real calendar", () => {
+        const prevNet = process.env.NEXT_PUBLIC_TEZOS_NETWORK;
         const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
         const prevRuntimeCtx = process.env.CONTEXT;
         const prevStart = process.env.GENUARY_REHEARSAL_START;
         const prevDate = process.env.GENUARY_REHEARSAL_DATE;
         try {
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "mainnet";
             process.env.GENUARY_REHEARSAL_START = "2026-12-01";
             process.env.GENUARY_REHEARSAL_DATE = "2026-12-10T12:00:00Z";
 
@@ -1427,6 +1433,7 @@ async function run() {
             assert.equal(getGenuaryRehearsalInfo().active, false);
             assert.ok(Math.abs(getGenuaryNow().getTime() - Date.now()) < 5_000);
 
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
             process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";
             assert.equal(getGenuaryWindowStartIso(), "2026-12-01T00:00:00.000Z");
             assert.equal(getGenuaryRehearsalInfo().active, true);
@@ -1435,7 +1442,21 @@ async function run() {
             process.env.GENUARY_DEPLOY_CONTEXT = "branch-deploy";
             assert.equal(getGenuaryWindowStartIso(), "2026-12-01T00:00:00.000Z");
             assert.equal(getGenuaryRehearsalInfo().active, true);
+
+            // Mainnet, or no network, keeps the real calendar in every context.
+            for (const net of ["mainnet", undefined]) {
+                if (net === undefined) delete process.env.NEXT_PUBLIC_TEZOS_NETWORK;
+                else process.env.NEXT_PUBLIC_TEZOS_NETWORK = net;
+                for (const ctx of ["deploy-preview", "branch-deploy", "production"]) {
+                    process.env.GENUARY_DEPLOY_CONTEXT = ctx;
+                    assert.equal(getGenuaryWindowStartIso(), "2027-01-01T00:00:00.000Z");
+                    assert.equal(getGenuaryRehearsalInfo().active, false);
+                    assert.ok(Math.abs(getGenuaryNow().getTime() - Date.now()) < 5_000);
+                }
+            }
         } finally {
+            if (prevNet === undefined) delete process.env.NEXT_PUBLIC_TEZOS_NETWORK;
+            else process.env.NEXT_PUBLIC_TEZOS_NETWORK = prevNet;
             if (prevCtx === undefined) delete process.env.GENUARY_DEPLOY_CONTEXT;
             else process.env.GENUARY_DEPLOY_CONTEXT = prevCtx;
             if (prevRuntimeCtx === undefined) delete process.env.CONTEXT;

@@ -89,9 +89,10 @@ for Art on Tezos prize payouts and `CUP_PAYOUT_WALLET` for the Collector's Cup
 payout wallet (also optionally set `CUP_PAYOUT_WALLET` on the site to display it
 on `/genuary/cup`). To rehearse, set `GENUARY_REHEARSAL_START` (UTC date of
 rehearsal Day 1) on the shadownet site and the shadownet console, in their
-production context, or in any site's deploy-preview context. Rehearsal settings
-take effect in production only when `NEXT_PUBLIC_TEZOS_NETWORK` is `shadownet`;
-mainnet production always runs the real January 2027 calendar.
+production or deploy-preview context. Rehearsal settings take effect only when
+`NEXT_PUBLIC_TEZOS_NETWORK` is `shadownet`; mainnet builds in every context
+(production, deploy previews and branch deploys) run the real January 2027
+calendar.
 
 Security headers live in `next.config.ts`, not in `netlify.toml`, because they
 name hosts that are environment variables. A browser enforces the intersection

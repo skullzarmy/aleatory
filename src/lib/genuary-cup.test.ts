@@ -752,6 +752,7 @@ async function run() {
     });
 
     await test("rules page and Cup visibility gate on showRules/showCup in production and open on rehearsal", async () => {
+        const prevNet = process.env.NEXT_PUBLIC_TEZOS_NETWORK;
         const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
         const prevStart = process.env.GENUARY_REHEARSAL_START;
         const prevDate = process.env.GENUARY_REHEARSAL_DATE;
@@ -787,7 +788,8 @@ async function run() {
             assert.equal(prodClock.windowStartIso, "2027-01-01T00:00:00.000Z");
             assert.notEqual(prodClock.nowIso, "2026-12-10T12:00:00.000Z");
 
-            // In deploy-preview with rehearsal settings, rules, cup, and clock activate.
+            // In a shadownet deploy-preview with rehearsal settings, rules, cup, and clock activate.
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
             process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";
             assert.equal(isRulesVisible(), true);
             assert.equal(isCupVisible(), true);
@@ -839,6 +841,8 @@ async function run() {
             );
             assert.deepEqual(prefill.tags, ["genuary27", "day-10"]);
         } finally {
+            if (prevNet === undefined) delete process.env.NEXT_PUBLIC_TEZOS_NETWORK;
+            else process.env.NEXT_PUBLIC_TEZOS_NETWORK = prevNet;
             if (prevCtx === undefined) delete process.env.GENUARY_DEPLOY_CONTEXT;
             else process.env.GENUARY_DEPLOY_CONTEXT = prevCtx;
             if (prevStart === undefined) delete process.env.GENUARY_REHEARSAL_START;
@@ -1388,9 +1392,11 @@ async function run() {
             "Official rules for the Genuary 2027 Collector's Cup on Aleatory: 400 tez to the collector with the highest qualifying spend on Genuary pieces in January 2027, sponsored by FAFOlab and administered by Aleatory.",
         );
 
+        const prevNet = process.env.NEXT_PUBLIC_TEZOS_NETWORK;
         const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
         const prevStart = process.env.GENUARY_REHEARSAL_START;
         try {
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
             process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";
             process.env.GENUARY_REHEARSAL_START = "2026-12-20";
             const html = renderToStaticMarkup(createElement(GenuaryCupRulesPage));
@@ -1444,6 +1450,8 @@ async function run() {
                 cupSrc.includes("The live leaderboard updates as new transactions are indexed."),
             );
         } finally {
+            if (prevNet === undefined) delete process.env.NEXT_PUBLIC_TEZOS_NETWORK;
+            else process.env.NEXT_PUBLIC_TEZOS_NETWORK = prevNet;
             if (prevCtx === undefined) delete process.env.GENUARY_DEPLOY_CONTEXT;
             else process.env.GENUARY_DEPLOY_CONTEXT = prevCtx;
             if (prevStart === undefined) delete process.env.GENUARY_REHEARSAL_START;

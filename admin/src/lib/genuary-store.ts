@@ -752,19 +752,16 @@ async function hsetFieldCas(
 
 /**
  * Rehearsal overrides (`GENUARY_REHEARSAL_START` and `GENUARY_REHEARSAL_DATE`)
- * apply in Netlify `deploy-preview` and `branch-deploy` contexts, and in
- * `production` when `NEXT_PUBLIC_TEZOS_NETWORK` is exactly `shadownet`, so the
- * shadownet site and console can host a full rehearsal. Mainnet production,
- * and production with the network unset, always run the real event calendar
- * and clock.
+ * apply only when `NEXT_PUBLIC_TEZOS_NETWORK` is exactly `shadownet`, in the
+ * Netlify `production`, `deploy-preview` and `branch-deploy` contexts, so the
+ * shadownet site and console host the rehearsal. Mainnet builds in every
+ * context, and builds with the network unset, always run the real event
+ * calendar and clock.
  */
 export function isRehearsalAllowed(): boolean {
+    if (process.env.NEXT_PUBLIC_TEZOS_NETWORK?.trim().toLowerCase() !== "shadownet") return false;
     const ctx = process.env.GENUARY_DEPLOY_CONTEXT?.trim().toLowerCase();
-    if (ctx === "deploy-preview" || ctx === "branch-deploy") return true;
-    if (ctx === "production") {
-        return process.env.NEXT_PUBLIC_TEZOS_NETWORK?.trim().toLowerCase() === "shadownet";
-    }
-    return false;
+    return ctx === "production" || ctx === "deploy-preview" || ctx === "branch-deploy";
 }
 
 export function getGenuaryWindowStartIso(): string {
