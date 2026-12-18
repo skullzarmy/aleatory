@@ -1244,8 +1244,8 @@ async function run() {
             }),
         );
         assert.ok(filledPodium.includes("alice.tez"));
-        assert.ok(filledPodium.includes("186.142 XTZ"));
-        assert.ok(filledPodium.includes("142.31 XTZ"));
+        assert.ok(filledPodium.includes("186.142 ꜩ"));
+        assert.ok(filledPodium.includes("142.31 ꜩ"));
         assert.equal(
             (filledPodium.match(/>Open</g) ?? []).length,
             1,
@@ -1366,7 +1366,7 @@ async function run() {
                 nameMap: new Map([[W_ALICE, "alice.tez"]]),
             }),
         );
-        assert.ok(liveNamed.includes("Leading: alice.tez · 42.15 XTZ"));
+        assert.ok(liveNamed.includes("Leading: alice.tez · 42.15 ꜩ"));
 
         const liveShort = renderToStaticMarkup(
             createElement(CollectorsCupStrip, {
@@ -1375,7 +1375,7 @@ async function run() {
                 nameMap: new Map(),
             }),
         );
-        assert.ok(liveShort.includes(`Leading: ${shortAddress(W_ALICE)} · 42.15 XTZ`));
+        assert.ok(liveShort.includes(`Leading: ${shortAddress(W_ALICE)} · 42.15 ꜩ`));
 
         // 3. Closing phase with finalized winner
         const finalRec: CupFinalResult = {
