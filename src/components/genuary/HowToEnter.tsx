@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Check, Copy } from "lucide-react";
 import { BRAND } from "@/lib/config";
 import { GENUARY, GENUARY_TAG } from "@/lib/genuary";
+import { PROFILE_HOME } from "@/lib/identity";
 
 export function HowToEnter({ dayTag = "day-01" }: { dayTag?: string }) {
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -72,6 +73,17 @@ export function HowToEnter({ dayTag = "day-01" }: { dayTag?: string }) {
                                 Start here
                             </Link>
                             .
+                        </p>
+                        <p>
+                            <a
+                                href={PROFILE_HOME}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
+                            >
+                                Claim your free hack.tez name
+                            </a>{" "}
+                            to show your Genuary badges on your profile.
                         </p>
                     </div>
                 </li>

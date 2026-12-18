@@ -88,6 +88,7 @@ export function CupPodium({
                                             address={entry.wallet}
                                             name={entry.name}
                                             linkTarget="cup-wallet"
+                                            withAvatar
                                         />
                                     </div>
                                     <p

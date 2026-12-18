@@ -136,6 +136,7 @@ export default async function GenuaryCupPage() {
                                     address={winner.wallet}
                                     name={nameMap.get(winner.wallet) ?? null}
                                     linkTarget="cup-wallet"
+                                    withAvatar
                                 />
                                 <span className="font-mono text-xs text-muted-foreground">
                                     {formatTez(Number(winner.totalMutez))} ꜩ counted

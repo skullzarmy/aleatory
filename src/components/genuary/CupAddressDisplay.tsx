@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Check, Copy } from "lucide-react";
+import { Avatar } from "@/components/account/Avatar";
 import { shortAddress } from "@/lib/utils";
 
 export const TEZOS_ADDRESS_RE = /^(tz[1-4]|KT1)[1-9A-HJ-NP-Za-km-z]{33}$/;
@@ -12,16 +13,22 @@ export type CupAddressLinkTarget = "cup-wallet" | "wallet";
 /**
  * Displays a Tezos address as its resolved `.tez` name or shortened address
  * (`tz1abc…wxyz`), with the full address in its accessible name and a copy button.
+ * `withAvatar` adds the shared account Avatar (profile picture, hackatar or
+ * initial) in front of the name.
  */
 export function CupAddressDisplay({
     address,
     name,
     linkTarget,
+    withAvatar = false,
+    avatarSize = 20,
     className = "",
 }: {
     address: string;
     name?: string | null;
     linkTarget?: CupAddressLinkTarget;
+    withAvatar?: boolean;
+    avatarSize?: number;
     className?: string;
 }) {
     const [copied, setCopied] = useState(false);
@@ -50,6 +57,9 @@ export function CupAddressDisplay({
             title={displayAddress}
             className={`inline-flex max-w-full items-center gap-1.5 ${className}`}
         >
+            {withAvatar && safeAddress && (
+                <Avatar address={safeAddress} size={avatarSize} fallback={name ?? undefined} />
+            )}
             {resolvedHref ? (
                 <Link
                     href={resolvedHref}

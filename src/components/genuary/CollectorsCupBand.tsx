@@ -5,7 +5,8 @@ import {
     type CupCountResult,
     type CupFinalResult,
 } from "@/lib/genuary-cup-core.mjs";
-import { formatTez, shortAddress } from "@/lib/utils";
+import { formatTez } from "@/lib/utils";
+import { CupAddressDisplay } from "./CupAddressDisplay";
 import { CupPodium, type CupPodiumEntry } from "./CupPodium";
 
 const HOW_TO_WIN = [
@@ -117,9 +118,14 @@ export function CollectorsCupBand({
                             Top collectors
                         </h3>
                         {finalResult && winner && (
-                            <p className="mt-2 text-sm font-semibold text-foreground">
-                                {nameMap.get(winner.wallet) || shortAddress(winner.wallet)} won the
-                                Collector&apos;s Cup.
+                            <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-semibold text-foreground">
+                                <CupAddressDisplay
+                                    address={winner.wallet}
+                                    name={nameMap.get(winner.wallet) ?? null}
+                                    linkTarget="cup-wallet"
+                                    withAvatar
+                                />
+                                <span>won the Collector&apos;s Cup.</span>
                             </p>
                         )}
                         <CupPodium

@@ -99,7 +99,13 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
                     {label} in the Collector&apos;s Cup
                 </h1>
                 <div className="flex flex-wrap items-center gap-3">
-                    <CupAddressDisplay address={address} name={name} linkTarget="wallet" />
+                    <CupAddressDisplay
+                        address={address}
+                        name={name}
+                        linkTarget="wallet"
+                        withAvatar
+                        avatarSize={28}
+                    />
                 </div>
                 <p className="text-base font-medium text-foreground">{summaryLine}</p>
                 {degraded && (
