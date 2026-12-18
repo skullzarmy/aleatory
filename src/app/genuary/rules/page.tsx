@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { RULES_LINK_CLASS, RulesClause, RulesSection } from "@/components/genuary/RulesClause";
 import {
     GENUARY_DAILY_PRIZE_TEZ,
@@ -43,7 +43,9 @@ function joinDates(dates: readonly string[]): string {
 }
 
 export default function GenuaryRulesPage() {
-    if (!isRulesVisible()) notFound();
+    // Until the Official Rules go live, a typed /genuary/rules lands where the
+    // Rules tab points. `redirect` here is a temporary 307.
+    if (!isRulesVisible()) redirect("/docs/genuary-tags");
 
     const windowStartIso = getGenuaryWindowStartIso();
     const dates = getCupWindowDates(windowStartIso);

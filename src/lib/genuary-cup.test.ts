@@ -766,16 +766,16 @@ async function run() {
             assert.equal(isRulesVisible(), false);
             assert.equal(isCupVisible(), false);
 
-            let threwNotFound = false;
+            let redirectDigest = "";
             try {
                 GenuaryRulesPage();
             } catch (err) {
-                threwNotFound = String((err as { digest?: string }).digest ?? err).includes("404");
+                redirectDigest = String((err as { digest?: string }).digest ?? err);
             }
-            assert.equal(
-                threwNotFound,
-                true,
-                "GenuaryRulesPage must 404 in production when showRules is false",
+            assert.match(
+                redirectDigest,
+                /^NEXT_REDIRECT;[a-z]+;\/docs\/genuary-tags;307;/,
+                "GenuaryRulesPage must redirect (307) to the entry spec in production when showRules is false",
             );
 
             // Clock route ignores rehearsal in production.
