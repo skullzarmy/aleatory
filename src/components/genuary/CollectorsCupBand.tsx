@@ -49,7 +49,7 @@ export function CollectorsCupBand({
                             <p className="text-xs font-semibold uppercase tracking-wider text-genuary-soft-foreground">
                                 Collector&apos;s Cup
                             </p>
-                            <p className="mt-2 text-[clamp(2.75rem,7.5vw,5.25rem)] font-bold leading-[0.92] tracking-[-0.035em] text-genuary">
+                            <p className="mt-2 text-4xl font-bold leading-none tracking-tight text-genuary sm:text-5xl">
                                 400 tez
                             </p>
                             <h2

@@ -234,8 +234,8 @@ export const GENUARY = {
         heading: "Prizes",
         totalPool: "3,000 tez",
         showTotal: true as boolean,
-        // Keep false until per-tier prize amounts are confirmed for public announcement.
-        showAmounts: false as boolean,
+        // Per-tier prize amounts are public (Joe, Dec 18).
+        showAmounts: true as boolean,
         // Set when the public payout wallet address is finalized.
         payoutWallet: "",
         summary: "Every day, every week, and a grand prize, funded by",

@@ -88,13 +88,13 @@ function readThemeVars(varName: string): { light: string; dark: string } {
 
 console.log("\nGenuary 2027\n");
 
-test("totalPool is shown via showTotal while per-tier amounts stay hidden behind showAmounts", () => {
+test("totalPool is shown via showTotal and per-tier amounts are public via showAmounts", () => {
     assert.equal(GENUARY.prizes.totalPool, "3,000 tez");
     assert.equal(GENUARY.prizes.showTotal, true);
     assert.equal(formatTotalPoolLine(), "3,000 tez in prizes");
     assert.equal(formatTotalPoolLine({ totalPool: "3,000 tez", showTotal: false }), null);
 
-    assert.equal(GENUARY.prizes.showAmounts, false);
+    assert.equal(GENUARY.prizes.showAmounts, true);
     assert.deepEqual(
         GENUARY.prizes.tiers.map((t) => [t.id, t.amount]),
         [

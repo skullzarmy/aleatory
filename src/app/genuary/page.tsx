@@ -682,6 +682,23 @@ function WhoItsForSection() {
     );
 }
 
+/** A tier amount like "31 tez / day": the figure as the card headline, its period beside it. */
+function TierAmount({ amount }: { amount: string }) {
+    const [figure, period] = amount.split(" / ");
+    return (
+        <p className="mt-3 flex items-baseline gap-2">
+            <span className="text-4xl font-bold leading-none tracking-tight text-foreground sm:text-5xl">
+                {figure}
+            </span>
+            {period && (
+                <span className="text-base font-medium text-genuary-soft-foreground">
+                    / {period}
+                </span>
+            )}
+        </p>
+    );
+}
+
 function PrizesSection({
     totalPoolLine,
     showRules = GENUARY.showRules,
@@ -702,8 +719,13 @@ function PrizesSection({
                     {GENUARY.prizes.heading}
                 </h2>
                 {totalPoolLine && (
-                    <p className="mt-2 text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-                        {totalPoolLine}
+                    <p className="mt-2">
+                        <span className="block text-[clamp(3.25rem,10vw,7rem)] font-bold leading-[0.9] tracking-[-0.04em] text-genuary">
+                            {GENUARY.prizes.totalPool}
+                        </span>
+                        <span className="mt-2 block text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+                            in prizes
+                        </span>
                     </p>
                 )}
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-base">
@@ -724,18 +746,14 @@ function PrizesSection({
                 {GENUARY.prizes.tiers.map((tier) => (
                     <li
                         key={tier.id}
-                        className="flex flex-col justify-between rounded-xl border border-border bg-card-background p-6"
+                        className="flex flex-col justify-between rounded-2xl border border-genuary/30 bg-genuary-soft p-6 sm:p-8"
                     >
                         <div>
-                            <h3 className="text-sm font-semibold uppercase tracking-wider text-genuary">
+                            <h3 className="text-sm font-semibold uppercase tracking-wider text-genuary-soft-foreground">
                                 {tier.label}
                             </h3>
-                            {GENUARY.prizes.showAmounts && (
-                                <p className="mt-2 font-mono text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-                                    {tier.amount}
-                                </p>
-                            )}
-                            <p className="mt-3 text-sm leading-relaxed text-foreground sm:text-base">
+                            {GENUARY.prizes.showAmounts && <TierAmount amount={tier.amount} />}
+                            <p className="mt-4 text-sm leading-relaxed text-foreground sm:text-base">
                                 {tier.summary}
                             </p>
                         </div>
