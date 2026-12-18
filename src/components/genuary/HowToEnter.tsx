@@ -53,25 +53,15 @@ export function HowToEnter({ dayTag = "day-01" }: { dayTag?: string }) {
                             </Link>
                             , or{" "}
                             <Link
-                                href="/templates"
+                                href="/bridge"
                                 className="underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
                             >
-                                start from a template
+                                take The Bridge
                             </Link>
                             .
                         </p>
                     </div>
                     <div className="space-y-1 text-xs text-muted-foreground">
-                        <p>
-                            Never written code?{" "}
-                            <Link
-                                href="/bridge"
-                                aria-label="Start here with The Bridge"
-                                className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
-                            >
-                                Start here.
-                            </Link>
-                        </p>
                         <p>
                             No wallet yet?{" "}
                             <Link

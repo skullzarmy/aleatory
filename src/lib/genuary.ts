@@ -273,7 +273,7 @@ export const GENUARY = {
         steps: [
             {
                 number: "1",
-                title: `Make a generator in ${BRAND.name} Studio, or start from a template.`,
+                title: `Make a generator in ${BRAND.name} Studio, or take The Bridge.`,
                 body: "",
             },
             {
