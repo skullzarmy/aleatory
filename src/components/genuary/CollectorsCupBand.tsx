@@ -129,7 +129,6 @@ export function CollectorsCupBand({
                             entries={podiumEntries}
                             winnerWallet={winner?.wallet ?? null}
                             className="mt-4"
-                            unit="XTZ"
                         />
                     </div>
                 </div>

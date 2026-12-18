@@ -1244,8 +1244,8 @@ async function run() {
             }),
         );
         assert.ok(filledPodium.includes("alice.tez"));
-        assert.ok(filledPodium.includes("186.142 tez"));
-        assert.ok(filledPodium.includes("142.31 tez"));
+        assert.ok(filledPodium.includes("186.142 XTZ"));
+        assert.ok(filledPodium.includes("142.31 XTZ"));
         assert.equal(
             (filledPodium.match(/>Open</g) ?? []).length,
             1,
@@ -1303,7 +1303,7 @@ async function run() {
         // /genuary/cup metadata description
         assert.equal(
             cupPageMetadata.description,
-            "Win 400 tez in the Genuary 2027 Collector's Cup on Aleatory. Collect Genuary art in January; the top collector takes the prize.",
+            "Win 400 XTZ in the Genuary 2027 Collector's Cup on Aleatory. Collect Genuary art in January; the top collector takes the prize.",
         );
     });
 
@@ -1325,7 +1325,7 @@ async function run() {
                 nameMap: new Map(),
             }),
         );
-        assert.ok(liveEmpty.includes("Collector&#x27;s Cup · 400 tez"));
+        assert.ok(liveEmpty.includes("Collector&#x27;s Cup · 400 XTZ"));
         assert.ok(
             liveEmpty.includes(
                 "The board is wide open. Your first Genuary collect puts you on it.",
@@ -1366,7 +1366,7 @@ async function run() {
                 nameMap: new Map([[W_ALICE, "alice.tez"]]),
             }),
         );
-        assert.ok(liveNamed.includes("Leading: alice.tez · 42.15 tez"));
+        assert.ok(liveNamed.includes("Leading: alice.tez · 42.15 XTZ"));
 
         const liveShort = renderToStaticMarkup(
             createElement(CollectorsCupStrip, {
@@ -1375,7 +1375,7 @@ async function run() {
                 nameMap: new Map(),
             }),
         );
-        assert.ok(liveShort.includes(`Leading: ${shortAddress(W_ALICE)} · 42.15 tez`));
+        assert.ok(liveShort.includes(`Leading: ${shortAddress(W_ALICE)} · 42.15 XTZ`));
 
         // 3. Closing phase with finalized winner
         const finalRec: CupFinalResult = {

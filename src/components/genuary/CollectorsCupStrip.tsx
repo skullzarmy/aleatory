@@ -29,7 +29,7 @@ export function CollectorsCupStrip({
         statusText = `${winnerLabel} won the Collector's Cup.`;
     } else if (leader) {
         const leaderLabel = nameMap.get(leader.wallet) || shortAddress(leader.wallet);
-        statusText = `Leading: ${leaderLabel} · ${formatTez(Number(leader.totalMutez))} tez`;
+        statusText = `Leading: ${leaderLabel} · ${formatTez(Number(leader.totalMutez))} XTZ`;
     } else {
         statusText = "The board is wide open. Your first Genuary collect puts you on it.";
     }
@@ -43,7 +43,7 @@ export function CollectorsCupStrip({
                             className="h-4 w-4 shrink-0 text-genuary-soft-foreground"
                             aria-hidden="true"
                         />
-                        <span>Collector&apos;s Cup · 400 tez</span>
+                        <span>Collector&apos;s Cup · 400 XTZ</span>
                     </span>
                     <span className="text-genuary-soft-foreground">{statusText}</span>
                 </div>
