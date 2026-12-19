@@ -2,15 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { formatTez } from "@/lib/utils";
-import { NETWORK } from "@/lib/config";
+import { rpcUrl } from "@/lib/config";
 import { ORIGINATION_OVERHEAD_BYTES, publishPlan, type PublishPlan } from "@/lib/plan";
 
 // Cost figures are fetched from the chain rather than hardcoded, since
 // protocol constants (cost per byte, size limits) can change.
-const RPC: Record<string, string> = {
-    shadownet: "https://rpc.tzkt.io/shadownet",
-    mainnet: "https://rpc.tzkt.io/mainnet",
-};
 
 interface Constants {
     costPerByte: number;
@@ -23,7 +19,7 @@ export function Cost({ html, editionSize }: { html: string; editionSize?: number
 
     useEffect(() => {
         let cancelled = false;
-        void fetch(`${RPC[NETWORK]}/chains/main/blocks/head/context/constants`)
+        void fetch(`${rpcUrl()}/chains/main/blocks/head/context/constants`)
             .then((r) => r.json())
             .then((c: { cost_per_byte: string; max_operation_data_length: number }) => {
                 if (cancelled) return;

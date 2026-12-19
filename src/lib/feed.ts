@@ -22,6 +22,7 @@ import {
     type TzktToken,
 } from "./tzkt";
 import { isBlockedGenerator } from "./blocklist";
+import { shortAddress } from "./utils";
 // Type only, so the cycle with generator.ts (which imports from here) is
 // erased at compile time and never exists at runtime.
 import type { GeneratorSummary } from "./generator";
@@ -394,23 +395,29 @@ function pickerFor(
         .sort((a, b) => (b.lastActivityTime ?? "").localeCompare(a.lastActivityTime ?? ""))
         .slice(0, PICKER_MAX);
 
+    return pickerNames(active, names);
+}
+
+/** Each generator's picker label, with its address added where two share a name. */
+function pickerNames(
+    generators: { address: string; alias?: string }[],
+    names: Map<string, string>,
+): { address: string; name: string }[] {
     const counts = new Map<string, number>();
-    for (const c of active) {
+    for (const c of generators) {
         const n = names.get(c.address) || c.alias || "";
         if (n) counts.set(n, (counts.get(n) ?? 0) + 1);
     }
 
-    return active.map((c) => {
+    return generators.map((c) => {
         const n = names.get(c.address) || c.alias;
-        if (!n) return { address: c.address, name: shortish(c.address) };
+        if (!n) return { address: c.address, name: shortAddress(c.address) };
         return {
             address: c.address,
-            name: (counts.get(n) ?? 0) > 1 ? `${n} ${shortish(c.address)}` : n,
+            name: (counts.get(n) ?? 0) > 1 ? `${n} ${shortAddress(c.address)}` : n,
         };
     });
 }
-
-const shortish = (a: string) => `${a.slice(0, 5)}…${a.slice(-4)}`;
 
 export interface RecentFeed {
     pieces: FeedPiece[];
@@ -492,20 +499,7 @@ export async function fetchLiveMints(): Promise<LiveMintsCatalog> {
                 })(),
             ]);
 
-            const counts = new Map<string, number>();
-            for (const c of activeGenerators) {
-                const n = aliasByAddress.get(c.address) || c.alias || "";
-                if (n) counts.set(n, (counts.get(n) ?? 0) + 1);
-            }
-
-            const dropdownGenerators = activeGenerators.map((c) => {
-                const n = aliasByAddress.get(c.address) || c.alias;
-                if (!n) return { address: c.address, name: shortish(c.address) };
-                return {
-                    address: c.address,
-                    name: (counts.get(n) ?? 0) > 1 ? `${n} ${shortish(c.address)}` : n,
-                };
-            });
+            const dropdownGenerators = pickerNames(activeGenerators, aliasByAddress);
 
             const artistsMap = new Map<string, string[]>();
             const needingCreators: string[] = [];

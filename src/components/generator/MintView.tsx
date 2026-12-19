@@ -25,6 +25,7 @@ export function MintView({
     coverUrl,
     shareUrl,
     shareText,
+    shareHashtags,
     artistHandles,
 }: {
     generator: Generator;
@@ -33,6 +34,7 @@ export function MintView({
     coverUrl?: string;
     shareUrl: string;
     shareText: string;
+    shareHashtags?: readonly string[];
     artistHandles?: ArtistHandles[];
 }) {
     // Starts on the generator's own address, so every visitor sees the same
@@ -110,7 +112,12 @@ export function MintView({
                     </div>
                 )}
                 <div className={`max-w-prose ${hasEditorial ? "border-t border-border pt-4" : ""}`}>
-                    <ShareButtons url={shareUrl} text={shareText} artistHandles={artistHandles} />
+                    <ShareButtons
+                        url={shareUrl}
+                        text={shareText}
+                        hashtags={shareHashtags}
+                        artistHandles={artistHandles}
+                    />
                 </div>
             </div>
         </div>

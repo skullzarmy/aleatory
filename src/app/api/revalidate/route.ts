@@ -13,14 +13,20 @@ function tokensMatch(provided: string, expected: string): boolean {
     return timingSafeEqual(a, b);
 }
 
+function extractBearerToken(request: Request): string {
+    const auth = request.headers.get("authorization")?.trim() ?? "";
+    const match = /^Bearer\s+(.+)$/i.exec(auth);
+    return match ? match[1].trim() : "";
+}
+
 /**
  * On-demand cache tag purge endpoint (`POST /api/revalidate`).
- * Authorized by a `REVALIDATE_TOKEN` request header matching `process.env.REVALIDATE_TOKEN`.
+ * Authorized by `Authorization: Bearer <token>` matching `process.env.REVALIDATE_TOKEN`.
  * Clears in-process / Redis cache keys and invokes Netlify's cache purge API when configured.
  */
 export async function POST(request: Request) {
     const expected = process.env.REVALIDATE_TOKEN?.trim();
-    const provided = request.headers.get("REVALIDATE_TOKEN")?.trim() ?? "";
+    const provided = extractBearerToken(request);
 
     if (!expected || !provided || !tokensMatch(provided, expected)) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -57,36 +63,44 @@ export async function POST(request: Request) {
         invalidateCache("catalog:true:true");
         invalidateCache("feed:mints:live");
     }
+    if (tags.includes("genuary")) {
+        invalidateCache("genuary:entries:all");
+    }
 
     const siteId = process.env.NETLIFY_SITE_ID?.trim();
     const netlifyToken = process.env.NETLIFY_PURGE_TOKEN?.trim();
 
-    let edgePurged = false;
-    if (siteId && netlifyToken) {
-        try {
-            const res = await fetch("https://api.netlify.com/api/v1/purge", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    Authorization: `Bearer ${netlifyToken}`,
-                },
-                body: JSON.stringify({
-                    site_id: siteId,
-                    cache_tags: tags,
-                }),
-                signal: AbortSignal.timeout(8_000),
-            });
-            if (!res.ok) {
-                return NextResponse.json(
-                    { error: "Netlify purge API request failed", status: res.status },
-                    { status: 502 },
-                );
-            }
-            edgePurged = true;
-        } catch {
-            return NextResponse.json({ error: "Netlify purge API unreachable" }, { status: 502 });
-        }
+    if (!siteId || !netlifyToken) {
+        return NextResponse.json({
+            purged: true,
+            tags,
+            edgePurged: false,
+            note: "Edge cache purge is not configured; set NETLIFY_SITE_ID and NETLIFY_PURGE_TOKEN to enable it.",
+        });
     }
 
-    return NextResponse.json({ purged: true, tags, edgePurged });
+    try {
+        const res = await fetch("https://api.netlify.com/api/v1/purge", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${netlifyToken}`,
+            },
+            body: JSON.stringify({
+                site_id: siteId,
+                cache_tags: tags,
+            }),
+            signal: AbortSignal.timeout(8_000),
+        });
+        if (!res.ok) {
+            return NextResponse.json(
+                { error: "Netlify purge API request failed", status: res.status },
+                { status: 502 },
+            );
+        }
+    } catch {
+        return NextResponse.json({ error: "Netlify purge API unreachable" }, { status: 502 });
+    }
+
+    return NextResponse.json({ purged: true, tags, edgePurged: true });
 }

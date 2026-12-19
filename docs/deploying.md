@@ -79,6 +79,21 @@ NEXT_PUBLIC_SITE_URL=https://…         this site's own URL
 holds the current factory, marketplace, registry and resolver, and every
 retired factory, so generators from an old one stay visible.
 
+Genuary 2027 adds a store and a cache purge. The public site needs
+`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` and `REVALIDATE_TOKEN`
+(the same value as its admin console's), plus `NETLIFY_SITE_ID` and
+`NETLIFY_PURGE_TOKEN` for edge purges. The admin console refuses to start in
+production, deploy previews and branch deploys without the Upstash pair and
+`ADMIN_SESSION_SECRET`; see `admin/.env.example`. Set `GENUARY_PAYOUT_WALLET`
+for Art on Tezos prize payouts and `CUP_PAYOUT_WALLET` for the Collector's Cup
+payout wallet (also optionally set `CUP_PAYOUT_WALLET` on the site to display it
+on `/genuary/cup`). To rehearse, set `GENUARY_REHEARSAL_START` (UTC date of
+rehearsal Day 1) on the shadownet site and the shadownet console, in their
+production or deploy-preview context. Rehearsal settings take effect only when
+`NEXT_PUBLIC_TEZOS_NETWORK` is `shadownet`; mainnet builds in every context
+(production, deploy previews and branch deploys) run the real January 2027
+calendar.
+
 Security headers live in `next.config.ts`, not in `netlify.toml`, because they
 name hosts that are environment variables. A browser enforces the intersection
 of two policies, so a second copy in `netlify.toml` would silently win wherever

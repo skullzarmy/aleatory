@@ -135,20 +135,6 @@ export function GeneratorJsonLd({
     );
 }
 
-export function SiteJsonLd() {
-    return (
-        <Ld
-            data={{
-                "@context": "https://schema.org",
-                "@type": "WebSite",
-                name: BRAND.name,
-                url: BASE_URL,
-                description: BRAND.description,
-            }}
-        />
-    );
-}
-
 /**
  * Home page structured data: Organization, WebSite, and ItemList of the live plaza generators.
  */

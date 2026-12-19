@@ -1,6 +1,6 @@
 # Genuary 2027 Entry Specification
 
-How entries are counted for **Genuary 2027 on Aleatory** (Jan 1 to 31, 2027, UTC). Anyone can enter without asking, and anyone can recount entries from Tezos chain data using these rules. For the daily draw, see [draw.md](draw.md).
+How entries are counted for **Genuary 2027 on Aleatory** (Jan 1 to 31, 2027, UTC). Anyone can enter without asking, and anyone can recount entries from Tezos chain data using these rules. For the daily draw, see [draw spec](https://aleatory.art/docs/genuary-draw).
 
 ## The tag
 
@@ -20,7 +20,7 @@ A piece counts for the **UTC date of the block that sealed its code**. For most 
 - The window opens at 2027-01-01 00:00:00 UTC and closes at 2027-02-01 00:00:00 UTC. Pieces sealed outside it aren't entries.
 - `genuary27` must be on the piece at its day's cutoff block. Adding it later doesn't enter it.
 - Each piece counts once, for its day. Changing tags later doesn't move it or enter it again.
-- Generators on Aleatory's blocklist (src/lib/blocklist.ts) aren't entries.
+- Generators on Aleatory's published blocklist ([/genuary/blocklist.json](https://aleatory.art/genuary/blocklist.json)) aren't entries.
 
 ## Matching
 

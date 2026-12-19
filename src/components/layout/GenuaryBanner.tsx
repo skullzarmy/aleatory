@@ -66,7 +66,7 @@ export function GenuaryBanner() {
                     </span>
                     <span>
                         A new generative art prompt every day in January on Tezos.{" "}
-                        <strong className="font-semibold">3,000 tez in prizes.</strong>
+                        <strong className="font-semibold">3,400 XTZ in prizes.</strong>
                     </span>
                     <Link
                         href="/genuary"

@@ -44,22 +44,3 @@ export function lineForPath(pathname: string | null | undefined): SiteLine | nul
     }
     return null;
 }
-
-export const LINE_TOKENS = {
-    collect: {
-        light: "#b45309",
-        dark: "#fbbf24",
-        tintLight: "#fef3c7",
-        tintDark: "#451a03",
-        fgLight: "#ffffff",
-        fgDark: "#09090b",
-    },
-    make: {
-        light: "#0f766e",
-        dark: "#2dd4bf",
-        tintLight: "#ccfbf1",
-        tintDark: "#042f2e",
-        fgLight: "#ffffff",
-        fgDark: "#09090b",
-    },
-} as const;

@@ -21,7 +21,19 @@ const READS = [
 ];
 
 /** Set by the runtime or the host, never by an operator editing a file. */
-const PLATFORM = new Set(["NODE_ENV", "PORT", "URL", "DEPLOY_URL", "CONTEXT", "REVIEW_ID"]);
+const PLATFORM = new Set([
+    "NODE_ENV",
+    "PORT",
+    "URL",
+    "DEPLOY_URL",
+    "CONTEXT",
+    "REVIEW_ID",
+    "GENUARY_DEPLOY_CONTEXT",
+    "GENUARY_REVIEW_ID",
+    "NEXT_PHASE",
+    "NEXT_RUNTIME",
+    "CI",
+]);
 
 const used = new Map();
 for (const file of code) {
@@ -61,6 +73,20 @@ for (const name of [...assigned].sort()) {
     if (used.has(name)) continue;
     bad++;
     console.log(`UNREAD        ${name}  named in an example, read nowhere`);
+}
+
+const ADMIN_WALLET_VARS = ["ALEATORY_ADMIN_ADDRESS", "GENUARY_PAYOUT_WALLET", "CUP_PAYOUT_WALLET"];
+const TEZOS_WALLET_RE = /^tz[1-4][1-9A-HJ-NP-Za-km-z]{33}$/;
+
+for (const name of ADMIN_WALLET_VARS) {
+    const raw = process.env[name]?.trim();
+    if (!raw) continue;
+    if (!TEZOS_WALLET_RE.test(raw)) {
+        bad++;
+        console.log(
+            `INVALID       ${name}  must be a valid Tezos wallet address (tz1/tz2/tz3/tz4)`,
+        );
+    }
 }
 
 console.log(

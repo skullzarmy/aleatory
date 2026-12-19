@@ -10,7 +10,7 @@ import {
     type ReactNode,
 } from "react";
 import type { DAppClient } from "@tezos-x/octez.connect-sdk";
-import { BRAND, NETWORK } from "@/lib/config";
+import { BRAND, NETWORK, rpcUrl } from "@/lib/config";
 
 /**
  * Wallet connection, on Tezos X Connect. The SDK is around two megabytes, so it
@@ -23,11 +23,6 @@ function loadSDK(): Promise<SDKModule> {
     if (!sdkPromise) sdkPromise = import("@tezos-x/octez.connect-sdk");
     return sdkPromise;
 }
-
-const RPC: Record<string, string> = {
-    shadownet: "https://rpc.tzkt.io/shadownet",
-    mainnet: "https://rpc.tzkt.io/mainnet",
-};
 
 /**
  * The network handed to the SDK, named by the SDK's own `NetworkType` for the
@@ -42,7 +37,7 @@ const RPC: Record<string, string> = {
 function buildNetwork(sdk: SDKModule) {
     return {
         type: NETWORK === "mainnet" ? sdk.NetworkType.MAINNET : sdk.NetworkType.SHADOWNET,
-        rpcUrl: RPC[NETWORK],
+        rpcUrl: rpcUrl(),
     };
 }
 
