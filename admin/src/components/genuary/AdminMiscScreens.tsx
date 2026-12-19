@@ -17,7 +17,7 @@ export function TodayScreen({ state }: { state: GenuaryConsoleState }) {
                 <p className="mt-1 font-mono text-xs text-dim">{state.nowIso}</p>
             </div>
             <div className="card">
-                <p className="label">Today&apos;s prompt</p>
+                <p className="label">Today&apos;s theme</p>
                 <p className="mt-1 text-base font-semibold text-fg">{prompt?.title ?? "Not set"}</p>
                 {prompt?.credit && <p className="mt-0.5 text-xs text-dim">by {prompt.credit}</p>}
             </div>
@@ -723,10 +723,10 @@ export function PromptsScreen({
             const res = await fetch("/api/genuary/prompts/publish", { method: "POST" });
             const body = (await res.json()) as { error?: string; publishedAt?: string };
             if (!res.ok) {
-                setError(body.error ?? "Could not publish prompts.");
+                setError(body.error ?? "Could not publish themes.");
                 return;
             }
-            setNotice(`Published all 31 prompts (${body.publishedAt ?? ""}).`);
+            setNotice(`Published all 31 themes (${body.publishedAt ?? ""}).`);
             await onRefresh();
         } finally {
             setPublishing(false);
@@ -753,7 +753,7 @@ export function PromptsScreen({
                 setError(body.error ?? `Could not save Day ${day}.`);
                 return;
             }
-            setNotice(`Saved Day ${day} prompt.`);
+            setNotice(`Saved Day ${day} theme.`);
             await onRefresh();
         } finally {
             setSavingDay(null);
@@ -764,7 +764,7 @@ export function PromptsScreen({
         <section className="card space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                    <h2 className="text-lg font-semibold text-fg">Prompts (31 days)</h2>
+                    <h2 className="text-lg font-semibold text-fg">Themes (31 days)</h2>
                     <p className="text-xs text-dim">
                         {savedCount} of 31 titled ·{" "}
                         {publishedAt
@@ -783,7 +783,7 @@ export function PromptsScreen({
                         onClick={() => setConfirmPublish(true)}
                         className="btn btn-go"
                     >
-                        Publish all prompts
+                        Publish all themes
                     </button>
                 )}
             </div>
@@ -861,9 +861,9 @@ export function PromptsScreen({
 
             <ConfirmDialog
                 open={confirmPublish}
-                title="Publish all 31 prompts?"
-                message="Publish all 31 prompts? They'll appear on aleatory.art/genuary right away."
-                confirmLabel="Publish all prompts"
+                title="Publish all 31 themes?"
+                message="Publish all 31 themes? They'll appear on aleatory.art/genuary right away."
+                confirmLabel="Publish all themes"
                 busy={publishing}
                 onCancel={() => setConfirmPublish(false)}
                 onConfirm={() => handlePublishAll()}

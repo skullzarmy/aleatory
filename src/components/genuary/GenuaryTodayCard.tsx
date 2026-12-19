@@ -67,7 +67,7 @@ export function GenuaryTodayCard({
 
                 {promptCredit && (
                     <p className="mt-2 text-sm text-muted-foreground sm:text-base">
-                        Prompt by {promptCredit}
+                        Theme by {promptCredit}
                     </p>
                 )}
 

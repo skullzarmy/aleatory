@@ -227,7 +227,7 @@ export default function GenuaryRulesPage() {
                                 <li>(b) a Tezos wallet address to receive a prize; and</li>
                                 <li>
                                     (c) a link to an original work you made in response to the Day N
-                                    prompt, posted publicly anywhere.
+                                    theme, posted publicly anywhere.
                                 </li>
                             </ol>
                         </RulesClause>
@@ -398,9 +398,8 @@ export default function GenuaryRulesPage() {
                         </RulesClause>
                         <RulesClause number="7.5">
                             Entries are judged on four criteria of equal weight: response to a
-                            Genuary 2027 prompt, from the Event&apos;s prompt list or the main
-                            Genuary list; originality; craft and technical execution; and visual
-                            impact.
+                            Genuary 2027 theme, from the Event&apos;s theme list or the main Genuary
+                            list; originality; craft and technical execution; and visual impact.
                         </RulesClause>
                         <RulesClause number="7.6">
                             Each juror ranks a top three, scored 3, 2 and 1 points, and the entry

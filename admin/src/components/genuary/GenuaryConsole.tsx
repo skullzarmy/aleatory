@@ -42,7 +42,7 @@ const ADMIN_TABS: readonly { id: AdminTab; label: string }[] = [
     { id: "cup", label: "Collector's Cup" },
     { id: "blocklist", label: "Blocklist" },
     { id: "ineligible", label: "Ineligible wallets" },
-    { id: "prompts", label: "Prompts" },
+    { id: "prompts", label: "Themes" },
     { id: "jurors", label: "Jurors" },
     { id: "audit", label: "Audit log" },
 ];

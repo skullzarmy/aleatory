@@ -44,7 +44,7 @@ export function LiveDayGrid({
                     </h2>
                     {promptsPublished && (
                         <p className="mt-1 text-sm text-muted-foreground">
-                            Every prompt is out. Each day runs 00:00 to 23:59 UTC.
+                            Every theme is out. Each day runs 00:00 to 23:59 UTC.
                         </p>
                     )}
                 </div>

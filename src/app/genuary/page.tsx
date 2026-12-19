@@ -310,7 +310,7 @@ export default async function GenuaryPage({
                         </h2>
                         {selectedPrompt?.credit && (
                             <p className="mt-1 text-sm text-muted-foreground">
-                                Prompt by {selectedPrompt.credit}
+                                Theme by {selectedPrompt.credit}
                             </p>
                         )}
                     </div>
@@ -598,23 +598,25 @@ function PreEventPromptsSection({
 }) {
     return (
         <section
-            id="prompts"
-            aria-labelledby="genuary-prompts-heading"
+            id="themes"
+            aria-labelledby="genuary-themes-heading"
             className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
         >
+            {/* Earlier shared links point at #prompts. */}
+            <span id="prompts" aria-hidden="true" />
             <h2
-                id="genuary-prompts-heading"
+                id="genuary-themes-heading"
                 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
             >
-                The prompts
+                The themes
             </h2>
 
             {!published ? (
-                <p className="mt-3 text-base text-muted-foreground">The prompts are coming soon.</p>
+                <p className="mt-3 text-base text-muted-foreground">The themes are coming soon.</p>
             ) : (
                 <>
                     <p className="mt-2 text-sm text-muted-foreground sm:text-base">
-                        All 31 prompts are here so you can plan ahead. Make each one on its day.
+                        All 31 themes are here so you can plan ahead. Make each one on its day.
                     </p>
                     <ol className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                         {Array.from({ length: GENUARY_DAYS }, (_, idx) => {

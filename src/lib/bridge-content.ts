@@ -928,7 +928,7 @@ export const BRIDGE_DONE = {
         },
     ] as const,
     shareLine: "From digital artist to generative artist, on Aleatory",
-    genuaryLine: "Genuary is on. Make something for today's prompt.",
+    genuaryLine: "Genuary is on. Make something for today's theme.",
 } as const;
 
 export const BRIDGE_CONTEXT = {
