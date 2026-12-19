@@ -33,7 +33,7 @@ export async function POST() {
         if (missing.length > 0) {
             return NextResponse.json(
                 {
-                    error: `All 31 prompts must have titles before publishing (missing ${missing.length} day${missing.length === 1 ? "" : "s"}).`,
+                    error: `All 31 themes must have titles before publishing (missing ${missing.length} day${missing.length === 1 ? "" : "s"}).`,
                 },
                 { status: 409 },
             );
@@ -43,7 +43,7 @@ export async function POST() {
         await appendAuditLog({
             actor: session.address,
             action: "prompts.publish",
-            target: "All 31 prompts",
+            target: "All 31 themes",
             before: null,
             after: { publishedAt, count: 31 },
         });

@@ -100,7 +100,7 @@ export const GENUARY_AWARDS: readonly GenuaryAwardSchedule[] = [
 ] as const;
 
 export const GENUARY_FREE_ENTRY_COPY =
-    "Free entry to the daily draw: email genuary27@aleatory.art with the subject \"Genuary Day N\", your Tezos address and a link to a work you made for that day's prompt, before that day's cutoff (00:00 UTC the next day). One free entry per person per event day. Free entries are drawn exactly like published entries. Weekly picks and the grand prize are judged on published work.";
+    "Free entry to the daily draw: email genuary27@aleatory.art with the subject \"Genuary Day N\", your Tezos address and a link to a work you made for that day's theme, before that day's cutoff (00:00 UTC the next day). One free entry per person per event day. Free entries are drawn exactly like published entries. Weekly picks and the grand prize are judged on published work.";
 
 export interface GenuaryPrizeTier {
     readonly id: "daily" | "weekly" | "grand";
@@ -190,9 +190,9 @@ export const GENUARY = {
 
     meta: {
         title: `Genuary ${GENUARY_YEAR}`,
-        description: `A daily generative art prompt in January on ${BRAND.name}. Make something, publish on chain, win from 3,400 XTZ in prizes.`,
+        description: `A daily generative art theme in January on ${BRAND.name}. Make something, publish on chain, win from 3,400 XTZ in prizes.`,
         ogAlt: `Genuary ${GENUARY_YEAR} on ${BRAND.name}, Jan 1–31`,
-        ogTagline: `on ${BRAND.name} · Jan 1–31 · Daily prompts on Tezos`,
+        ogTagline: `on ${BRAND.name} · Jan 1–31 · Daily themes on Tezos`,
         ogFooter: "Supported by Art on Tezos",
     },
 
@@ -204,10 +204,10 @@ export const GENUARY = {
         subtitle: `on ${BRAND.name}`,
         startLabel: "Jan 1, 2027 · 00:00 UTC",
         summary:
-            "A daily generative art prompt in January. Make something, publish on chain, win from 3,400 XTZ in prizes.",
+            "A daily generative art theme in January. Make something, publish on chain, win from 3,400 XTZ in prizes.",
         primaryCtaBefore: "How to enter",
-        primaryCtaLive: "Enter today's prompt",
-        secondaryCta: "Follow for the prompts",
+        primaryCtaLive: "Enter today's theme",
+        secondaryCta: "Follow for the themes",
         newSeedLabel: "New seed",
     },
 
@@ -307,7 +307,7 @@ export const GENUARY = {
 
     grid: {
         heading: "The month",
-        leadPrefix: "All 31 prompts drop together.",
+        leadPrefix: "All 31 themes drop together.",
         leadLinkLabel: "Follow us",
         leadSuffix: "to catch them when they land.",
     },
@@ -396,7 +396,7 @@ export const GENUARY = {
 
     banner: {
         label: `Genuary ${GENUARY_YEAR}`,
-        text: "A new generative art prompt every day in January on Tezos.",
+        text: "A new generative art theme every day in January on Tezos.",
         cta: "Tell me more",
         dismissLabel: `Dismiss Genuary ${GENUARY_YEAR} banner`,
     },

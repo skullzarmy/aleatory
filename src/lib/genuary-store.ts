@@ -1869,8 +1869,8 @@ export async function getPublicChangesLog(): Promise<PublicChangeEntry[]> {
             out.push({
                 at: item.at,
                 action: "prompts.publish",
-                target: "All 31 prompts",
-                summary: "Published all 31 Genuary 2027 prompts",
+                target: "All 31 themes",
+                summary: "Published all 31 Genuary 2027 themes",
             });
         } else if (item.action === "cup.ineligible.add") {
             const reason = typeof after?.reason === "string" ? after.reason : undefined;
