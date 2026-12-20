@@ -1019,9 +1019,6 @@ export async function finalizeCollectorsCup(
         finalized: true,
         finalizedAt: nowIso,
         finalizedBy: actor,
-        eligibilityConfirmedAt: null,
-        eligibilityConfirmedNote: null,
-        eligibilityConfirmedBy: null,
         forfeits: [],
         payoutWallet: getCupPayoutWalletAddress() || null,
     };
@@ -1076,56 +1073,6 @@ export async function reopenCollectorsCup(
         after: { reason: cleanReason },
     });
     await (deps.revalidate ?? revalidatePublicGenuary)();
-}
-
-export async function confirmCupWinnerEligibility(
-    note: string,
-    actor: string,
-    deps: {
-        revalidate?: () => Promise<void>;
-        now?: () => Date;
-        beforeWrite?: () => Promise<void>;
-    } = {},
-): Promise<CupFinalResult> {
-    const cleanNote = note.trim() || "Eligibility confirmed";
-    let expectedWallet: string | null = null;
-    const { before, after, result } = await mutateCupFinalResult(async (current) => {
-        if (!current) {
-            throw new OperationError(
-                "Finalize the Collector's Cup before confirming eligibility.",
-                409,
-            );
-        }
-        const winner = activeCupWinner(current);
-        if (!winner) {
-            throw new OperationError("No eligible winner to confirm.", 409);
-        }
-        if (expectedWallet !== null && winner.wallet !== expectedWallet) {
-            throw new OperationError(
-                "The active Collector's Cup winner changed while confirming eligibility. Refresh and try again.",
-                409,
-            );
-        }
-        expectedWallet = winner.wallet;
-        if (deps.beforeWrite) await deps.beforeWrite();
-        const nowIso = (deps.now ?? getGenuaryNow)().toISOString();
-        const next: CupFinalResult = {
-            ...current,
-            eligibilityConfirmedAt: nowIso,
-            eligibilityConfirmedNote: cleanNote,
-            eligibilityConfirmedBy: actor,
-        };
-        return { next, result: { wallet: winner.wallet, confirmedAt: nowIso } };
-    });
-    await appendAuditLog({
-        actor,
-        action: "cup.eligibility.confirm",
-        target: result.wallet,
-        before,
-        after: { wallet: result.wallet, note: cleanNote, confirmedAt: result.confirmedAt },
-    });
-    await (deps.revalidate ?? revalidatePublicGenuary)();
-    return after;
 }
 
 export async function passCupWinnerToNext(
@@ -1185,9 +1132,6 @@ export async function passCupWinnerToNext(
         };
         const next: CupFinalResult = {
             ...current,
-            eligibilityConfirmedAt: null,
-            eligibilityConfirmedNote: null,
-            eligibilityConfirmedBy: null,
             forfeits: [...(current.forfeits ?? []), forfeitRecord],
         };
         const nextWinner = activeCupWinner(next)?.wallet ?? null;

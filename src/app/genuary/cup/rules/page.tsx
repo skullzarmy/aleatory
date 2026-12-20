@@ -291,9 +291,7 @@ export default function GenuaryCupRulesPage() {
                 </section>
 
                 <section className="space-y-3">
-                    <h2 className="text-lg font-semibold text-foreground sm:text-xl">
-                        9. Winner confirmation and payout
-                    </h2>
+                    <h2 className="text-lg font-semibold text-foreground sm:text-xl">9. Payout</h2>
                     <ol className="space-y-2.5 text-muted-foreground">
                         <Clause number="9.1">
                             The Administrator announces the winner on February 8, 2027, alongside
@@ -301,11 +299,9 @@ export default function GenuaryCupRulesPage() {
                             from Aleatory&apos;s wallet on that date, subject to section 9.2.
                         </Clause>
                         <Clause number="9.2">
-                            Before payout, the Sponsor or Administrator may ask the winner to
-                            confirm eligibility. The winner has 14 days from the request to confirm.
-                            After 14 days without confirmation, or on a finding of ineligibility,
-                            the prize passes to the next eligible wallet in the Final Count, under
-                            the same process.
+                            The Administrator sends the prize straight to the winning wallet. If the
+                            winning wallet is found ineligible before payout, the prize passes to
+                            the next eligible wallet in the Final Count, under the same process.
                         </Clause>
                         <Clause number="9.3">
                             The winner is responsible for any taxes on the prize.

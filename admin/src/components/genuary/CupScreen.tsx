@@ -60,7 +60,6 @@ export function CupScreen({
     const [exclOpHash, setExclOpHash] = useState("");
     const [exclIdx, setExclIdx] = useState("");
     const [exclReason, setExclReason] = useState("");
-    const [eligNote, setEligNote] = useState("");
 
     async function callApi(url: string, method: "POST" | "DELETE", body?: unknown) {
         setError(null);
@@ -362,17 +361,6 @@ export function CupScreen({
                                         : "No eligible winner"}
                                 </p>
                             </div>
-                            <span
-                                className={`rounded border px-2 py-0.5 text-xs font-medium ${
-                                    finalResult.eligibilityConfirmedAt
-                                        ? "border-ok/60 bg-ok/10 text-ok"
-                                        : "border-warn/60 bg-warn/10 text-warn"
-                                }`}
-                            >
-                                {finalResult.eligibilityConfirmedAt
-                                    ? `Eligibility confirmed (${finalResult.eligibilityConfirmedAt.slice(0, 10)})`
-                                    : "Awaiting eligibility confirmation"}
-                            </span>
                         </div>
                         <p className="break-all font-mono text-xs text-dim">
                             Compare with: <code>node scripts/genuary-cup.mjs</code> · Inputs hash:{" "}
@@ -381,55 +369,6 @@ export function CupScreen({
 
                         {activeWinner && (
                             <div className="flex flex-wrap items-end gap-3 border-t border-line/60 pt-3">
-                                {!finalResult.eligibilityConfirmedAt && (
-                                    <div className="flex flex-wrap items-end gap-2">
-                                        <div>
-                                            <label htmlFor="cup-elig-note" className="label block">
-                                                Confirmation note
-                                            </label>
-                                            <input
-                                                id="cup-elig-note"
-                                                type="text"
-                                                value={eligNote}
-                                                onChange={(e) => setEligNote(e.target.value)}
-                                                placeholder="Confirmed age and residence via email"
-                                                className="field mt-1 text-xs"
-                                            />
-                                        </div>
-                                        <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() =>
-                                                openConfirm({
-                                                    title: "Mark eligibility confirmed?",
-                                                    message: `Mark ${activeWinner.wallet} as eligibility confirmed so the 400 tez Collector's Cup payout can be prepared.`,
-                                                    confirmLabel: "Mark eligibility confirmed",
-                                                    run: async () => {
-                                                        const res = await callApi(
-                                                            "/api/genuary/cup/winner",
-                                                            "POST",
-                                                            {
-                                                                action: "confirm-eligibility",
-                                                                note: eligNote.trim(),
-                                                            },
-                                                        );
-                                                        if (res) {
-                                                            setEligNote("");
-                                                            setNotice(
-                                                                "Marked winner eligibility confirmed.",
-                                                            );
-                                                            await onRefresh();
-                                                        }
-                                                    },
-                                                })
-                                            }
-                                            className="btn btn-go text-xs"
-                                        >
-                                            Mark eligibility confirmed
-                                        </button>
-                                    </div>
-                                )}
-
                                 <button
                                     type="button"
                                     disabled={busy || hasActiveCupPayout}
@@ -441,8 +380,7 @@ export function CupScreen({
                                             confirmLabel: "Pass to next wallet",
                                             needsReason: true,
                                             reasonLabel: "Reason (required)",
-                                            reasonPlaceholder:
-                                                "No response to eligibility check within 14 days",
+                                            reasonPlaceholder: "Winner found ineligible",
                                             run: async (reason) => {
                                                 const res = await callApi(
                                                     "/api/genuary/cup/winner",

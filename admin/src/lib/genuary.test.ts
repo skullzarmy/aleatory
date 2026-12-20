@@ -29,7 +29,6 @@ import {
     PAYOUT_PREPARE_TTL_MS,
     buildPayoutExportBatch,
     cancelPreparedPayout,
-    confirmCupWinnerEligibility,
     executeAtomicCloseDay,
     finalizeCollectorsCup,
     forfeitDayPrize,
@@ -1305,11 +1304,9 @@ async function run() {
             assert.equal(frozen.stateLevel, 8999);
             assert.equal(activeCupWinner(frozen)?.wallet, W2);
 
-            // 3. Refused before winner eligibility is confirmed.
-            await assert.rejects(
-                () => prepareAwardPayout("cup", W1, { revalidate: noopReval }),
-                /eligibility confirmed/,
-            );
+            // 3. The payout is ready as soon as the count is finalized: the prize goes straight to the winner.
+            assert.equal(checkCupPayoutReadiness(frozen).ready, true);
+            assert.equal(checkCupPayoutReadiness(frozen).winnerWallet, W2);
 
             // 4. Reopen works before payout is prepared, then re-finalize.
             await reopenCollectorsCup("Rechecking link", W1, { revalidate: noopReval });
@@ -1321,23 +1318,13 @@ async function run() {
                 now: () => new Date("2027-02-01T00:15:00Z"),
             });
 
-            // 5. Pass to next wallet moves winner from W2 -> W3 and clears eligibility confirmation.
-            await confirmCupWinnerEligibility("Checked W2", W1, { revalidate: noopReval });
-            const passed = await passCupWinnerToNext("No response in 14 days", W1, {
+            // 5. Pass to next wallet moves winner from W2 -> W3.
+            const passed = await passCupWinnerToNext("Winner found ineligible", W1, {
                 revalidate: noopReval,
                 now: () => new Date("2027-02-22T00:00:00Z"),
             });
             assert.equal(passed.nextWinner, W3);
-            assert.equal(passed.result.eligibilityConfirmedAt, null);
             assert.equal(activeCupWinner(passed.result)?.wallet, W3);
-
-            // Still requires confirming W3 before preparing payout.
-            await assert.rejects(
-                () => prepareAwardPayout("cup", W1, { revalidate: noopReval }),
-                /eligibility confirmed/,
-            );
-
-            await confirmCupWinnerEligibility("W3 confirmed", W1, { revalidate: noopReval });
 
             // 6. Cup payout uses CUP_PAYOUT_WALLET (400 tez to W3), while Week 1 uses GENUARY_PAYOUT_WALLET!
             const cupPrepared = await prepareAwardPayout("cup", W1, {
@@ -1507,7 +1494,7 @@ async function run() {
         }
     });
 
-    await test("confirmCupWinnerEligibility and passCupWinnerToNext use CAS so concurrent actions never overwrite each other", async () => {
+    await test("passCupWinnerToNext uses CAS so concurrent forfeits never overwrite each other", async () => {
         resetAdminStoreForTesting();
         const noopReval = async () => {};
         try {
@@ -1552,11 +1539,11 @@ async function run() {
                 revalidate: noopReval,
             });
 
-            // Start confirm for W2, pause before CAS write, and run pass-to-next concurrently.
+            // Start a forfeit of W2, pause before the CAS write, and run another forfeit concurrently.
             let injectedPass = false;
             await assert.rejects(
                 () =>
-                    confirmCupWinnerEligibility("Verified W2", W1, {
+                    passCupWinnerToNext("W2 found ineligible", W1, {
                         revalidate: noopReval,
                         beforeWrite: async () => {
                             if (!injectedPass) {
@@ -1570,12 +1557,12 @@ async function run() {
                 /active Collector's Cup winner changed/,
             );
 
-            // Stored final result must preserve the forfeit (active winner W3) with eligibility unconfirmed!
+            // Stored final result keeps exactly the one forfeit that landed first (active winner W3).
             const stored = await getCupFinalResult();
             assert.ok(stored);
             assert.equal(stored.forfeits?.length, 1);
             assert.equal(stored.forfeits?.[0]?.wallet, W2);
-            assert.equal(stored.eligibilityConfirmedAt, null);
+            assert.equal(activeCupWinner(stored)?.wallet, W3);
         } finally {
             resetAdminStoreForTesting();
         }
