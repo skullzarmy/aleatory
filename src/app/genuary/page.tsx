@@ -12,6 +12,7 @@ import { DayGrid } from "@/components/genuary/DayGrid";
 import { GenuaryFaq } from "@/components/genuary/GenuaryFaq";
 import { GenuaryHero } from "@/components/genuary/GenuaryHero";
 import { GenuaryClosingCard, GenuaryTodayCard } from "@/components/genuary/GenuaryTodayCard";
+import { GenuaryTributeLines } from "@/components/genuary/GenuaryTributeLines";
 import { HowToEnter } from "@/components/genuary/HowToEnter";
 import { LiveDayGrid, type LiveDayCardData } from "@/components/genuary/LiveDayGrid";
 import { ParticipationTracker } from "@/components/genuary/ParticipationTracker";
@@ -38,8 +39,8 @@ import {
     getGenuaryNow,
     getGenuaryRehearsalInfo,
     getGenuaryWindowStartIso,
-    getPromptsPublishedAt,
     getRevealedPrompts,
+    getThemesPublished,
     revealedThroughDay,
     safePublicRead,
     type StoredPrompt,
@@ -113,9 +114,9 @@ export default async function GenuaryPage({
 
     // Before Day 1 UTC: show the pre-event signage page with early prompts section.
     if (clock.phase === "before") {
-        const [promptsRead, publishedRead, cupState] = await Promise.all([
+        const themesPublished = getThemesPublished();
+        const [promptsRead, cupState] = await Promise.all([
             safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
-            safePublicRead("hub:prompts-published-at", () => getPromptsPublishedAt(), null),
             showCup ? getCachedCupStandings() : Promise.resolve(null),
         ]);
         const cupNameMap = cupState
@@ -123,7 +124,7 @@ export default async function GenuaryPage({
                   () => new Map<string, string>(),
               )
             : new Map<string, string>();
-        const storeUnavailable = promptsRead.degraded || publishedRead.degraded;
+        const storeUnavailable = promptsRead.degraded;
         return (
             <div className="pb-16 sm:pb-20">
                 {storeUnavailable && <EventStoreUnavailableNotice />}
@@ -147,10 +148,7 @@ export default async function GenuaryPage({
                     }
                 />
                 <HowToEnter dayTag={dayTag} />
-                <PreEventPromptsSection
-                    prompts={promptsRead.data}
-                    published={Boolean(publishedRead.data)}
-                />
+                <PreEventPromptsSection prompts={promptsRead.data} published={themesPublished} />
                 <DayGrid revealedThroughDay={0} activeDay={null} />
                 <GenuaryFaq showRules={showRules} />
                 <OpenByDesignSection showChangesLink={false} />
@@ -159,25 +157,17 @@ export default async function GenuaryPage({
         );
     }
 
-    const [
-        { day: rawDay },
-        promptsRead,
-        publishedRead,
-        snapshot,
-        resultsRead,
-        picksRead,
-        payoutsRead,
-        cupState,
-    ] = await Promise.all([
-        searchParams,
-        safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
-        safePublicRead("hub:prompts-published-at", () => getPromptsPublishedAt(), null),
-        fetchGenuaryEntries().catch(() => ({ factories: [], entries: [], excluded: [] })),
-        safePublicRead("hub:results", () => getAllDrawResults(), {}),
-        safePublicRead("hub:picks", () => getAllPicks(), {}),
-        safePublicRead("hub:payouts", () => getAllPayouts(), {}),
-        showCup ? getCachedCupStandings() : Promise.resolve(null),
-    ]);
+    const promptsPublished = getThemesPublished();
+    const [{ day: rawDay }, promptsRead, snapshot, resultsRead, picksRead, payoutsRead, cupState] =
+        await Promise.all([
+            searchParams,
+            safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
+            fetchGenuaryEntries().catch(() => ({ factories: [], entries: [], excluded: [] })),
+            safePublicRead("hub:results", () => getAllDrawResults(), {}),
+            safePublicRead("hub:picks", () => getAllPicks(), {}),
+            safePublicRead("hub:payouts", () => getAllPayouts(), {}),
+            showCup ? getCachedCupStandings() : Promise.resolve(null),
+        ]);
     const cupNameMap = cupState
         ? await resolveNames(
               [
@@ -189,13 +179,8 @@ export default async function GenuaryPage({
           ).catch(() => new Map<string, string>())
         : new Map<string, string>();
     const storeUnavailable =
-        promptsRead.degraded ||
-        publishedRead.degraded ||
-        resultsRead.degraded ||
-        picksRead.degraded ||
-        payoutsRead.degraded;
+        promptsRead.degraded || resultsRead.degraded || picksRead.degraded || payoutsRead.degraded;
     const revealedPrompts = promptsRead.data;
-    const promptsPublished = Boolean(publishedRead.data);
     const results = resultsRead.data;
     const picks = picksRead.data;
     const payouts = payoutsRead.data;
@@ -244,6 +229,7 @@ export default async function GenuaryPage({
             day: d,
             revealed,
             promptTitle: revealed || promptsPublished ? revealedPrompts[d]?.title : undefined,
+            promptTribute: revealed || promptsPublished ? revealedPrompts[d]?.tribute : undefined,
             entryCount: dayEntries.length,
             artistCount: uniqueArtists.size,
             drawWon: Boolean(results[d]?.winner),
@@ -270,6 +256,7 @@ export default async function GenuaryPage({
                     weekday={utcWeekdayForEventDay(clock.day, windowStartIso)}
                     promptTitle={revealedPrompts[clock.day]?.title ?? null}
                     promptCredit={revealedPrompts[clock.day]?.credit}
+                    promptTribute={revealedPrompts[clock.day]?.tribute}
                     nextPromptIso={dayCutoffIso(clock.day, windowStartIso)}
                     initialNowIso={now.toISOString()}
                     entryCount={(entriesByDay.get(clock.day) ?? []).length}
@@ -312,6 +299,13 @@ export default async function GenuaryPage({
                             <p className="mt-1 text-sm text-muted-foreground">
                                 Theme by {selectedPrompt.credit}
                             </p>
+                        )}
+                        {selectedPrompt?.tribute && (
+                            <GenuaryTributeLines
+                                tribute={selectedPrompt.tribute}
+                                day={selectedDay}
+                                textClassName="text-sm text-muted-foreground"
+                            />
                         )}
                     </div>
                     <Link
@@ -636,6 +630,19 @@ function PreEventPromptsSection({
                                     <span className="font-medium text-foreground">
                                         {p?.title ?? `January ${d}`}
                                     </span>
+                                    {p?.tribute && (
+                                        <>
+                                            <span
+                                                className="mx-2 text-muted-foreground"
+                                                aria-hidden="true"
+                                            >
+                                                ·
+                                            </span>
+                                            <span className="text-xs text-muted-foreground">
+                                                {GENUARY.tribute.short}: {p.tribute.title}
+                                            </span>
+                                        </>
+                                    )}
                                     {p?.credit && (
                                         <>
                                             <span

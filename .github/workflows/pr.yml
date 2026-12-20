@@ -44,6 +44,7 @@ jobs:
           diff -u src/lib/genuary-draw-core.d.mts admin/src/lib/genuary-draw-core.d.mts
           diff -u src/lib/genuary-cup-core.mjs admin/src/lib/genuary-cup-core.mjs
           diff -u src/lib/genuary-cup-core.d.mts admin/src/lib/genuary-cup-core.d.mts
+          diff -u src/lib/genuary-themes.json admin/src/lib/genuary-themes.json
 
       - name: Types
         run: npx tsc --noEmit

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowRight } from "lucide-react";
+import { GenuaryTributeLines } from "./GenuaryTributeLines";
 
 function formatRemaining(targetMs: number, nowMs: number): { hours: number; minutes: number } {
     const diff = Math.max(0, targetMs - nowMs);
@@ -21,6 +22,7 @@ export function GenuaryTodayCard({
     weekday,
     promptTitle,
     promptCredit,
+    promptTribute,
     nextPromptIso,
     initialNowIso,
     entryCount,
@@ -29,6 +31,7 @@ export function GenuaryTodayCard({
     weekday: string;
     promptTitle: string | null;
     promptCredit?: string;
+    promptTribute?: { readonly title: string; readonly note: string };
     nextPromptIso: string;
     initialNowIso: string;
     entryCount: number;
@@ -69,6 +72,14 @@ export function GenuaryTodayCard({
                     <p className="mt-2 text-sm text-muted-foreground sm:text-base">
                         Theme by {promptCredit}
                     </p>
+                )}
+
+                {promptTribute && (
+                    <GenuaryTributeLines
+                        tribute={promptTribute}
+                        day={day}
+                        textClassName="text-sm text-muted-foreground sm:text-base"
+                    />
                 )}
 
                 <div className="mt-6 flex flex-wrap items-center gap-3">

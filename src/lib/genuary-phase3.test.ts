@@ -50,6 +50,7 @@ import {
     getAllFreeEntries,
     getAllPrompts,
     getAuditLog,
+    getBlocklistAdditions,
     getDayFreeEntries,
     getEffectiveBlocklist,
     getEffectiveBlocklistEntries,
@@ -64,9 +65,9 @@ import {
     getJurors,
     getPublicChangesLog,
     getRevealedPrompts,
+    getThemesPublished,
     migrateLegacyGenuaryStore,
     mutateDayFreeEntries,
-    publishAllPrompts,
     removeBlockedGenerator,
     removeIneligibleWallet,
     removeJuror,
@@ -74,8 +75,8 @@ import {
     safePublicRead,
     seedLegacyMemoryKeyForTesting,
     setBallot,
-    setPrompt,
     setSimulatedStoreFailureForTesting,
+    setThemesPublishedForTesting,
     warnIfRedisUnconfigured,
 } from "./genuary-store";
 import { computeParticipation, isTezosDomainName } from "./genuary-streaks";
@@ -475,14 +476,11 @@ async function run() {
         assert.equal(isTezosDomainName("not-a-domain"), false);
     });
 
-    await test("event store hides prompts until published, then reveals all 31 at any date, and logs public changes", async () => {
+    await test("themes flat file loads 31 days with Day 1 tribute, gates getRevealedPrompts on published flag, and logs public changes", async () => {
         resetGenuaryStoreForTesting();
         const prevDate = process.env.GENUARY_REHEARSAL_DATE;
         const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
         try {
-            await setPrompt(1, { title: "Vertical lines", credit: "Vera" });
-            await setPrompt(2, { title: "Secret day two" });
-
             // Rehearsal date works in a shadownet deploy-preview context (inlined at build time).
             const prevNet = process.env.NEXT_PUBLIC_TEZOS_NETWORK;
             process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
@@ -493,15 +491,32 @@ async function run() {
             if (prevNet === undefined) delete process.env.NEXT_PUBLIC_TEZOS_NETWORK;
             else process.env.NEXT_PUBLIC_TEZOS_NETWORK = prevNet;
 
-            // Before publishing, getRevealedPrompts returns nothing at any date.
-            assert.deepEqual(await getRevealedPrompts(new Date("2026-12-31T23:59:59Z")), {});
-            assert.deepEqual(await getRevealedPrompts(new Date("2027-01-01T00:00:30Z")), {});
+            const all = await getAllPrompts();
+            assert.equal(Object.keys(all).length, 31);
+            for (let d = 1; d <= 31; d++) {
+                assert.ok(all[d]?.title.trim(), `Day ${d} title must be non-empty`);
+            }
+            assert.deepEqual(all[1], {
+                title: "No AI could do this",
+                tribute: {
+                    title: "One color, one shape",
+                    note: "In memory of Piero, whose prompt opened Genuary 2026.",
+                },
+            });
+            assert.equal(all[22]?.title, "Things I don\u2019t understand");
 
-            // Once published, all prompts are returned at any date (including before Jan 1).
-            await publishAllPrompts("2026-12-28T12:00:00Z");
+            assert.equal(getThemesPublished(), true);
             const revealed = await getRevealedPrompts(new Date("2026-12-28T12:05:00Z"));
-            assert.deepEqual(revealed[1], { title: "Vertical lines", credit: "Vera" });
-            assert.deepEqual(revealed[2], { title: "Secret day two" });
+            assert.equal(Object.keys(revealed).length, 31);
+            assert.deepEqual(revealed[1]?.tribute, {
+                title: "One color, one shape",
+                note: "In memory of Piero, whose prompt opened Genuary 2026.",
+            });
+
+            setThemesPublishedForTesting(false);
+            assert.equal(getThemesPublished(), false);
+            assert.deepEqual(await getRevealedPrompts(new Date("2027-01-01T00:00:30Z")), {});
+            setThemesPublishedForTesting(null);
 
             await addBlockedGenerator(G4, "Broken output", "2027-01-01T12:00:00Z");
             const effective = await getEffectiveBlocklist();
@@ -726,28 +741,32 @@ async function run() {
     await test("simulated Redis read failure throws StoreUnavailableError, preserves stored data, and public read serves last good state", async () => {
         resetGenuaryStoreForTesting();
         try {
-            await setPrompt(1, { title: "Saved before outage", credit: "Aleatory" });
-            const warm = await safePublicRead("test:prompts", () => getAllPrompts(), {});
+            await addBlockedGenerator(G1, "Saved before outage", "2027-01-01T00:00:00Z");
+            const warm = await safePublicRead("test:blocklist", () => getBlocklistAdditions(), {});
             assert.equal(warm.degraded, false);
-            assert.equal(warm.data[1]?.title, "Saved before outage");
+            assert.equal(warm.data[G1]?.reason, "Saved before outage");
 
             setSimulatedStoreFailureForTesting(new Error("ECONNREFUSED"));
-            await assert.rejects(() => getAllPrompts(), StoreUnavailableError);
+            await assert.rejects(() => getBlocklistAdditions(), StoreUnavailableError);
             await assert.rejects(
-                () => setPrompt(2, { title: "Should not overwrite" }),
+                () => addBlockedGenerator(G2, "Should not overwrite", "2027-01-02T00:00:00Z"),
                 StoreUnavailableError,
             );
 
             // Public read catches StoreUnavailableError and returns last good state.
-            const duringOutage = await safePublicRead("test:prompts", () => getAllPrompts(), {});
+            const duringOutage = await safePublicRead(
+                "test:blocklist",
+                () => getBlocklistAdditions(),
+                {},
+            );
             assert.equal(duringOutage.degraded, true);
-            assert.equal(duringOutage.data[1]?.title, "Saved before outage");
+            assert.equal(duringOutage.data[G1]?.reason, "Saved before outage");
 
             // After recovery, stored data is completely intact.
             setSimulatedStoreFailureForTesting(null);
-            const after = await getAllPrompts();
-            assert.equal(after[1]?.title, "Saved before outage");
-            assert.equal(after[2], undefined);
+            const after = await getBlocklistAdditions();
+            assert.equal(after[G1]?.reason, "Saved before outage");
+            assert.equal(after[G2], undefined);
         } finally {
             setSimulatedStoreFailureForTesting(null);
             resetGenuaryStoreForTesting();
@@ -786,8 +805,8 @@ async function run() {
     await test("legacy single-key JSON store migrates cleanly to hashes, set, and list", async () => {
         resetGenuaryStoreForTesting();
         try {
-            seedLegacyMemoryKeyForTesting(GENUARY_STORE_KEYS.prompts, {
-                1: { title: "Migrated prompt", credit: "Vera" },
+            seedLegacyMemoryKeyForTesting(GENUARY_STORE_KEYS.blocklist, {
+                [G2]: { reason: "Migrated block", addedAt: "2027-01-01T00:00:00Z" },
             });
             seedLegacyMemoryKeyForTesting(GENUARY_STORE_KEYS.legacyBallots, {
                 "week-1": {
@@ -812,8 +831,8 @@ async function run() {
             ]);
 
             await migrateLegacyGenuaryStore();
-            const prompts = await getAllPrompts();
-            assert.equal(prompts[1]?.title, "Migrated prompt");
+            const blocklist = await getBlocklistAdditions();
+            assert.equal(blocklist[G2]?.reason, "Migrated block");
             const ballots = await getAllBallots();
             assert.deepEqual(ballots["week-1"]?.[W1]?.ranking, [G1]);
             assert.deepEqual(await getJurors(), [W1, W2].sort());
@@ -948,12 +967,12 @@ async function run() {
                 return ((await r.json()) as { result: unknown }).result;
             };
 
-            // Admin REST writes prompt, juror, and audit entry -> Site (@upstash/redis) reads them.
+            // Admin REST writes blocklist entry, juror, and audit entry -> Site (@upstash/redis) reads them.
             await adminPost([
                 "HSET",
-                GENUARY_STORE_KEYS.prompts,
-                "3",
-                JSON.stringify({ title: "Written by admin", credit: "Studio" }),
+                GENUARY_STORE_KEYS.blocklist,
+                G2,
+                JSON.stringify({ reason: "Written by admin", addedAt: "2027-01-03T00:00:00Z" }),
             ]);
             await adminPost(["SADD", GENUARY_STORE_KEYS.jurors, W3]);
             await adminPost([
@@ -969,8 +988,8 @@ async function run() {
                 }),
             ]);
 
-            const promptsFromSite = await getAllPrompts();
-            assert.equal(promptsFromSite[3]?.title, "Written by admin");
+            const blocklistFromSite = await getBlocklistAdditions();
+            assert.equal(blocklistFromSite[G2]?.reason, "Written by admin");
             assert.deepEqual(await getJurors(), [W3]);
             const changesFromSite = await getPublicChangesLog();
             assert.equal(changesFromSite[0]?.action, "day.reopen");
@@ -1322,7 +1341,7 @@ async function run() {
             process.env.GENUARY_DEPLOY_CONTEXT = "production";
             delete process.env.GENUARY_REVIEW_ID;
             assert.equal(getGenuaryStorePrefix(), "genuary27:mainnet:production:");
-            assert.equal(GENUARY_STORE_KEYS.prompts, "genuary27:mainnet:production:prompts");
+            assert.equal(GENUARY_STORE_KEYS.blocklist, "genuary27:mainnet:production:blocklist");
 
             const hashes = new Map<string, Map<string, string>>();
             const server = createServer((req, res) => {
@@ -1372,21 +1391,21 @@ async function run() {
                 process.env.NEXT_PUBLIC_TEZOS_NETWORK = "mainnet";
                 process.env.GENUARY_DEPLOY_CONTEXT = "production";
                 delete process.env.GENUARY_REVIEW_ID;
-                await setPrompt(1, { title: "Mainnet Prod Day 1" });
+                await addBlockedGenerator(G1, "Mainnet Prod Block", "2027-01-01T00:00:00Z");
 
                 process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
                 process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";
                 process.env.GENUARY_REVIEW_ID = "256";
                 assert.equal(getGenuaryStorePrefix(), "genuary27:shadownet:deploy-preview-256:");
-                assert.deepEqual(await getAllPrompts(), {});
-                await setPrompt(1, { title: "Preview 256 Day 1" });
+                assert.deepEqual(await getBlocklistAdditions(), {});
+                await addBlockedGenerator(G1, "Preview 256 Block", "2027-01-01T00:00:00Z");
 
                 process.env.NEXT_PUBLIC_TEZOS_NETWORK = "mainnet";
                 process.env.GENUARY_DEPLOY_CONTEXT = "production";
                 delete process.env.GENUARY_REVIEW_ID;
-                assert.equal((await getAllPrompts())[1]?.title, "Mainnet Prod Day 1");
-                assert.ok(hashes.has("genuary27:mainnet:production:prompts"));
-                assert.ok(hashes.has("genuary27:shadownet:deploy-preview-256:prompts"));
+                assert.equal((await getBlocklistAdditions())[G1]?.reason, "Mainnet Prod Block");
+                assert.ok(hashes.has("genuary27:mainnet:production:blocklist"));
+                assert.ok(hashes.has("genuary27:shadownet:deploy-preview-256:blocklist"));
             } finally {
                 server.close();
                 if (prevUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL;
@@ -1529,8 +1548,8 @@ async function run() {
             delete process.env.UPSTASH_REDIS_REST_TOKEN;
             assert.equal(warnIfRedisUnconfigured(), true);
             const degradedRead = await safePublicRead(
-                "degraded:prompts",
-                () => getAllPrompts(),
+                "degraded:results",
+                () => getAllDrawResults(),
                 {},
             );
             assert.equal(degradedRead.degraded, true);

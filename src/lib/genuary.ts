@@ -165,8 +165,11 @@ export const GENUARY = {
         prefix: "No purchase necessary.",
         linkLabel: "See the official rules.",
     },
-    /** Daily prompts keyed by day number (1..31), populated as prompts are announced. */
-    prompts: {} as Readonly<Record<number, string>>,
+    tribute: {
+        label: "Tribute theme",
+        short: "Tribute",
+        eitherCounts: "Entries for either theme count for Day {day}.",
+    },
 
     /** Public specs, partner handles, and follow URLs. */
     links: {

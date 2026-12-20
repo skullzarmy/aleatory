@@ -233,7 +233,7 @@ export function GenuaryConsole() {
                         {tab === "ineligible" && (
                             <IneligibleScreen state={state} onRefresh={loadState} />
                         )}
-                        {tab === "prompts" && <PromptsScreen state={state} onRefresh={loadState} />}
+                        {tab === "prompts" && <PromptsScreen state={state} />}
                         {tab === "jurors" && <JurorsScreen state={state} onRefresh={loadState} />}
                         {tab === "audit" && <AuditLogScreen state={state} />}
                     </div>

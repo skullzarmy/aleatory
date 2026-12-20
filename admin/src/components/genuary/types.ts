@@ -19,6 +19,7 @@ import type {
     StoredPayout,
     StoredPick,
     StoredPrompt,
+    StoredPromptTribute,
 } from "@/lib/genuary-store";
 import type { AdminGenuaryEntry } from "@/lib/genuary-chain";
 import type { AwardPayoutReadiness, CupPayoutReadiness } from "@/lib/genuary-rules";
@@ -75,7 +76,7 @@ export interface GenuaryConsoleState {
     readonly entries: AdminGenuaryEntry[];
     readonly myBallots?: Partial<Record<GenuaryAwardId, StoredBallot>>;
     readonly prompts?: Record<number, StoredPrompt>;
-    readonly promptsPublishedAt?: string | null;
+    readonly themesPublished?: boolean;
     readonly freeEntries?: Record<number, StoredDayFreeEntries>;
     readonly results?: Record<number, FrozenDrawResult>;
     readonly forfeits?: Record<number, StoredForfeit>;

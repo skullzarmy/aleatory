@@ -4,6 +4,7 @@
  */
 import { BRAND } from "./config";
 import { GENUARY } from "./genuary";
+import { getRevealedThemeTitles } from "./genuary-themes";
 import { BRIDGE_SETUP_MARKER } from "./bridge-detect";
 import { BRIDGE_SPANS, BRIDGE_TOTAL_SPANS } from "./bridge-content";
 import { getResumeSpan, getSpanStatus, type BridgeProgressState } from "./bridge-progress";
@@ -27,7 +28,7 @@ export interface GenuaryStripData {
  */
 export function getGenuaryStrip(
     now: Date = new Date(),
-    prompts: Readonly<Record<number, string>> = GENUARY.prompts,
+    prompts: Readonly<Record<number, string>> = getRevealedThemeTitles(),
 ): GenuaryStripData | null {
     const month = now.getUTCMonth(); // 0 = Jan, 11 = Dec
     if (month === 11) {

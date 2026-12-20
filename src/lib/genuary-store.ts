@@ -18,6 +18,23 @@ import {
     type CupFinalResult,
 } from "./genuary-cup-core.mjs";
 import {
+    getRevealedThemeTitles,
+    getThemesPublished,
+    isRecord,
+    parseDayKey,
+    readThemesFromFile,
+    setThemesPublishedForTesting,
+    type StoredPrompt,
+    type StoredPromptTribute,
+} from "./genuary-themes";
+export {
+    getRevealedThemeTitles,
+    getThemesPublished,
+    setThemesPublishedForTesting,
+    type StoredPrompt,
+    type StoredPromptTribute,
+};
+import {
     GENUARY_START_ISO,
     compareAddresses,
     filterActiveEntriesAt,
@@ -76,12 +93,6 @@ export function getGenuaryStorePrefix(): string {
 }
 
 export const GENUARY_STORE_KEYS = {
-    get prompts() {
-        return `${getGenuaryStorePrefix()}prompts`;
-    },
-    get promptsPublishedAt() {
-        return `${getGenuaryStorePrefix()}prompts-published-at`;
-    },
     get freeEntries() {
         return `${getGenuaryStorePrefix()}free-entries`;
     },
@@ -134,11 +145,6 @@ export const GENUARY_STORE_KEYS = {
 
 export function ballotsKeyForAward(award: GenuaryAwardId): string {
     return `${GENUARY_STORE_KEYS.ballotsPrefix}${award}`;
-}
-
-export interface StoredPrompt {
-    readonly title: string;
-    readonly credit?: string;
 }
 
 export interface StoredFreeEntry {
@@ -310,7 +316,6 @@ export interface PublicChangeEntry {
         | "pick.decline"
         | "payout.record"
         | "payout.resolve"
-        | "prompts.publish"
         | "cup.ineligible.add"
         | "cup.ineligible.remove"
         | "cup.link"
@@ -412,6 +417,7 @@ export function resetGenuaryStoreForTesting() {
     migrationPromises.clear();
     simulatedFailureError = null;
     warnedMissingRedis = false;
+    setThemesPublishedForTesting(null);
 }
 
 /** Test hook to simulate Redis transport/outage errors without touching stored data. */
@@ -455,16 +461,6 @@ function parseMaybeJson(raw: unknown, key: string): unknown {
     }
 }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-    return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-function parseDayKey(raw: string): number | null {
-    if (!/^\d{1,2}$/.test(raw)) return null;
-    const n = Number.parseInt(raw, 10);
-    return n >= 1 && n <= GENUARY_DAYS ? n : null;
-}
-
 /**
  * Migrates any legacy single-key JSON strings written before per-field hashes,
  * sets, and lists were introduced. Idempotent and safe to run at any time.
@@ -473,7 +469,6 @@ export async function migrateLegacyGenuaryStore(): Promise<void> {
     const redis = getActiveRedis();
 
     const hashKeys = [
-        GENUARY_STORE_KEYS.prompts,
         GENUARY_STORE_KEYS.freeEntries,
         GENUARY_STORE_KEYS.results,
         GENUARY_STORE_KEYS.picks,
@@ -922,94 +917,13 @@ export function secondsUntilNextUtcMidnight(now: Date = getGenuaryNow()): number
     return Math.max(1, Math.floor((nextMidnight - now.getTime()) / 1000));
 }
 
-function parsePromptValue(v: unknown): StoredPrompt | null {
-    if (!isRecord(v) || typeof v.title !== "string" || !v.title.trim()) return null;
-    const credit = typeof v.credit === "string" && v.credit.trim() ? v.credit.trim() : undefined;
-    return credit ? { title: v.title.trim(), credit } : { title: v.title.trim() };
-}
-
 export async function getAllPrompts(): Promise<Record<number, StoredPrompt>> {
-    const raw = await hgetAll(GENUARY_STORE_KEYS.prompts);
-    const out: Record<number, StoredPrompt> = {};
-    for (const [k, v] of Object.entries(raw)) {
-        const day = parseDayKey(k);
-        const parsed = day ? parsePromptValue(v) : null;
-        if (day && parsed) out[day] = parsed;
-    }
-    return out;
+    return readThemesFromFile();
 }
 
-function parseIsoString(raw: unknown): string | null {
-    if (typeof raw !== "string") return null;
-    const trimmed = raw.trim();
-    if (!trimmed) return null;
-    let iso = trimmed;
-    if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
-        try {
-            const parsed = JSON.parse(trimmed);
-            if (typeof parsed === "string") iso = parsed;
-        } catch {
-            return null;
-        }
-    }
-    return Number.isFinite(Date.parse(iso)) ? iso : null;
-}
-
-export async function getPromptsPublishedAt(): Promise<string | null> {
-    await ensureMigrated();
-    const redis = getActiveRedis();
-    if (redis) {
-        try {
-            const raw = await redis.get<unknown>(GENUARY_STORE_KEYS.promptsPublishedAt);
-            return parseIsoString(raw);
-        } catch (err) {
-            wrapRedisError("GET", GENUARY_STORE_KEYS.promptsPublishedAt, err);
-        }
-    }
-    return parseIsoString(memStrings.get(GENUARY_STORE_KEYS.promptsPublishedAt));
-}
-
-export async function publishAllPrompts(publishedAtIso?: string): Promise<string> {
-    await ensureMigrated();
-    const iso = publishedAtIso ?? getGenuaryNow().toISOString();
-    const redis = getActiveRedis();
-    if (redis) {
-        try {
-            await redis.set(GENUARY_STORE_KEYS.promptsPublishedAt, iso);
-            return iso;
-        } catch (err) {
-            wrapRedisError("SET", GENUARY_STORE_KEYS.promptsPublishedAt, err);
-        }
-    }
-    memStrings.set(GENUARY_STORE_KEYS.promptsPublishedAt, iso);
-    return iso;
-}
-
-/**
- * Returns nothing until prompts are published via `genuary27:prompts-published-at`,
- * then returns all 31 prompts at any date. Prompts never leak before publishing.
- */
 export async function getRevealedPrompts(_now?: Date): Promise<Record<number, StoredPrompt>> {
-    const publishedAt = await getPromptsPublishedAt();
-    if (!publishedAt) return {};
-    return getAllPrompts();
-}
-
-export async function setPrompt(day: number, prompt: StoredPrompt): Promise<void> {
-    if (!Number.isInteger(day) || day < 1 || day > GENUARY_DAYS) {
-        throw new RangeError("Day must be 1..31");
-    }
-    const title = prompt.title.trim();
-    const credit = prompt.credit?.trim();
-    if (!title) {
-        await hdelField(GENUARY_STORE_KEYS.prompts, String(day));
-    } else {
-        await hsetField(
-            GENUARY_STORE_KEYS.prompts,
-            String(day),
-            credit ? { title, credit } : { title },
-        );
-    }
+    if (!getThemesPublished()) return {};
+    return readThemesFromFile();
 }
 
 function parseDayFreeEntries(v: unknown): StoredDayFreeEntries {
@@ -1703,7 +1617,6 @@ const PUBLIC_ACTIONS = new Set([
     "pick.decline",
     "payout.record",
     "payout.resolve",
-    "prompts.publish",
     "cup.ineligible.add",
     "cup.ineligible.remove",
     "cup.link",
@@ -1864,13 +1777,6 @@ export async function getPublicChangesLog(): Promise<PublicChangeEntry[]> {
                 target: item.target,
                 summary: `Resolved ${item.target} payout (${outcome})`,
                 detail: reason ? `Reason: ${reason}` : undefined,
-            });
-        } else if (item.action === "prompts.publish") {
-            out.push({
-                at: item.at,
-                action: "prompts.publish",
-                target: "All 31 themes",
-                summary: "Published all 31 Genuary 2027 themes",
             });
         } else if (item.action === "cup.ineligible.add") {
             const reason = typeof after?.reason === "string" ? after.reason : undefined;

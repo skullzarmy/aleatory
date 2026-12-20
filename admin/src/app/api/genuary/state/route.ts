@@ -40,7 +40,7 @@ import {
     getJurorEntries,
     getJurors,
     getPayoutWalletConfig,
-    getPromptsPublishedAt,
+    getThemesPublished,
     syncPublishedCupPayoutWallet,
     type GenuaryAwardId,
     type GenuaryAwardSchedule,
@@ -139,9 +139,9 @@ export async function GET() {
         }
 
         // Full admin state.
+        const themesPublished = getThemesPublished();
         const [
             prompts,
-            promptsPublishedAt,
             freeEntries,
             results,
             forfeits,
@@ -159,7 +159,6 @@ export async function GET() {
             cupFinal,
         ] = await Promise.all([
             getAllPrompts(),
-            getPromptsPublishedAt(),
             getAllFreeEntries(),
             getAllDrawResults(),
             getAllForfeits(),
@@ -339,7 +338,7 @@ export async function GET() {
             awards: awardsWithStatus,
             entries: eligibleBallotEntries,
             prompts,
-            promptsPublishedAt,
+            themesPublished,
             freeEntries,
             results,
             forfeits,
