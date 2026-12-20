@@ -955,7 +955,7 @@ async function run() {
                 action: "cup.forfeit",
                 target: W_BOB,
                 before: null,
-                after: { wallet: W_BOB, reason: "No response in 14 days" },
+                after: { wallet: W_BOB, reason: "Winner found ineligible" },
             });
             await appendAuditLog({
                 actor: W_ALICE,
@@ -1159,9 +1159,6 @@ async function run() {
             finalized: true,
             finalizedAt: "2027-02-01T00:10:00Z",
             finalizedBy: W_CREATOR,
-            eligibilityConfirmedAt: null,
-            eligibilityConfirmedNote: null,
-            eligibilityConfirmedBy: null,
             forfeits: [],
             payoutWallet: null,
         };
@@ -1384,9 +1381,6 @@ async function run() {
             finalized: true,
             finalizedAt: "2027-02-01T00:10:00Z",
             finalizedBy: W_CREATOR,
-            eligibilityConfirmedAt: null,
-            eligibilityConfirmedNote: null,
-            eligibilityConfirmedBy: null,
             forfeits: [],
             payoutWallet: null,
         };
@@ -1427,7 +1421,7 @@ async function run() {
             process.env.GENUARY_REHEARSAL_START = "2026-12-20";
             const html = renderToStaticMarkup(createElement(GenuaryCupRulesPage));
             assert.ok(html.includes("Collector&#x27;s Cup Official Rules"));
-            assert.ok(html.includes("Last updated December 18, 2026"));
+            assert.ok(html.includes("Last updated December 20, 2026"));
 
             const expectedHeadings = [
                 "1. Sponsor and administrator",
@@ -1438,7 +1432,7 @@ async function run() {
                 "6. Qualifying conditions",
                 "7. Ranking and ties",
                 "8. Prize",
-                "9. Winner confirmation and payout",
+                "9. Payout",
                 "10. Disqualification",
                 "11. Changes and disputes",
                 "12. General terms",
@@ -1453,7 +1447,7 @@ async function run() {
             assert.ok(html.includes("9.2"), "section 9.2 clause number must render");
             assert.ok(
                 html.includes(
-                    "After 14 days without confirmation, or on a finding of ineligibility, the prize passes to the next eligible wallet in the Final Count, under the same process.",
+                    "If the winning wallet is found ineligible before payout, the prize passes to the next eligible wallet in the Final Count, under the same process.",
                 ),
                 "section 9.2 next-wallet clause must match official wording",
             );

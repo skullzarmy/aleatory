@@ -1,11 +1,7 @@
 import { NextResponse } from "next/server";
 import { withStoreGuard } from "@/lib/api-errors";
 import { getSessionFromCookies } from "@/lib/auth";
-import {
-    confirmCupWinnerEligibility,
-    OperationError,
-    passCupWinnerToNext,
-} from "@/lib/genuary-ops";
+import { OperationError, passCupWinnerToNext } from "@/lib/genuary-ops";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +11,7 @@ export async function POST(request: Request) {
         if (!session || session.role !== "admin") {
             return NextResponse.json({ error: "Admin session required." }, { status: 403 });
         }
-        let body: { action?: unknown; note?: unknown; reason?: unknown };
+        let body: { action?: unknown; reason?: unknown };
         try {
             body = (await request.json()) as typeof body;
         } catch {
@@ -23,11 +19,6 @@ export async function POST(request: Request) {
         }
         const action = typeof body.action === "string" ? body.action : "";
         try {
-            if (action === "confirm-eligibility") {
-                const note = typeof body.note === "string" ? body.note : "";
-                const result = await confirmCupWinnerEligibility(note, session.address);
-                return NextResponse.json({ ok: true, result });
-            }
             if (action === "forfeit") {
                 const reason = typeof body.reason === "string" ? body.reason : "";
                 const out = await passCupWinnerToNext(reason, session.address);

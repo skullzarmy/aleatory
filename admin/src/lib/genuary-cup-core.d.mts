@@ -175,9 +175,6 @@ export interface CupFinalResult extends CupCountResult {
     readonly finalized: true;
     readonly finalizedAt: string;
     readonly finalizedBy?: string;
-    readonly eligibilityConfirmedAt?: string | null;
-    readonly eligibilityConfirmedNote?: string | null;
-    readonly eligibilityConfirmedBy?: string | null;
     readonly forfeits?: readonly CupForfeitRecord[];
     readonly payoutWallet?: string | null;
 }

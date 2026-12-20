@@ -205,13 +205,6 @@ export function checkCupPayoutReadiness(
             message: "No eligible Collector's Cup winner in the finalized standings.",
         };
     }
-    if (!finalResult.eligibilityConfirmedAt) {
-        return {
-            ready: false,
-            winnerWallet: winner.wallet,
-            message: "Mark the winner's eligibility confirmed before preparing the Cup payout.",
-        };
-    }
     return {
         ready: true,
         winnerWallet: winner.wallet,
