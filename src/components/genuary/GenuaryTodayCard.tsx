@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowRight } from "lucide-react";
-import { GenuaryTributeLines } from "./GenuaryTributeLines";
+import { GENUARY } from "@/lib/genuary";
+import { GenuaryInMemoryBadge } from "./GenuaryTribute";
 
 function formatRemaining(targetMs: number, nowMs: number): { hours: number; minutes: number } {
     const diff = Math.max(0, targetMs - nowMs);
@@ -22,7 +23,7 @@ export function GenuaryTodayCard({
     weekday,
     promptTitle,
     promptCredit,
-    promptTribute,
+    promptInMemoryOf,
     nextPromptIso,
     initialNowIso,
     entryCount,
@@ -31,7 +32,7 @@ export function GenuaryTodayCard({
     weekday: string;
     promptTitle: string | null;
     promptCredit?: string;
-    promptTribute?: { readonly title: string; readonly note: string };
+    promptInMemoryOf?: string;
     nextPromptIso: string;
     initialNowIso: string;
     entryCount: number;
@@ -61,6 +62,12 @@ export function GenuaryTodayCard({
                     Day {day} · {weekday}, January {day}
                 </p>
 
+                {promptInMemoryOf && (
+                    <div className="mt-4">
+                        <GenuaryInMemoryBadge name={promptInMemoryOf} />
+                    </div>
+                )}
+
                 <h1
                     id="genuary-today-heading"
                     className="mt-3 text-3xl font-bold tracking-tight text-foreground sm:text-4xl lg:text-5xl"
@@ -74,12 +81,10 @@ export function GenuaryTodayCard({
                     </p>
                 )}
 
-                {promptTribute && (
-                    <GenuaryTributeLines
-                        tribute={promptTribute}
-                        day={day}
-                        textClassName="text-sm text-muted-foreground sm:text-base"
-                    />
+                {promptInMemoryOf && (
+                    <p className="mt-4 max-w-3xl text-base leading-relaxed text-foreground sm:text-lg">
+                        {GENUARY.tribute.explainer}
+                    </p>
                 )}
 
                 <div className="mt-6 flex flex-wrap items-center gap-3">

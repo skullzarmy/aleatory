@@ -476,7 +476,7 @@ async function run() {
         assert.equal(isTezosDomainName("not-a-domain"), false);
     });
 
-    await test("themes flat file loads 31 days with Day 1 tribute, gates getRevealedPrompts on published flag, and logs public changes", async () => {
+    await test("themes flat file loads 31 days with Piero's Day 1 theme, gates getRevealedPrompts on published flag, and logs public changes", async () => {
         resetGenuaryStoreForTesting();
         const prevDate = process.env.GENUARY_REHEARSAL_DATE;
         const prevCtx = process.env.GENUARY_DEPLOY_CONTEXT;
@@ -497,21 +497,16 @@ async function run() {
                 assert.ok(all[d]?.title.trim(), `Day ${d} title must be non-empty`);
             }
             assert.deepEqual(all[1], {
-                title: "No AI could do this",
-                tribute: {
-                    title: "One color, one shape",
-                    note: "In memory of Piero, whose prompt opened Genuary 2026.",
-                },
+                title: "One color, one shape",
+                inMemoryOf: "Piero",
+                alsoAccepted: "No AI could do this",
             });
             assert.equal(all[22]?.title, "Things I don\u2019t understand");
 
             assert.equal(getThemesPublished(), true);
             const revealed = await getRevealedPrompts(new Date("2026-12-28T12:05:00Z"));
             assert.equal(Object.keys(revealed).length, 31);
-            assert.deepEqual(revealed[1]?.tribute, {
-                title: "One color, one shape",
-                note: "In memory of Piero, whose prompt opened Genuary 2026.",
-            });
+            assert.equal(revealed[1]?.inMemoryOf, "Piero");
 
             setThemesPublishedForTesting(false);
             assert.equal(getThemesPublished(), false);

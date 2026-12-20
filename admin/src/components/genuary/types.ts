@@ -19,7 +19,6 @@ import type {
     StoredPayout,
     StoredPick,
     StoredPrompt,
-    StoredPromptTribute,
 } from "@/lib/genuary-store";
 import type { AdminGenuaryEntry } from "@/lib/genuary-chain";
 import type { AwardPayoutReadiness, CupPayoutReadiness } from "@/lib/genuary-rules";

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { AccountLink } from "@/components/account/AccountLink";
 import { CopyCommandButton } from "@/components/genuary/CopyCommandButton";
+import { GenuaryInMemoryBadge } from "@/components/genuary/GenuaryTribute";
 import { tzktLink } from "@/lib/config";
 import { GENUARY, GENUARY_DAYS, dayCutoffIso } from "@/lib/genuary";
 import {
@@ -74,6 +75,16 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                     Day {day}
                     {prompt?.title ? `: ${prompt.title}` : ""}
                 </h1>
+                {prompt?.inMemoryOf && (
+                    <>
+                        <div className="mt-3">
+                            <GenuaryInMemoryBadge name={prompt.inMemoryOf} />
+                        </div>
+                        <p className="mt-3 text-sm leading-relaxed text-foreground">
+                            {GENUARY.tribute.explainer}
+                        </p>
+                    </>
+                )}
                 <p className="mt-2 font-mono text-xs text-muted-foreground">Cutoff: {cutoff}</p>
             </header>
 

@@ -25,14 +25,12 @@ import {
     readThemesFromFile,
     setThemesPublishedForTesting,
     type StoredPrompt,
-    type StoredPromptTribute,
 } from "./genuary-themes";
 export {
     getRevealedThemeTitles,
     getThemesPublished,
     setThemesPublishedForTesting,
     type StoredPrompt,
-    type StoredPromptTribute,
 };
 import {
     GENUARY_START_ISO,

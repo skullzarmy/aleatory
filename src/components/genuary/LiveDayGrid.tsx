@@ -1,11 +1,13 @@
 import Link from "next/link";
-import { GENUARY, GENUARY_DAYS } from "@/lib/genuary";
+import { GENUARY_DAYS } from "@/lib/genuary";
+import { GenuaryInMemoryBadge, alsoAcceptedLabel } from "./GenuaryTribute";
 
 export interface LiveDayCardData {
     readonly day: number;
     readonly revealed: boolean;
     readonly promptTitle?: string;
-    readonly promptTribute?: { readonly title: string; readonly note: string };
+    readonly promptInMemoryOf?: string;
+    readonly promptAlsoAccepted?: string;
     readonly entryCount: number;
     readonly artistCount: number;
     readonly drawWon: boolean;
@@ -118,9 +120,18 @@ export function LiveDayGrid({
                                                 {d.promptTitle}
                                                 <span className="sr-only">, </span>
                                             </p>
-                                            {d.promptTribute && (
+                                            {d.promptInMemoryOf && (
+                                                <span className="mt-1.5 block">
+                                                    <GenuaryInMemoryBadge
+                                                        name={d.promptInMemoryOf}
+                                                        size="sm"
+                                                    />
+                                                    <span className="sr-only">, </span>
+                                                </span>
+                                            )}
+                                            {d.promptAlsoAccepted && (
                                                 <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
-                                                    {GENUARY.tribute.short}: {d.promptTribute.title}
+                                                    {alsoAcceptedLabel(d.promptAlsoAccepted)}
                                                     <span className="sr-only">, </span>
                                                 </p>
                                             )}

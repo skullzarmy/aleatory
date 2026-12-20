@@ -139,6 +139,8 @@ test("copy constraints: hero <= 20 words, no jargon above FAQ, no em dashes", ()
         GENUARY.howToEnter.tip,
         GENUARY.grid.leadPrefix,
         GENUARY.grid.leadSuffix,
+        GENUARY.grid.leadPublished,
+        GENUARY.tribute.explainer,
     ].join(" ");
 
     for (const term of ["TZIP-21", "zero-padded", "chain state", "generator metadata", "—"]) {
@@ -179,7 +181,7 @@ test("copy constraints: hero <= 20 words, no jargon above FAQ, no em dashes", ()
     assert.ok(payoutsFaq?.answer.includes("January 11, 18 and 25, and February 4"));
     assert.ok(payoutsFaq?.answer.includes("February 8"));
     assert.ok(!payoutsFaq?.answer.includes("within 7 days"));
-    assert.equal(GENUARY.hero.secondaryCta, "Follow for the themes");
+    assert.equal(GENUARY.hero.secondaryCta, "Follow along");
     assert.equal(GENUARY.grid.leadPrefix, "All 31 themes drop together.");
     assert.equal(GENUARY.grid.leadLinkLabel, "Follow us");
     assert.equal(GENUARY.grid.leadSuffix, "to catch them when they land.");
