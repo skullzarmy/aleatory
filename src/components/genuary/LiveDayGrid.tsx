@@ -5,6 +5,7 @@ export interface LiveDayCardData {
     readonly day: number;
     readonly revealed: boolean;
     readonly promptTitle?: string;
+    readonly promptTribute?: { readonly title: string; readonly note: string };
     readonly entryCount: number;
     readonly artistCount: number;
     readonly drawWon: boolean;
@@ -106,16 +107,24 @@ export function LiveDayGrid({
                                     </div>
 
                                     {d.promptTitle ? (
-                                        <p
-                                            className={`mt-1.5 line-clamp-2 text-xs font-medium leading-snug ${
-                                                d.revealed
-                                                    ? "text-foreground"
-                                                    : "text-muted-foreground"
-                                            }`}
-                                        >
-                                            {d.promptTitle}
-                                            <span className="sr-only">, </span>
-                                        </p>
+                                        <>
+                                            <p
+                                                className={`mt-1.5 line-clamp-2 text-xs font-medium leading-snug ${
+                                                    d.revealed
+                                                        ? "text-foreground"
+                                                        : "text-muted-foreground"
+                                                }`}
+                                            >
+                                                {d.promptTitle}
+                                                <span className="sr-only">, </span>
+                                            </p>
+                                            {d.promptTribute && (
+                                                <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
+                                                    Tribute: {d.promptTribute.title}
+                                                    <span className="sr-only">, </span>
+                                                </p>
+                                            )}
+                                        </>
                                     ) : d.revealed ? (
                                         <p className="mt-1.5 line-clamp-2 text-xs font-medium leading-snug text-foreground">
                                             January {d.day}

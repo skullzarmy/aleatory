@@ -168,6 +168,11 @@ export const GENUARY = {
     /** Daily prompts keyed by day number (1..31), populated as prompts are announced. */
     prompts: {} as Readonly<Record<number, string>>,
 
+    tribute: {
+        label: "Tribute theme",
+        eitherCounts: "Entries for either theme count for Day {day}.",
+    },
+
     /** Public specs, partner handles, and follow URLs. */
     links: {
         tagSpec: "/docs/genuary-tags",

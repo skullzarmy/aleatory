@@ -686,79 +686,9 @@ export function IneligibleScreen({
     );
 }
 
-export function PromptsScreen({
-    state,
-    onRefresh,
-}: {
-    state: GenuaryConsoleState;
-    onRefresh: () => Promise<void>;
-}) {
-    const [drafts, setDrafts] = useState<Record<number, { title: string; credit: string }>>(() => {
-        const init: Record<number, { title: string; credit: string }> = {};
-        for (let d = 1; d <= 31; d++) {
-            init[d] = {
-                title: state.prompts?.[d]?.title ?? "",
-                credit: state.prompts?.[d]?.credit ?? "",
-            };
-        }
-        return init;
-    });
-    const [savingDay, setSavingDay] = useState<number | null>(null);
-    const [publishing, setPublishing] = useState(false);
-    const [confirmPublish, setConfirmPublish] = useState(false);
-    const [notice, setNotice] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
-
-    const savedCount = Array.from({ length: 31 }, (_, i) => i + 1).filter((d) =>
-        Boolean(state.prompts?.[d]?.title?.trim()),
-    ).length;
-    const all31Titled = savedCount === 31;
-    const publishedAt = state.promptsPublishedAt ?? null;
-
-    async function handlePublishAll() {
-        setPublishing(true);
-        setError(null);
-        setNotice(null);
-        try {
-            const res = await fetch("/api/genuary/prompts/publish", { method: "POST" });
-            const body = (await res.json()) as { error?: string; publishedAt?: string };
-            if (!res.ok) {
-                setError(body.error ?? "Could not publish themes.");
-                return;
-            }
-            setNotice(`Published all 31 themes (${body.publishedAt ?? ""}).`);
-            await onRefresh();
-        } finally {
-            setPublishing(false);
-            setConfirmPublish(false);
-        }
-    }
-
-    async function handleSave(day: number) {
-        setSavingDay(day);
-        setError(null);
-        setNotice(null);
-        try {
-            const res = await fetch("/api/genuary/prompts", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    day,
-                    title: drafts[day]?.title ?? "",
-                    credit: drafts[day]?.credit ?? "",
-                }),
-            });
-            const body = (await res.json()) as { error?: string };
-            if (!res.ok) {
-                setError(body.error ?? `Could not save Day ${day}.`);
-                return;
-            }
-            setNotice(`Saved Day ${day} theme.`);
-            await onRefresh();
-        } finally {
-            setSavingDay(null);
-        }
-    }
+export function PromptsScreen({ state }: { state: GenuaryConsoleState }) {
+    const published = Boolean(state.themesPublished);
+    const prompts = state.prompts ?? {};
 
     return (
         <section className="card space-y-4">
@@ -766,108 +696,53 @@ export function PromptsScreen({
                 <div>
                     <h2 className="text-lg font-semibold text-fg">Themes (31 days)</h2>
                     <p className="text-xs text-dim">
-                        {savedCount} of 31 titled ·{" "}
-                        {publishedAt
-                            ? `Published ${publishedAt}`
-                            : "Hidden from public site until all 31 are published"}
+                        Themes come from src/lib/genuary-themes.json. Change them with a pull
+                        request.
                     </p>
                 </div>
-                {publishedAt ? (
+                {published ? (
                     <span className="rounded border border-ok/60 bg-ok/10 px-2.5 py-1 text-xs font-semibold text-ok">
                         All 31 published
                     </span>
                 ) : (
-                    <button
-                        type="button"
-                        disabled={!all31Titled || publishing}
-                        onClick={() => setConfirmPublish(true)}
-                        className="btn btn-go"
-                    >
-                        Publish all themes
-                    </button>
+                    <span className="rounded border border-line bg-bg px-2.5 py-1 text-xs font-semibold text-dim">
+                        Hidden from the public site
+                    </span>
                 )}
             </div>
-            {error && (
-                <p role="alert" className="text-sm text-bad">
-                    {error}
-                </p>
-            )}
-            {notice && (
-                <p role="status" className="text-sm text-ok">
-                    {notice}
-                </p>
-            )}
-            <div className="space-y-3">
+
+            <ol className="divide-y divide-line/50">
                 {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => {
+                    const prompt = prompts[day];
                     return (
-                        <div
+                        <li
                             key={day}
-                            className="grid items-end gap-2 border-b border-line/50 pb-3 sm:grid-cols-[80px_1fr_180px_auto]"
+                            className="grid gap-1 py-3 sm:grid-cols-[80px_1fr] sm:items-baseline sm:gap-3"
                         >
-                            <div>
-                                <span className="font-mono text-sm font-semibold text-fg">
-                                    Day {day}
-                                </span>
-                                {!publishedAt && (
-                                    <p className="text-[11px] text-dim">Unpublished</p>
+                            <span className="font-mono text-sm font-semibold text-fg">
+                                Day {day}
+                            </span>
+                            <div className="space-y-0.5">
+                                <div className="flex flex-wrap items-baseline gap-x-2">
+                                    <span className="text-sm font-medium text-fg">
+                                        {prompt?.title ?? "Missing theme"}
+                                    </span>
+                                    {prompt?.credit && (
+                                        <span className="text-xs text-dim">
+                                            Theme by {prompt.credit}
+                                        </span>
+                                    )}
+                                </div>
+                                {prompt?.tribute && (
+                                    <p className="text-xs text-dim">
+                                        Tribute theme: {prompt.tribute.title}. {prompt.tribute.note}
+                                    </p>
                                 )}
                             </div>
-                            <div>
-                                <label htmlFor={`prompt-title-${day}`} className="label block">
-                                    Title
-                                </label>
-                                <input
-                                    id={`prompt-title-${day}`}
-                                    type="text"
-                                    value={drafts[day]?.title ?? ""}
-                                    onChange={(e) =>
-                                        setDrafts((p) => ({
-                                            ...p,
-                                            [day]: { ...p[day], title: e.target.value },
-                                        }))
-                                    }
-                                    className="field mt-1"
-                                />
-                            </div>
-                            <div>
-                                <label htmlFor={`prompt-credit-${day}`} className="label block">
-                                    Credit (optional)
-                                </label>
-                                <input
-                                    id={`prompt-credit-${day}`}
-                                    type="text"
-                                    value={drafts[day]?.credit ?? ""}
-                                    onChange={(e) =>
-                                        setDrafts((p) => ({
-                                            ...p,
-                                            [day]: { ...p[day], credit: e.target.value },
-                                        }))
-                                    }
-                                    className="field mt-1"
-                                />
-                            </div>
-                            <button
-                                type="button"
-                                disabled={savingDay === day}
-                                onClick={() => void handleSave(day)}
-                                className="btn"
-                            >
-                                {savingDay === day ? "Saving…" : "Save"}
-                            </button>
-                        </div>
+                        </li>
                     );
                 })}
-            </div>
-
-            <ConfirmDialog
-                open={confirmPublish}
-                title="Publish all 31 themes?"
-                message="Publish all 31 themes? They'll appear on aleatory.art/genuary right away."
-                confirmLabel="Publish all themes"
-                busy={publishing}
-                onCancel={() => setConfirmPublish(false)}
-                onConfirm={() => handlePublishAll()}
-            />
+            </ol>
         </section>
     );
 }

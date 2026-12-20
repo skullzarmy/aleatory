@@ -56,6 +56,7 @@ import {
     getAllForfeits,
     getAllFreeEntries,
     getAllPayouts,
+    getAllPrompts,
     getEffectiveIneligibleEntries,
     getEffectiveIneligibleSet,
     getGenuaryNow,
@@ -67,6 +68,8 @@ import {
     getJurors,
     getPayoutWalletAddress,
     getPayoutWalletConfig,
+    getRevealedPrompts,
+    getThemesPublished,
     markIneligibleRemoved,
     mutateDayFreeEntries,
     removeJuror,
@@ -74,6 +77,7 @@ import {
     saveDrawResult,
     saveIneligibleAddition,
     savePick,
+    setThemesPublishedForTesting,
 } from "./genuary-store";
 
 const W1 = "tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb";
@@ -1600,6 +1604,40 @@ async function run() {
                 `${relPath} must enforce admin role`,
             );
             assert.ok(src.includes("status: 403"), `${relPath} must return 403 for non-admin`);
+        }
+    });
+
+    await test("read-only themes load from genuary-themes.json with Day 1 tribute and no write routes", async () => {
+        const { existsSync, readFileSync } = await import("node:fs");
+        try {
+            const prompts = await getAllPrompts();
+            assert.equal(Object.keys(prompts).length, 31);
+            for (let d = 1; d <= 31; d++) {
+                assert.ok(prompts[d]?.title.trim(), `Day ${d} title must be non-empty`);
+            }
+            assert.deepEqual(prompts[1], {
+                title: "No AI could do this",
+                tribute: {
+                    title: "One color, one shape",
+                    note: "Honoring Piero's prompt that opened Genuary 2026.",
+                },
+            });
+            assert.equal(prompts[22]?.title, "Things I don\u2019t understand");
+
+            assert.equal(getThemesPublished(), true);
+            assert.equal(Object.keys(await getRevealedPrompts()).length, 31);
+
+            setThemesPublishedForTesting(false);
+            assert.equal(getThemesPublished(), false);
+            assert.deepEqual(await getRevealedPrompts(), {});
+
+            assert.equal(existsSync("src/app/api/genuary/prompts/route.ts"), false);
+            assert.equal(existsSync("src/app/api/genuary/prompts/publish/route.ts"), false);
+            const stateSrc = readFileSync("src/app/api/genuary/state/route.ts", "utf8");
+            assert.ok(stateSrc.includes("getThemesPublished"));
+            assert.ok(stateSrc.includes("themesPublished"));
+        } finally {
+            resetAdminStoreForTesting();
         }
     });
 

@@ -10,6 +10,7 @@ import {
     type CupConsoleInputs,
     type CupFinalResult,
 } from "@/lib/genuary-cup-core.mjs";
+import themesJson from "./genuary-themes.json";
 import {
     GENUARY_START_ISO,
     compareAddresses,
@@ -136,12 +137,6 @@ export function getGenuaryStorePrefix(): string {
 }
 
 export const GENUARY_STORE_KEYS = {
-    get prompts() {
-        return `${getGenuaryStorePrefix()}prompts`;
-    },
-    get promptsPublishedAt() {
-        return `${getGenuaryStorePrefix()}prompts-published-at`;
-    },
     get freeEntries() {
         return `${getGenuaryStorePrefix()}free-entries`;
     },
@@ -196,9 +191,15 @@ export function ballotsKeyForAward(award: GenuaryAwardId): string {
     return `${GENUARY_STORE_KEYS.ballotsPrefix}${award}`;
 }
 
+export interface StoredPromptTribute {
+    readonly title: string;
+    readonly note: string;
+}
+
 export interface StoredPrompt {
     readonly title: string;
     readonly credit?: string;
+    readonly tribute?: StoredPromptTribute;
 }
 
 export interface StoredFreeEntry {
@@ -487,12 +488,20 @@ export async function kvDel(key: string): Promise<void> {
     memStrings.delete(key);
 }
 
+let themesPublishedOverride: boolean | null = null;
+
+/** Test hook to override the `published` flag from `genuary-themes.json`. */
+export function setThemesPublishedForTesting(published: boolean | null): void {
+    themesPublishedOverride = published;
+}
+
 export function resetAdminStoreForTesting() {
     memStrings.clear();
     memHashes.clear();
     memSets.clear();
     memLists.clear();
     migrationPromises.clear();
+    themesPublishedOverride = null;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -520,7 +529,6 @@ function parseJsonSafe(raw: unknown): unknown {
 export async function migrateLegacyAdminStore(): Promise<void> {
     const cfg = redisConfig();
     const hashKeys = [
-        GENUARY_STORE_KEYS.prompts,
         GENUARY_STORE_KEYS.freeEntries,
         GENUARY_STORE_KEYS.results,
         GENUARY_STORE_KEYS.picks,
@@ -930,46 +938,47 @@ export async function revalidatePublicGenuary(): Promise<void> {
     }).catch(() => {});
 }
 
-export async function getAllPrompts(): Promise<Record<number, StoredPrompt>> {
-    const raw = await hgetAll(GENUARY_STORE_KEYS.prompts);
+function parsePromptValue(v: unknown): StoredPrompt | null {
+    if (!isRecord(v) || typeof v.title !== "string" || !v.title.trim()) return null;
+    const credit = typeof v.credit === "string" && v.credit.trim() ? v.credit.trim() : undefined;
+    const tribute =
+        isRecord(v.tribute) &&
+        typeof v.tribute.title === "string" &&
+        v.tribute.title.trim() &&
+        typeof v.tribute.note === "string" &&
+        v.tribute.note.trim()
+            ? { title: v.tribute.title.trim(), note: v.tribute.note.trim() }
+            : undefined;
+    return {
+        title: v.title.trim(),
+        ...(credit ? { credit } : {}),
+        ...(tribute ? { tribute } : {}),
+    };
+}
+
+function readThemesFromFile(): Record<number, StoredPrompt> {
     const out: Record<number, StoredPrompt> = {};
-    for (const [k, v] of Object.entries(raw)) {
-        const day = parseDayKey(k);
-        if (!day || !isRecord(v) || typeof v.title !== "string" || !v.title.trim()) continue;
-        const credit =
-            typeof v.credit === "string" && v.credit.trim() ? v.credit.trim() : undefined;
-        out[day] = credit ? { title: v.title.trim(), credit } : { title: v.title.trim() };
+    const days = Array.isArray(themesJson.days) ? themesJson.days : [];
+    for (const item of days) {
+        if (!isRecord(item)) continue;
+        const day = parseDayKey(String(item.day));
+        const parsed = day ? parsePromptValue(item) : null;
+        if (day && parsed) out[day] = parsed;
     }
     return out;
 }
 
-export async function getPromptsPublishedAt(): Promise<string | null> {
-    const raw = await kvGet(GENUARY_STORE_KEYS.promptsPublishedAt);
-    return typeof raw === "string" && Number.isFinite(Date.parse(raw)) ? raw : null;
+export function getThemesPublished(): boolean {
+    return themesPublishedOverride ?? Boolean(themesJson.published);
 }
 
-export async function publishAllPrompts(publishedAtIso?: string): Promise<string> {
-    const iso = publishedAtIso ?? getGenuaryNow().toISOString();
-    await kvSet(GENUARY_STORE_KEYS.promptsPublishedAt, iso);
-    return iso;
+export async function getAllPrompts(): Promise<Record<number, StoredPrompt>> {
+    return readThemesFromFile();
 }
 
-export async function savePrompt(
-    day: number,
-    prompt: StoredPrompt,
-): Promise<Record<number, StoredPrompt>> {
-    const title = prompt.title.trim();
-    const credit = prompt.credit?.trim();
-    if (!title) {
-        await hdelField(GENUARY_STORE_KEYS.prompts, String(day));
-    } else {
-        await hsetField(
-            GENUARY_STORE_KEYS.prompts,
-            String(day),
-            credit ? { title, credit } : { title },
-        );
-    }
-    return getAllPrompts();
+export async function getRevealedPrompts(_now?: Date): Promise<Record<number, StoredPrompt>> {
+    if (!getThemesPublished()) return {};
+    return readThemesFromFile();
 }
 
 function parseDayFreeEntries(v: unknown): StoredDayFreeEntries {

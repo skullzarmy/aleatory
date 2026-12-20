@@ -17,6 +17,7 @@ import {
     type CupConsoleInputs,
     type CupFinalResult,
 } from "./genuary-cup-core.mjs";
+import themesJson from "./genuary-themes.json";
 import {
     GENUARY_START_ISO,
     compareAddresses,
@@ -76,12 +77,6 @@ export function getGenuaryStorePrefix(): string {
 }
 
 export const GENUARY_STORE_KEYS = {
-    get prompts() {
-        return `${getGenuaryStorePrefix()}prompts`;
-    },
-    get promptsPublishedAt() {
-        return `${getGenuaryStorePrefix()}prompts-published-at`;
-    },
     get freeEntries() {
         return `${getGenuaryStorePrefix()}free-entries`;
     },
@@ -136,9 +131,15 @@ export function ballotsKeyForAward(award: GenuaryAwardId): string {
     return `${GENUARY_STORE_KEYS.ballotsPrefix}${award}`;
 }
 
+export interface StoredPromptTribute {
+    readonly title: string;
+    readonly note: string;
+}
+
 export interface StoredPrompt {
     readonly title: string;
     readonly credit?: string;
+    readonly tribute?: StoredPromptTribute;
 }
 
 export interface StoredFreeEntry {
@@ -402,6 +403,13 @@ export function assertRedisConfigured(): void {
     }
 }
 
+let themesPublishedOverride: boolean | null = null;
+
+/** Test hook to override the `published` flag from `genuary-themes.json`. */
+export function setThemesPublishedForTesting(published: boolean | null): void {
+    themesPublishedOverride = published;
+}
+
 export function resetGenuaryStoreForTesting() {
     memHashes.clear();
     memSets.clear();
@@ -412,6 +420,7 @@ export function resetGenuaryStoreForTesting() {
     migrationPromises.clear();
     simulatedFailureError = null;
     warnedMissingRedis = false;
+    themesPublishedOverride = null;
 }
 
 /** Test hook to simulate Redis transport/outage errors without touching stored data. */
@@ -473,7 +482,6 @@ export async function migrateLegacyGenuaryStore(): Promise<void> {
     const redis = getActiveRedis();
 
     const hashKeys = [
-        GENUARY_STORE_KEYS.prompts,
         GENUARY_STORE_KEYS.freeEntries,
         GENUARY_STORE_KEYS.results,
         GENUARY_STORE_KEYS.picks,
@@ -925,91 +933,44 @@ export function secondsUntilNextUtcMidnight(now: Date = getGenuaryNow()): number
 function parsePromptValue(v: unknown): StoredPrompt | null {
     if (!isRecord(v) || typeof v.title !== "string" || !v.title.trim()) return null;
     const credit = typeof v.credit === "string" && v.credit.trim() ? v.credit.trim() : undefined;
-    return credit ? { title: v.title.trim(), credit } : { title: v.title.trim() };
+    const tribute =
+        isRecord(v.tribute) &&
+        typeof v.tribute.title === "string" &&
+        v.tribute.title.trim() &&
+        typeof v.tribute.note === "string" &&
+        v.tribute.note.trim()
+            ? { title: v.tribute.title.trim(), note: v.tribute.note.trim() }
+            : undefined;
+    return {
+        title: v.title.trim(),
+        ...(credit ? { credit } : {}),
+        ...(tribute ? { tribute } : {}),
+    };
 }
 
-export async function getAllPrompts(): Promise<Record<number, StoredPrompt>> {
-    const raw = await hgetAll(GENUARY_STORE_KEYS.prompts);
+function readThemesFromFile(): Record<number, StoredPrompt> {
     const out: Record<number, StoredPrompt> = {};
-    for (const [k, v] of Object.entries(raw)) {
-        const day = parseDayKey(k);
-        const parsed = day ? parsePromptValue(v) : null;
+    const days = Array.isArray(themesJson.days) ? themesJson.days : [];
+    for (const item of days) {
+        if (!isRecord(item)) continue;
+        const day = parseDayKey(String(item.day));
+        const parsed = day ? parsePromptValue(item) : null;
         if (day && parsed) out[day] = parsed;
     }
     return out;
 }
 
-function parseIsoString(raw: unknown): string | null {
-    if (typeof raw !== "string") return null;
-    const trimmed = raw.trim();
-    if (!trimmed) return null;
-    let iso = trimmed;
-    if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
-        try {
-            const parsed = JSON.parse(trimmed);
-            if (typeof parsed === "string") iso = parsed;
-        } catch {
-            return null;
-        }
-    }
-    return Number.isFinite(Date.parse(iso)) ? iso : null;
+export function getThemesPublished(): boolean {
+    return themesPublishedOverride ?? Boolean(themesJson.published);
 }
 
-export async function getPromptsPublishedAt(): Promise<string | null> {
-    await ensureMigrated();
-    const redis = getActiveRedis();
-    if (redis) {
-        try {
-            const raw = await redis.get<unknown>(GENUARY_STORE_KEYS.promptsPublishedAt);
-            return parseIsoString(raw);
-        } catch (err) {
-            wrapRedisError("GET", GENUARY_STORE_KEYS.promptsPublishedAt, err);
-        }
-    }
-    return parseIsoString(memStrings.get(GENUARY_STORE_KEYS.promptsPublishedAt));
+export async function getAllPrompts(): Promise<Record<number, StoredPrompt>> {
+    return readThemesFromFile();
 }
 
-export async function publishAllPrompts(publishedAtIso?: string): Promise<string> {
-    await ensureMigrated();
-    const iso = publishedAtIso ?? getGenuaryNow().toISOString();
-    const redis = getActiveRedis();
-    if (redis) {
-        try {
-            await redis.set(GENUARY_STORE_KEYS.promptsPublishedAt, iso);
-            return iso;
-        } catch (err) {
-            wrapRedisError("SET", GENUARY_STORE_KEYS.promptsPublishedAt, err);
-        }
-    }
-    memStrings.set(GENUARY_STORE_KEYS.promptsPublishedAt, iso);
-    return iso;
-}
-
-/**
- * Returns nothing until prompts are published via `genuary27:prompts-published-at`,
- * then returns all 31 prompts at any date. Prompts never leak before publishing.
- */
 export async function getRevealedPrompts(_now?: Date): Promise<Record<number, StoredPrompt>> {
-    const publishedAt = await getPromptsPublishedAt();
-    if (!publishedAt) return {};
-    return getAllPrompts();
-}
-
-export async function setPrompt(day: number, prompt: StoredPrompt): Promise<void> {
-    if (!Number.isInteger(day) || day < 1 || day > GENUARY_DAYS) {
-        throw new RangeError("Day must be 1..31");
-    }
-    const title = prompt.title.trim();
-    const credit = prompt.credit?.trim();
-    if (!title) {
-        await hdelField(GENUARY_STORE_KEYS.prompts, String(day));
-    } else {
-        await hsetField(
-            GENUARY_STORE_KEYS.prompts,
-            String(day),
-            credit ? { title, credit } : { title },
-        );
-    }
+    if (!getThemesPublished()) return {};
+    return readThemesFromFile();
 }
 
 function parseDayFreeEntries(v: unknown): StoredDayFreeEntries {

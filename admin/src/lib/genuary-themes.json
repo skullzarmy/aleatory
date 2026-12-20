@@ -1,0 +1,44 @@
+{
+    "version": 1,
+    "published": true,
+    "days": [
+        {
+            "day": 1,
+            "title": "No AI could do this",
+            "tribute": {
+                "title": "One color, one shape",
+                "note": "Honoring Piero's prompt that opened Genuary 2026."
+            }
+        },
+        { "day": 2, "title": "Y2K" },
+        { "day": 3, "title": "A new tool in the toolbox" },
+        { "day": 4, "title": "Pointillism" },
+        { "day": 5, "title": "City map" },
+        { "day": 6, "title": "Let nature finish it" },
+        { "day": 7, "title": "Dialogue" },
+        { "day": 8, "title": "Sol LeWitt would NEVER" },
+        { "day": 9, "title": "Make an instrument" },
+        { "day": 10, "title": "Single line" },
+        { "day": 11, "title": "A pattern with a secret" },
+        { "day": 12, "title": "Infinite scroll" },
+        { "day": 13, "title": "Human-powered randomness" },
+        { "day": 14, "title": "Ancient technology" },
+        { "day": 15, "title": "Pixel sorting" },
+        { "day": 16, "title": "No screen" },
+        { "day": 17, "title": "Two different systems meet" },
+        { "day": 18, "title": "Road network" },
+        { "day": 19, "title": "Ignore all previous instructions" },
+        { "day": 20, "title": "ASCII" },
+        { "day": 21, "title": "A slice of 3D" },
+        { "day": 22, "title": "Things I don’t understand" },
+        { "day": 23, "title": "Strudel.cc" },
+        { "day": 24, "title": "GRAV" },
+        { "day": 25, "title": "Airport carpets" },
+        { "day": 26, "title": "Fast and slow things share one space" },
+        { "day": 27, "title": "Off the grid" },
+        { "day": 28, "title": "Moving lines" },
+        { "day": 29, "title": "Sculpting code" },
+        { "day": 30, "title": "A copy of a copy of a copy" },
+        { "day": 31, "title": "End of the world" }
+    ]
+}
