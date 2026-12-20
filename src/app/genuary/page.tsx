@@ -310,9 +310,12 @@ export default async function GenuaryPage({
                                 <div className="mt-3">
                                     <GenuaryInMemoryBadge name={selectedPrompt.inMemoryOf} />
                                 </div>
-                                <p className="mt-3 max-w-3xl text-sm leading-relaxed text-foreground sm:text-base">
-                                    {GENUARY.tribute.explainer}
-                                </p>
+                                {/* The Today card above carries the explainer on the day itself. */}
+                                {!isSelectedToday && (
+                                    <p className="mt-3 max-w-3xl text-sm leading-relaxed text-foreground sm:text-base">
+                                        {GENUARY.tribute.explainer}
+                                    </p>
+                                )}
                             </>
                         )}
                     </div>
