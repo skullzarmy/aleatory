@@ -17,7 +17,21 @@ import {
     type CupConsoleInputs,
     type CupFinalResult,
 } from "./genuary-cup-core.mjs";
-import themesJson from "./genuary-themes.json";
+import {
+    getRevealedThemeTitles,
+    getThemesPublished,
+    readThemesFromFile,
+    setThemesPublishedForTesting,
+    type StoredPrompt,
+    type StoredPromptTribute,
+} from "./genuary-themes";
+export {
+    getRevealedThemeTitles,
+    getThemesPublished,
+    setThemesPublishedForTesting,
+    type StoredPrompt,
+    type StoredPromptTribute,
+};
 import {
     GENUARY_START_ISO,
     compareAddresses,
@@ -129,17 +143,6 @@ export const GENUARY_STORE_KEYS = {
 
 export function ballotsKeyForAward(award: GenuaryAwardId): string {
     return `${GENUARY_STORE_KEYS.ballotsPrefix}${award}`;
-}
-
-export interface StoredPromptTribute {
-    readonly title: string;
-    readonly note: string;
-}
-
-export interface StoredPrompt {
-    readonly title: string;
-    readonly credit?: string;
-    readonly tribute?: StoredPromptTribute;
 }
 
 export interface StoredFreeEntry {
@@ -402,13 +405,6 @@ export function assertRedisConfigured(): void {
     }
 }
 
-let themesPublishedOverride: boolean | null = null;
-
-/** Test hook to override the `published` flag from `genuary-themes.json`. */
-export function setThemesPublishedForTesting(published: boolean | null): void {
-    themesPublishedOverride = published;
-}
-
 export function resetGenuaryStoreForTesting() {
     memHashes.clear();
     memSets.clear();
@@ -419,7 +415,7 @@ export function resetGenuaryStoreForTesting() {
     migrationPromises.clear();
     simulatedFailureError = null;
     warnedMissingRedis = false;
-    themesPublishedOverride = null;
+    setThemesPublishedForTesting(null);
 }
 
 /** Test hook to simulate Redis transport/outage errors without touching stored data. */
@@ -927,49 +923,6 @@ export function secondsUntilNextUtcMidnight(now: Date = getGenuaryNow()): number
         0,
     );
     return Math.max(1, Math.floor((nextMidnight - now.getTime()) / 1000));
-}
-
-function parsePromptValue(v: unknown): StoredPrompt | null {
-    if (!isRecord(v) || typeof v.title !== "string" || !v.title.trim()) return null;
-    const credit = typeof v.credit === "string" && v.credit.trim() ? v.credit.trim() : undefined;
-    const tribute =
-        isRecord(v.tribute) &&
-        typeof v.tribute.title === "string" &&
-        v.tribute.title.trim() &&
-        typeof v.tribute.note === "string" &&
-        v.tribute.note.trim()
-            ? { title: v.tribute.title.trim(), note: v.tribute.note.trim() }
-            : undefined;
-    return {
-        title: v.title.trim(),
-        ...(credit ? { credit } : {}),
-        ...(tribute ? { tribute } : {}),
-    };
-}
-
-function readThemesFromFile(): Record<number, StoredPrompt> {
-    const out: Record<number, StoredPrompt> = {};
-    const days = Array.isArray(themesJson.days) ? themesJson.days : [];
-    for (const item of days) {
-        if (!isRecord(item)) continue;
-        const day = parseDayKey(String(item.day));
-        const parsed = day ? parsePromptValue(item) : null;
-        if (day && parsed) out[day] = parsed;
-    }
-    return out;
-}
-
-export function getThemesPublished(): boolean {
-    return themesPublishedOverride ?? Boolean(themesJson.published);
-}
-
-export function getRevealedThemeTitles(): Readonly<Record<number, string>> {
-    if (!getThemesPublished()) return {};
-    const out: Record<number, string> = {};
-    for (const [day, prompt] of Object.entries(readThemesFromFile())) {
-        out[Number(day)] = prompt.title;
-    }
-    return out;
 }
 
 export async function getAllPrompts(): Promise<Record<number, StoredPrompt>> {

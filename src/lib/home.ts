@@ -4,7 +4,7 @@
  */
 import { BRAND } from "./config";
 import { GENUARY } from "./genuary";
-import { getRevealedThemeTitles } from "./genuary-store";
+import { getRevealedThemeTitles } from "./genuary-themes";
 import { BRIDGE_SETUP_MARKER } from "./bridge-detect";
 import { BRIDGE_SPANS, BRIDGE_TOTAL_SPANS } from "./bridge-content";
 import { getResumeSpan, getSpanStatus, type BridgeProgressState } from "./bridge-progress";
