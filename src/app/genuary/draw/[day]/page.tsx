@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { AccountLink } from "@/components/account/AccountLink";
 import { CopyCommandButton } from "@/components/genuary/CopyCommandButton";
+import { GenuaryTributePanel } from "@/components/genuary/GenuaryTributePanel";
 import { tzktLink } from "@/lib/config";
 import { GENUARY, GENUARY_DAYS, dayCutoffIso } from "@/lib/genuary";
 import {
@@ -74,6 +75,7 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                     Day {day}
                     {prompt?.title ? `: ${prompt.title}` : ""}
                 </h1>
+                {prompt?.tribute && <GenuaryTributePanel tribute={prompt.tribute} day={day} />}
                 <p className="mt-2 font-mono text-xs text-muted-foreground">Cutoff: {cutoff}</p>
             </header>
 

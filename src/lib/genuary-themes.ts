@@ -9,6 +9,10 @@ import themesJson from "./genuary-themes.json";
 export interface StoredPromptTribute {
     readonly title: string;
     readonly note: string;
+    /** Who the honorary theme remembers and credits, e.g. the prompt's author. */
+    readonly credit?: string;
+    /** Where the theme first ran, e.g. "Genuary 2026, Day 1". */
+    readonly origin?: string;
 }
 
 export interface StoredPrompt {
@@ -43,7 +47,16 @@ export function parsePromptValue(v: unknown): StoredPrompt | null {
         v.tribute.title.trim() &&
         typeof v.tribute.note === "string" &&
         v.tribute.note.trim()
-            ? { title: v.tribute.title.trim(), note: v.tribute.note.trim() }
+            ? {
+                  title: v.tribute.title.trim(),
+                  note: v.tribute.note.trim(),
+                  ...(typeof v.tribute.credit === "string" && v.tribute.credit.trim()
+                      ? { credit: v.tribute.credit.trim() }
+                      : {}),
+                  ...(typeof v.tribute.origin === "string" && v.tribute.origin.trim()
+                      ? { origin: v.tribute.origin.trim() }
+                      : {}),
+              }
             : undefined;
     return {
         title: v.title.trim(),
@@ -73,6 +86,16 @@ export function getRevealedThemeTitles(): Readonly<Record<number, string>> {
     const out: Record<number, string> = {};
     for (const [day, prompt] of Object.entries(readThemesFromFile())) {
         out[Number(day)] = prompt.title;
+    }
+    return out;
+}
+
+/** Honorary themes by day, once themes are published (Day 1: Piero's prompt). */
+export function getRevealedTributes(): Readonly<Record<number, StoredPromptTribute>> {
+    if (!getThemesPublished()) return {};
+    const out: Record<number, StoredPromptTribute> = {};
+    for (const [day, prompt] of Object.entries(readThemesFromFile())) {
+        if (prompt.tribute) out[Number(day)] = prompt.tribute;
     }
     return out;
 }

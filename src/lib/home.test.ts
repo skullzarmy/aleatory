@@ -215,7 +215,10 @@ test("getGenuaryStrip returns right copy for December, January (with/without pro
     try {
         const janFromFile = getGenuaryStrip(new Date("2027-01-01T12:00:00Z"));
         assert.ok(janFromFile);
-        assert.equal(janFromFile.text, "Genuary day 1: No AI could do this. Make something today.");
+        assert.equal(
+            janFromFile.text,
+            "Genuary day 1: No AI could do this, and the honorary theme One color, one shape, in memory of Piero. Make something today.",
+        );
 
         setThemesPublishedForTesting(false);
         const janHidden = getGenuaryStrip(new Date("2027-01-01T12:00:00Z"));

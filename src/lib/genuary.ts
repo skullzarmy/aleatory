@@ -165,10 +165,13 @@ export const GENUARY = {
         prefix: "No purchase necessary.",
         linkLabel: "See the official rules.",
     },
+    /** Honorary theme shown beside a day's Genuary theme (Day 1: Piero's prompt). */
     tribute: {
-        label: "Tribute theme",
-        short: "Tribute",
-        eitherCounts: "Entries for either theme count for Day {day}.",
+        label: "Honorary theme",
+        dayThemeLabel: "Genuary 2027 theme",
+        inMemory: "In memory of {credit}",
+        origin: "{origin} · prompt by {credit}",
+        bothCount: "Both themes count for Day {day}. Make either one, or both.",
     },
 
     /** Public specs, partner handles, and follow URLs. */

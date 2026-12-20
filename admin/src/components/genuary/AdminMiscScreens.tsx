@@ -735,7 +735,11 @@ export function PromptsScreen({ state }: { state: GenuaryConsoleState }) {
                                 </div>
                                 {prompt?.tribute && (
                                     <p className="text-xs text-dim">
-                                        Tribute theme: {prompt.tribute.title}. {prompt.tribute.note}
+                                        Honorary theme: {prompt.tribute.title}
+                                        {prompt.tribute.credit
+                                            ? `, in memory of ${prompt.tribute.credit}`
+                                            : ""}
+                                        . {prompt.tribute.note}
                                     </p>
                                 )}
                             </div>

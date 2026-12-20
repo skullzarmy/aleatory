@@ -4,7 +4,11 @@
  */
 import { BRAND } from "./config";
 import { GENUARY } from "./genuary";
-import { getRevealedThemeTitles } from "./genuary-themes";
+import {
+    type StoredPromptTribute,
+    getRevealedThemeTitles,
+    getRevealedTributes,
+} from "./genuary-themes";
 import { BRIDGE_SETUP_MARKER } from "./bridge-detect";
 import { BRIDGE_SPANS, BRIDGE_TOTAL_SPANS } from "./bridge-content";
 import { getResumeSpan, getSpanStatus, type BridgeProgressState } from "./bridge-progress";
@@ -29,6 +33,7 @@ export interface GenuaryStripData {
 export function getGenuaryStrip(
     now: Date = new Date(),
     prompts: Readonly<Record<number, string>> = getRevealedThemeTitles(),
+    tributes: Readonly<Record<number, StoredPromptTribute>> = getRevealedTributes(),
 ): GenuaryStripData | null {
     const month = now.getUTCMonth(); // 0 = Jan, 11 = Dec
     if (month === 11) {
@@ -41,11 +46,15 @@ export function getGenuaryStrip(
     if (month === 0) {
         const day = now.getUTCDate();
         const prompt = prompts[day]?.trim();
+        const tribute = prompt ? tributes[day] : undefined;
+        const honorary = tribute
+            ? `, and the honorary theme ${tribute.title}${tribute.credit ? `, in memory of ${tribute.credit}` : ""}`
+            : "";
         return {
             season: "january",
             day,
             text: prompt
-                ? `Genuary day ${day}: ${prompt}. Make something today.`
+                ? `Genuary day ${day}: ${prompt}${honorary}. Make something today.`
                 : `Genuary day ${day} is live. Make something today.`,
             href: GENUARY.route,
         };

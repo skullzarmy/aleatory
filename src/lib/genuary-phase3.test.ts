@@ -500,7 +500,9 @@ async function run() {
                 title: "No AI could do this",
                 tribute: {
                     title: "One color, one shape",
-                    note: "In memory of Piero, whose prompt opened Genuary 2026.",
+                    credit: "Piero",
+                    origin: "Genuary 2026, Day 1",
+                    note: "Piero wrote the prompt that opened Genuary 2026. Genuary 2027 opens with it again, in his memory, as an honorary theme that stands beside Day 1's theme.",
                 },
             });
             assert.equal(all[22]?.title, "Things I don\u2019t understand");
@@ -510,7 +512,9 @@ async function run() {
             assert.equal(Object.keys(revealed).length, 31);
             assert.deepEqual(revealed[1]?.tribute, {
                 title: "One color, one shape",
-                note: "In memory of Piero, whose prompt opened Genuary 2026.",
+                credit: "Piero",
+                origin: "Genuary 2026, Day 1",
+                note: "Piero wrote the prompt that opened Genuary 2026. Genuary 2027 opens with it again, in his memory, as an honorary theme that stands beside Day 1's theme.",
             });
 
             setThemesPublishedForTesting(false);

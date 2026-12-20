@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { GENUARY, GENUARY_DAYS } from "@/lib/genuary";
+import type { StoredPromptTribute } from "@/lib/genuary-themes";
 
 export interface LiveDayCardData {
     readonly day: number;
     readonly revealed: boolean;
     readonly promptTitle?: string;
-    readonly promptTribute?: { readonly title: string; readonly note: string };
+    readonly promptTribute?: StoredPromptTribute;
     readonly entryCount: number;
     readonly artistCount: number;
     readonly drawWon: boolean;
@@ -119,8 +120,8 @@ export function LiveDayGrid({
                                                 <span className="sr-only">, </span>
                                             </p>
                                             {d.promptTribute && (
-                                                <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
-                                                    {GENUARY.tribute.short}: {d.promptTribute.title}
+                                                <p className="mt-1.5 rounded border border-genuary/60 bg-genuary-soft px-1.5 py-1 text-[11px] font-semibold leading-snug text-genuary-soft-foreground">
+                                                    {GENUARY.tribute.label}: {d.promptTribute.title}
                                                     <span className="sr-only">, </span>
                                                 </p>
                                             )}

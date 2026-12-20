@@ -194,6 +194,10 @@ export function ballotsKeyForAward(award: GenuaryAwardId): string {
 export interface StoredPromptTribute {
     readonly title: string;
     readonly note: string;
+    /** Who the honorary theme remembers and credits, e.g. the prompt's author. */
+    readonly credit?: string;
+    /** Where the theme first ran, e.g. "Genuary 2026, Day 1". */
+    readonly origin?: string;
 }
 
 export interface StoredPrompt {
@@ -947,7 +951,16 @@ function parsePromptValue(v: unknown): StoredPrompt | null {
         v.tribute.title.trim() &&
         typeof v.tribute.note === "string" &&
         v.tribute.note.trim()
-            ? { title: v.tribute.title.trim(), note: v.tribute.note.trim() }
+            ? {
+                  title: v.tribute.title.trim(),
+                  note: v.tribute.note.trim(),
+                  ...(typeof v.tribute.credit === "string" && v.tribute.credit.trim()
+                      ? { credit: v.tribute.credit.trim() }
+                      : {}),
+                  ...(typeof v.tribute.origin === "string" && v.tribute.origin.trim()
+                      ? { origin: v.tribute.origin.trim() }
+                      : {}),
+              }
             : undefined;
     return {
         title: v.title.trim(),

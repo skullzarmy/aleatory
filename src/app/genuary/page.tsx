@@ -12,7 +12,7 @@ import { DayGrid } from "@/components/genuary/DayGrid";
 import { GenuaryFaq } from "@/components/genuary/GenuaryFaq";
 import { GenuaryHero } from "@/components/genuary/GenuaryHero";
 import { GenuaryClosingCard, GenuaryTodayCard } from "@/components/genuary/GenuaryTodayCard";
-import { GenuaryTributeLines } from "@/components/genuary/GenuaryTributeLines";
+import { GenuaryTributePanel, tributeEyebrow } from "@/components/genuary/GenuaryTributePanel";
 import { HowToEnter } from "@/components/genuary/HowToEnter";
 import { LiveDayGrid, type LiveDayCardData } from "@/components/genuary/LiveDayGrid";
 import { ParticipationTracker } from "@/components/genuary/ParticipationTracker";
@@ -301,10 +301,9 @@ export default async function GenuaryPage({
                             </p>
                         )}
                         {selectedPrompt?.tribute && (
-                            <GenuaryTributeLines
+                            <GenuaryTributePanel
                                 tribute={selectedPrompt.tribute}
                                 day={selectedDay}
-                                textClassName="text-sm text-muted-foreground"
                             />
                         )}
                     </div>
@@ -630,19 +629,6 @@ function PreEventPromptsSection({
                                     <span className="font-medium text-foreground">
                                         {p?.title ?? `January ${d}`}
                                     </span>
-                                    {p?.tribute && (
-                                        <>
-                                            <span
-                                                className="mx-2 text-muted-foreground"
-                                                aria-hidden="true"
-                                            >
-                                                ·
-                                            </span>
-                                            <span className="text-xs text-muted-foreground">
-                                                {GENUARY.tribute.short}: {p.tribute.title}
-                                            </span>
-                                        </>
-                                    )}
                                     {p?.credit && (
                                         <>
                                             <span
@@ -655,6 +641,16 @@ function PreEventPromptsSection({
                                                 {p.credit}
                                             </span>
                                         </>
+                                    )}
+                                    {p?.tribute && (
+                                        <p className="mt-2 rounded-lg border border-genuary/60 bg-genuary-soft px-3 py-2 text-genuary-soft-foreground">
+                                            <span className="block font-mono text-[11px] font-semibold uppercase tracking-wider">
+                                                {tributeEyebrow(p.tribute)}
+                                            </span>
+                                            <span className="mt-0.5 block font-semibold">
+                                                {p.tribute.title}
+                                            </span>
+                                        </p>
                                     )}
                                 </li>
                             );
