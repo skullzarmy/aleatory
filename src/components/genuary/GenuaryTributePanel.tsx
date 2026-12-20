@@ -19,23 +19,16 @@ export function tributeOrigin(tribute: StoredPromptTribute): string | null {
         : null;
 }
 
-/** "Both themes count for Day 1. Make either one, or both." */
-export function tributeBothCount(day: number): string {
-    return fill(GENUARY.tribute.bothCount, { day: String(day) });
-}
-
 /**
  * An honorary theme in its own panel, beside the day's Genuary theme.
  * `hero` sits next to the Today card's headline at the same size; `section`
- * sits under a day heading and carries the both-count line itself.
+ * sits under a day heading and carries the two-theme explainer itself.
  */
 export function GenuaryTributePanel({
     tribute,
-    day,
     variant = "section",
 }: {
     tribute: StoredPromptTribute;
-    day: number;
     variant?: "hero" | "section";
 }) {
     const origin = tributeOrigin(tribute);
@@ -63,7 +56,7 @@ export function GenuaryTributePanel({
             <p className={`mt-3 leading-relaxed ${hero ? "text-sm sm:text-base" : "text-sm"}`}>
                 {tribute.note}
             </p>
-            {!hero && <p className="mt-3 text-sm font-semibold">{tributeBothCount(day)}</p>}
+            {!hero && <p className="mt-3 text-sm font-semibold">{GENUARY.tribute.explainer}</p>}
         </aside>
     );
 }

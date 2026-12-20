@@ -301,10 +301,7 @@ export default async function GenuaryPage({
                             </p>
                         )}
                         {selectedPrompt?.tribute && (
-                            <GenuaryTributePanel
-                                tribute={selectedPrompt.tribute}
-                                day={selectedDay}
-                            />
+                            <GenuaryTributePanel tribute={selectedPrompt.tribute} />
                         )}
                     </div>
                     <Link

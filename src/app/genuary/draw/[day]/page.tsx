@@ -75,7 +75,7 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                     Day {day}
                     {prompt?.title ? `: ${prompt.title}` : ""}
                 </h1>
-                {prompt?.tribute && <GenuaryTributePanel tribute={prompt.tribute} day={day} />}
+                {prompt?.tribute && <GenuaryTributePanel tribute={prompt.tribute} />}
                 <p className="mt-2 font-mono text-xs text-muted-foreground">Cutoff: {cutoff}</p>
             </header>
 

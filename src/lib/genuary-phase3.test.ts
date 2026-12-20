@@ -502,7 +502,7 @@ async function run() {
                     title: "One color, one shape",
                     credit: "Piero",
                     origin: "Genuary 2026, Day 1",
-                    note: "Piero wrote the prompt that opened Genuary 2026. Genuary 2027 opens with it again, in his memory, as an honorary theme that stands beside Day 1's theme.",
+                    note: "Piero wrote the prompt that opened Genuary 2026.",
                 },
             });
             assert.equal(all[22]?.title, "Things I don\u2019t understand");
@@ -514,7 +514,7 @@ async function run() {
                 title: "One color, one shape",
                 credit: "Piero",
                 origin: "Genuary 2026, Day 1",
-                note: "Piero wrote the prompt that opened Genuary 2026. Genuary 2027 opens with it again, in his memory, as an honorary theme that stands beside Day 1's theme.",
+                note: "Piero wrote the prompt that opened Genuary 2026.",
             });
 
             setThemesPublishedForTesting(false);

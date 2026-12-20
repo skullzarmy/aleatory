@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowDown, ArrowRight } from "lucide-react";
 import { GENUARY } from "@/lib/genuary";
 import type { StoredPromptTribute } from "@/lib/genuary-themes";
-import { GenuaryTributePanel, tributeBothCount } from "./GenuaryTributePanel";
+import { GenuaryTributePanel } from "./GenuaryTributePanel";
 
 function formatRemaining(targetMs: number, nowMs: number): { hours: number; minutes: number } {
     const diff = Math.max(0, targetMs - nowMs);
@@ -88,10 +88,10 @@ export function GenuaryTodayCard({
                                 </p>
                                 {headline}
                             </div>
-                            <GenuaryTributePanel tribute={promptTribute} day={day} variant="hero" />
+                            <GenuaryTributePanel tribute={promptTribute} variant="hero" />
                         </div>
-                        <p className="mt-5 text-base font-semibold text-foreground sm:text-lg">
-                            {tributeBothCount(day)}
+                        <p className="mt-5 max-w-3xl text-base font-medium leading-relaxed text-foreground">
+                            {GENUARY.tribute.explainer}
                         </p>
                     </>
                 ) : (

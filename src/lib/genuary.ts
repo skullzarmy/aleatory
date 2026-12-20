@@ -171,7 +171,9 @@ export const GENUARY = {
         dayThemeLabel: "Genuary 2027 theme",
         inMemory: "In memory of {credit}",
         origin: "{origin} · prompt by {credit}",
-        bothCount: "Both themes count for Day {day}. Make either one, or both.",
+        /** Why Day 1 lists two themes; shown once under them. */
+        explainer:
+            "Day 1 has two themes this year. Genuary 2027 opens with its own theme, and alongside it we’re carrying forward Piero’s prompt that opened Genuary 2026, in his memory. Make either one, or both. Each counts in full as a Day 1 entry.",
     },
 
     /** Public specs, partner handles, and follow URLs. */
