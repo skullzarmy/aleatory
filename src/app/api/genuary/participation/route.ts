@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { fetchGenuaryEntries } from "@/lib/genuary-chain";
-import { getAllDrawResults, getGenuaryNow, safePublicRead } from "@/lib/genuary-store";
+import {
+    getAllDrawResults,
+    getGenuaryNow,
+    getGenuaryWindowStartIso,
+    safePublicRead,
+} from "@/lib/genuary-store";
 import { computeParticipation, resolveTezosInput } from "@/lib/genuary-streaks";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +40,13 @@ export async function GET(request: Request) {
         }
     }
 
-    const data = computeParticipation(resolved.address, days, now.getTime(), resolved.resolvedFrom);
+    const data = computeParticipation(
+        resolved.address,
+        days,
+        now.getTime(),
+        resolved.resolvedFrom,
+        getGenuaryWindowStartIso(),
+    );
 
     return NextResponse.json(
         { ok: true, data },

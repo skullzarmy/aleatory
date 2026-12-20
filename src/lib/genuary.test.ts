@@ -20,6 +20,7 @@ import {
     genuaryEntryDay,
     getGenuaryAwardsForWindow,
     getGenuaryClockState,
+    hasGenuaryLookalikeTag,
     hasGenuaryTag,
     parseGenuaryDay,
 } from "./genuary";
@@ -208,6 +209,14 @@ test("genuaryEntryDay enforces UTC seal-day boundaries on Dec 31, Jan 1, Jan 31,
     assert.equal(genuaryEntryDay("not-a-date"), null);
 });
 
+test("hasGenuaryLookalikeTag flags Genuary tags that leave out genuary27", () => {
+    assert.equal(hasGenuaryLookalikeTag(["genuary2027", "genuary", "2027"]), true);
+    assert.equal(hasGenuaryLookalikeTag(["Genuary"]), true);
+    assert.equal(hasGenuaryLookalikeTag(["genuary27", "genuary2027"]), false);
+    assert.equal(hasGenuaryLookalikeTag(["generative"]), false);
+    assert.equal(hasGenuaryLookalikeTag(undefined), false);
+});
+
 test("hasGenuaryTag normalizes case, whitespace, and enforces the 10-tag ceiling", () => {
     assert.equal(hasGenuaryTag(["genuary27"]), true);
     assert.equal(hasGenuaryTag(["  GENUARY27  "]), true);
@@ -393,7 +402,7 @@ test("rehearsal window shifts day cutoffs, entry days, clock state, and award sc
 
 test("getGenuaryClockState handles before, live, and after January 2027 UTC", () => {
     const before = getGenuaryClockState(Date.parse("2026-12-30T22:45:00Z"));
-    assert.deepEqual(before, { phase: "before", days: 1, hours: 1, minutes: 15 });
+    assert.deepEqual(before, { phase: "before", days: 1, hours: 1, minutes: 15, seconds: 0 });
 
     const day1 = getGenuaryClockState(Date.parse("2027-01-01T00:00:00Z"));
     assert.deepEqual(day1, { phase: "live", day: 1 });

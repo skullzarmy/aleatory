@@ -26,9 +26,19 @@ export function GenuaryCountdown({
             setClock(next);
             onClockChange?.(next);
         };
-        update();
-        const timer = window.setInterval(update, 15_000);
-        return () => window.clearInterval(timer);
+        // Tick every second in the final hour so the seconds count down; every
+        // 15 seconds before that.
+        let timer = 0;
+        const tick = () => {
+            update();
+            const ms = Date.now() + clockOffsetMs;
+            const startMs = Date.parse(windowStartIso);
+            const finalHour =
+                Number.isFinite(startMs) && startMs - ms > 0 && startMs - ms <= 3_600_000;
+            timer = window.setTimeout(tick, finalHour ? 1_000 : 15_000);
+        };
+        tick();
+        return () => window.clearTimeout(timer);
     }, [onClockChange, windowStartIso, clockOffsetMs]);
 
     if (clock === null) {
@@ -59,16 +69,27 @@ export function GenuaryCountdown({
         );
     }
 
-    const units = [
-        { value: String(clock.days), label: clock.days === 1 ? "day" : "days" },
-        { value: pad2(clock.hours), label: "hrs" },
-        { value: pad2(clock.minutes), label: "min" },
-    ];
+    // In the final hour, minutes and seconds replace days and hours.
+    const finalHour = clock.days === 0 && clock.hours === 0;
+    const units = finalHour
+        ? [
+              { value: pad2(clock.minutes), label: "min" },
+              { value: pad2(clock.seconds), label: "sec" },
+          ]
+        : [
+              { value: String(clock.days), label: clock.days === 1 ? "day" : "days" },
+              { value: pad2(clock.hours), label: "hrs" },
+              { value: pad2(clock.minutes), label: "min" },
+          ];
 
     return (
         <div
             className="inline-flex min-h-[48px] flex-wrap items-center gap-3 rounded-lg border border-border bg-background/85 px-4 py-2.5 backdrop-blur-sm"
-            aria-label={`${GENUARY.countdown.startsInLabel} ${clock.days} days, ${clock.hours} hours, ${clock.minutes} minutes`}
+            aria-label={
+                finalHour
+                    ? `${GENUARY.countdown.startsInLabel} ${clock.minutes} minutes, ${clock.seconds} seconds`
+                    : `${GENUARY.countdown.startsInLabel} ${clock.days} days, ${clock.hours} hours, ${clock.minutes} minutes`
+            }
         >
             <span className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground">
                 {GENUARY.countdown.startsInLabel}

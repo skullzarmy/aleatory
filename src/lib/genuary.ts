@@ -174,6 +174,12 @@ export const GENUARY = {
             "Day 1 is Piero’s prompt, One color, one shape, carried forward in his memory from Genuary 2026. Genuary 2027’s own Day 1 prompt, No AI could do this, is also welcome. Either one counts in full as a Day 1 entry.",
     },
 
+    /** Studio hints for tags that mention Genuary without the entry tag. */
+    studio: {
+        lookalikeToggleHint: `Your tags mention Genuary. Entries carry the tag ${GENUARY_TAG}, so tick the box above to add it.`,
+        lookalikeReminder: `Genuary entries carry the tag ${GENUARY_TAG}. Add it to your tags to enter this piece.`,
+    },
+
     /** Public specs, partner handles, and follow URLs. */
     links: {
         tagSpec: "/docs/genuary-tags",
@@ -445,6 +451,19 @@ export function hasGenuaryTag(rawTags: unknown): boolean {
     return cleanTags(rawTags).some((t) => t.toLowerCase() === GENUARY_TAG);
 }
 
+/**
+ * True when the tags mention Genuary (e.g. `genuary2027`, `genuary`) but carry
+ * no `genuary27`, the one tag that enters a piece. Studio uses it to point the
+ * artist at the tag before they publish.
+ */
+export function hasGenuaryLookalikeTag(rawTags: unknown): boolean {
+    const tags = cleanTags(rawTags);
+    return (
+        tags.some((t) => t.toLowerCase().includes("genuary")) &&
+        !tags.some((t) => t.toLowerCase() === GENUARY_TAG)
+    );
+}
+
 function resolveWindowStartMs(windowStartIso: string = GENUARY.startsAtIso): number {
     const raw = windowStartIso.trim();
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
@@ -615,6 +634,7 @@ export type GenuaryClockState =
           readonly days: number;
           readonly hours: number;
           readonly minutes: number;
+          readonly seconds: number;
       }
     | { readonly phase: "live"; readonly day: number }
     | { readonly phase: "after" };
@@ -637,7 +657,8 @@ export function getGenuaryClockState(
         const days = Math.floor(diff / MS_PER_DAY);
         const hours = Math.floor((diff % MS_PER_DAY) / MS_PER_HOUR);
         const minutes = Math.floor((diff % MS_PER_HOUR) / MS_PER_MINUTE);
-        return { phase: "before", days, hours, minutes };
+        const seconds = Math.floor((diff % MS_PER_MINUTE) / 1000);
+        return { phase: "before", days, hours, minutes, seconds };
     }
     if (nowMs < endMs) {
         const day = Math.min(GENUARY_DAYS, Math.floor((nowMs - startMs) / MS_PER_DAY) + 1);
