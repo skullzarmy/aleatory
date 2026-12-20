@@ -5,7 +5,7 @@ import { GENUARY } from "@/lib/genuary";
 /**
  * Native `<details>`/`<summary>` FAQ accordion with zero client JavaScript.
  */
-export function GenuaryFaq({ showRules = GENUARY.showRules }: { showRules?: boolean }) {
+export function GenuaryFaq() {
     return (
         <section
             aria-labelledby="genuary-faq-heading"
@@ -59,18 +59,6 @@ export function GenuaryFaq({ showRules = GENUARY.showRules }: { showRules?: bool
                     </details>
                 ))}
             </div>
-
-            {showRules && (
-                <p className="mt-4 text-sm text-muted-foreground">
-                    {GENUARY.rules.prefix}{" "}
-                    <Link
-                        href={GENUARY.rules.href}
-                        className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
-                    >
-                        {GENUARY.rules.linkLabel}
-                    </Link>
-                </p>
-            )}
         </section>
     );
 }

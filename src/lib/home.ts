@@ -4,11 +4,7 @@
  */
 import { BRAND } from "./config";
 import { GENUARY } from "./genuary";
-import {
-    type StoredPromptTribute,
-    getRevealedThemeTitles,
-    getRevealedTributes,
-} from "./genuary-themes";
+import { getRevealedMemorials, getRevealedThemeTitles } from "./genuary-themes";
 import { BRIDGE_SETUP_MARKER } from "./bridge-detect";
 import { BRIDGE_SPANS, BRIDGE_TOTAL_SPANS } from "./bridge-content";
 import { getResumeSpan, getSpanStatus, type BridgeProgressState } from "./bridge-progress";
@@ -33,7 +29,7 @@ export interface GenuaryStripData {
 export function getGenuaryStrip(
     now: Date = new Date(),
     prompts: Readonly<Record<number, string>> = getRevealedThemeTitles(),
-    tributes: Readonly<Record<number, StoredPromptTribute>> = getRevealedTributes(),
+    memorials: Readonly<Record<number, string>> = getRevealedMemorials(),
 ): GenuaryStripData | null {
     const month = now.getUTCMonth(); // 0 = Jan, 11 = Dec
     if (month === 11) {
@@ -46,10 +42,8 @@ export function getGenuaryStrip(
     if (month === 0) {
         const day = now.getUTCDate();
         const prompt = prompts[day]?.trim();
-        const tribute = prompt ? tributes[day] : undefined;
-        const honorary = tribute
-            ? `, and the honorary theme ${tribute.title}${tribute.credit ? `, in memory of ${tribute.credit}` : ""}`
-            : "";
+        const memorial = prompt ? memorials[day] : undefined;
+        const honorary = memorial ? `, in memory of ${memorial}` : "";
         return {
             season: "january",
             day,

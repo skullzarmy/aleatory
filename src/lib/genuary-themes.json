@@ -4,13 +4,9 @@
     "days": [
         {
             "day": 1,
-            "title": "No AI could do this",
-            "tribute": {
-                "title": "One color, one shape",
-                "credit": "Piero",
-                "origin": "Genuary 2026, Day 1",
-                "note": "Piero wrote the prompt that opened Genuary 2026."
-            }
+            "title": "One color, one shape",
+            "inMemoryOf": "Piero",
+            "alsoAccepted": "No AI could do this"
         },
         { "day": 2, "title": "Y2K" },
         { "day": 3, "title": "A new tool in the toolbox" },

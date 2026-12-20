@@ -12,7 +12,7 @@ import { DayGrid } from "@/components/genuary/DayGrid";
 import { GenuaryFaq } from "@/components/genuary/GenuaryFaq";
 import { GenuaryHero } from "@/components/genuary/GenuaryHero";
 import { GenuaryClosingCard, GenuaryTodayCard } from "@/components/genuary/GenuaryTodayCard";
-import { GenuaryTributePanel, tributeEyebrow } from "@/components/genuary/GenuaryTributePanel";
+import { GenuaryInMemoryBadge } from "@/components/genuary/GenuaryTribute";
 import { HowToEnter } from "@/components/genuary/HowToEnter";
 import { LiveDayGrid, type LiveDayCardData } from "@/components/genuary/LiveDayGrid";
 import { ParticipationTracker } from "@/components/genuary/ParticipationTracker";
@@ -20,7 +20,6 @@ import { BRAND, tzktLink } from "@/lib/config";
 import {
     GENUARY,
     GENUARY_DAYS,
-    GENUARY_FREE_ENTRY_COPY,
     currentGenuaryDayTag,
     dayCutoffIso,
     formatTotalPoolLine,
@@ -43,7 +42,6 @@ import {
     getThemesPublished,
     revealedThroughDay,
     safePublicRead,
-    type StoredPrompt,
 } from "@/lib/genuary-store";
 import { resolveNames } from "@/lib/identity";
 import { shortAddress } from "@/lib/utils";
@@ -148,9 +146,13 @@ export default async function GenuaryPage({
                     }
                 />
                 <HowToEnter dayTag={dayTag} />
-                <PreEventPromptsSection prompts={promptsRead.data} published={themesPublished} />
-                <DayGrid revealedThroughDay={0} activeDay={null} />
-                <GenuaryFaq showRules={showRules} />
+                <DayGrid
+                    revealedThroughDay={0}
+                    activeDay={null}
+                    prompts={promptsRead.data}
+                    themesPublished={themesPublished}
+                />
+                <GenuaryFaq />
                 <OpenByDesignSection showChangesLink={false} />
                 <CreditsSection />
             </div>
@@ -229,7 +231,10 @@ export default async function GenuaryPage({
             day: d,
             revealed,
             promptTitle: revealed || promptsPublished ? revealedPrompts[d]?.title : undefined,
-            promptTribute: revealed || promptsPublished ? revealedPrompts[d]?.tribute : undefined,
+            promptInMemoryOf:
+                revealed || promptsPublished ? revealedPrompts[d]?.inMemoryOf : undefined,
+            promptAlsoAccepted:
+                revealed || promptsPublished ? revealedPrompts[d]?.alsoAccepted : undefined,
             entryCount: dayEntries.length,
             artistCount: uniqueArtists.size,
             drawWon: Boolean(results[d]?.winner),
@@ -256,7 +261,7 @@ export default async function GenuaryPage({
                     weekday={utcWeekdayForEventDay(clock.day, windowStartIso)}
                     promptTitle={revealedPrompts[clock.day]?.title ?? null}
                     promptCredit={revealedPrompts[clock.day]?.credit}
-                    promptTribute={revealedPrompts[clock.day]?.tribute}
+                    promptInMemoryOf={revealedPrompts[clock.day]?.inMemoryOf}
                     nextPromptIso={dayCutoffIso(clock.day, windowStartIso)}
                     initialNowIso={now.toISOString()}
                     entryCount={(entriesByDay.get(clock.day) ?? []).length}
@@ -300,8 +305,15 @@ export default async function GenuaryPage({
                                 Theme by {selectedPrompt.credit}
                             </p>
                         )}
-                        {selectedPrompt?.tribute && (
-                            <GenuaryTributePanel tribute={selectedPrompt.tribute} />
+                        {selectedPrompt?.inMemoryOf && (
+                            <>
+                                <div className="mt-3">
+                                    <GenuaryInMemoryBadge name={selectedPrompt.inMemoryOf} />
+                                </div>
+                                <p className="mt-3 max-w-3xl text-sm leading-relaxed text-foreground sm:text-base">
+                                    {GENUARY.tribute.explainer}
+                                </p>
+                            </>
                         )}
                     </div>
                     <Link
@@ -562,7 +574,7 @@ export default async function GenuaryPage({
                     ) : null
                 }
             />
-            <GenuaryFaq showRules={showRules} />
+            <GenuaryFaq />
             <OpenByDesignSection showChangesLink />
             <CreditsSection />
         </div>
@@ -576,86 +588,6 @@ function EventStoreUnavailableNotice() {
                 Live Genuary event data is temporarily unavailable. Check back shortly.
             </p>
         </div>
-    );
-}
-
-function PreEventPromptsSection({
-    prompts,
-    published,
-}: {
-    prompts: Readonly<Record<number, StoredPrompt>>;
-    published: boolean;
-}) {
-    return (
-        <section
-            id="themes"
-            aria-labelledby="genuary-themes-heading"
-            className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
-        >
-            {/* Earlier shared links point at #prompts. */}
-            <span id="prompts" aria-hidden="true" />
-            <h2
-                id="genuary-themes-heading"
-                className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
-            >
-                The themes
-            </h2>
-
-            {!published ? (
-                <p className="mt-3 text-base text-muted-foreground">The themes are coming soon.</p>
-            ) : (
-                <>
-                    <p className="mt-2 text-sm text-muted-foreground sm:text-base">
-                        All 31 themes are here so you can plan ahead. Make each one on its day.
-                    </p>
-                    <ol className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                        {Array.from({ length: GENUARY_DAYS }, (_, idx) => {
-                            const d = idx + 1;
-                            const p = prompts[d];
-                            return (
-                                <li
-                                    key={d}
-                                    className="rounded-xl border border-border bg-card-background px-4 py-3 text-sm"
-                                >
-                                    <span className="font-mono text-xs font-bold text-genuary">
-                                        Day {d}
-                                    </span>
-                                    <span className="mx-2 text-muted-foreground" aria-hidden="true">
-                                        ·
-                                    </span>
-                                    <span className="font-medium text-foreground">
-                                        {p?.title ?? `January ${d}`}
-                                    </span>
-                                    {p?.credit && (
-                                        <>
-                                            <span
-                                                className="mx-2 text-muted-foreground"
-                                                aria-hidden="true"
-                                            >
-                                                ·
-                                            </span>
-                                            <span className="text-xs text-muted-foreground">
-                                                {p.credit}
-                                            </span>
-                                        </>
-                                    )}
-                                    {p?.tribute && (
-                                        <p className="mt-2 rounded-lg border border-genuary/60 bg-genuary-soft px-3 py-2 text-genuary-soft-foreground">
-                                            <span className="block font-mono text-[11px] font-semibold uppercase tracking-wider">
-                                                {tributeEyebrow(p.tribute)}
-                                            </span>
-                                            <span className="mt-0.5 block font-semibold">
-                                                {p.tribute.title}
-                                            </span>
-                                        </p>
-                                    )}
-                                </li>
-                            );
-                        })}
-                    </ol>
-                </>
-            )}
-        </section>
     );
 }
 
@@ -830,9 +762,6 @@ function OpenByDesignSection({ showChangesLink }: { showChangesLink: boolean }) 
                     </h2>
                     <p className="text-sm leading-relaxed text-foreground sm:text-base">
                         {GENUARY.openByDesign.body}
-                    </p>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                        {GENUARY_FREE_ENTRY_COPY}
                     </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2.5">

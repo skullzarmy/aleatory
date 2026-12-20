@@ -165,15 +165,13 @@ export const GENUARY = {
         prefix: "No purchase necessary.",
         linkLabel: "See the official rules.",
     },
-    /** Honorary theme shown beside a day's Genuary theme (Day 1: Piero's prompt). */
+    /** A day whose theme is carried forward in someone's memory (Day 1: Piero's prompt). */
     tribute: {
-        label: "Honorary theme",
-        dayThemeLabel: "Genuary 2027 theme",
-        inMemory: "In memory of {credit}",
-        origin: "{origin} · prompt by {credit}",
-        /** Why Day 1 lists two themes; shown once under them. */
+        inMemory: "In memory of {name}",
+        alsoAccepted: "Also welcome: {title}",
+        /** Shown once under Day 1's theme. */
         explainer:
-            "Day 1 has two themes this year. Genuary 2027 opens with its own theme, and alongside it we’re carrying forward Piero’s prompt that opened Genuary 2026, in his memory. Make either one, or both. Each counts in full as a Day 1 entry.",
+            "Day 1 is Piero’s prompt, One color, one shape, carried forward in his memory from Genuary 2026. Genuary 2027’s own Day 1 prompt, No AI could do this, is also welcome. Either one counts in full as a Day 1 entry.",
     },
 
     /** Public specs, partner handles, and follow URLs. */
@@ -215,7 +213,7 @@ export const GENUARY = {
             "A daily generative art theme in January. Make something, publish on chain, win from 3,400 XTZ in prizes.",
         primaryCtaBefore: "How to enter",
         primaryCtaLive: "Enter today's theme",
-        secondaryCta: "Follow for the themes",
+        secondaryCta: "Follow along",
         newSeedLabel: "New seed",
     },
 
@@ -318,6 +316,7 @@ export const GENUARY = {
         leadPrefix: "All 31 themes drop together.",
         leadLinkLabel: "Follow us",
         leadSuffix: "to catch them when they land.",
+        leadPublished: "All 31 themes are out, so you can plan ahead. Make each one on its day.",
     },
 
     faq: {

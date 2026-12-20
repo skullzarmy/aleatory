@@ -4,8 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowRight } from "lucide-react";
 import { GENUARY } from "@/lib/genuary";
-import type { StoredPromptTribute } from "@/lib/genuary-themes";
-import { GenuaryTributePanel } from "./GenuaryTributePanel";
+import { GenuaryInMemoryBadge } from "./GenuaryTribute";
 
 function formatRemaining(targetMs: number, nowMs: number): { hours: number; minutes: number } {
     const diff = Math.max(0, targetMs - nowMs);
@@ -24,7 +23,7 @@ export function GenuaryTodayCard({
     weekday,
     promptTitle,
     promptCredit,
-    promptTribute,
+    promptInMemoryOf,
     nextPromptIso,
     initialNowIso,
     entryCount,
@@ -33,7 +32,7 @@ export function GenuaryTodayCard({
     weekday: string;
     promptTitle: string | null;
     promptCredit?: string;
-    promptTribute?: StoredPromptTribute;
+    promptInMemoryOf?: string;
     nextPromptIso: string;
     initialNowIso: string;
     entryCount: number;
@@ -53,22 +52,6 @@ export function GenuaryTodayCard({
 
     const countdownText = `Day ${day} closes in ${remaining.hours}h ${remaining.minutes}m (UTC)`;
 
-    const headline = (
-        <>
-            <h1
-                id="genuary-today-heading"
-                className="mt-3 text-3xl font-bold tracking-tight text-foreground sm:text-4xl lg:text-5xl"
-            >
-                {promptTitle ?? `Day ${day}`}
-            </h1>
-            {promptCredit && (
-                <p className="mt-2 text-sm text-muted-foreground sm:text-base">
-                    Theme by {promptCredit}
-                </p>
-            )}
-        </>
-    );
-
     return (
         <section
             aria-labelledby="genuary-today-heading"
@@ -79,23 +62,29 @@ export function GenuaryTodayCard({
                     Day {day} · {weekday}, January {day}
                 </p>
 
-                {promptTribute ? (
-                    <>
-                        <div className="mt-4 grid gap-4 lg:grid-cols-2">
-                            <div className="rounded-xl border-2 border-border p-5 sm:p-6">
-                                <p className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                                    {GENUARY.tribute.dayThemeLabel}
-                                </p>
-                                {headline}
-                            </div>
-                            <GenuaryTributePanel tribute={promptTribute} variant="hero" />
-                        </div>
-                        <p className="mt-5 max-w-3xl text-base font-medium leading-relaxed text-foreground">
-                            {GENUARY.tribute.explainer}
-                        </p>
-                    </>
-                ) : (
-                    headline
+                {promptInMemoryOf && (
+                    <div className="mt-4">
+                        <GenuaryInMemoryBadge name={promptInMemoryOf} />
+                    </div>
+                )}
+
+                <h1
+                    id="genuary-today-heading"
+                    className="mt-3 text-3xl font-bold tracking-tight text-foreground sm:text-4xl lg:text-5xl"
+                >
+                    {promptTitle ?? `Day ${day}`}
+                </h1>
+
+                {promptCredit && (
+                    <p className="mt-2 text-sm text-muted-foreground sm:text-base">
+                        Theme by {promptCredit}
+                    </p>
+                )}
+
+                {promptInMemoryOf && (
+                    <p className="mt-4 max-w-3xl text-base leading-relaxed text-foreground sm:text-lg">
+                        {GENUARY.tribute.explainer}
+                    </p>
                 )}
 
                 <div className="mt-6 flex flex-wrap items-center gap-3">

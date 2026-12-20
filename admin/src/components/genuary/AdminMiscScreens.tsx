@@ -733,13 +733,16 @@ export function PromptsScreen({ state }: { state: GenuaryConsoleState }) {
                                         </span>
                                     )}
                                 </div>
-                                {prompt?.tribute && (
+                                {(prompt?.inMemoryOf || prompt?.alsoAccepted) && (
                                     <p className="text-xs text-dim">
-                                        Honorary theme: {prompt.tribute.title}
-                                        {prompt.tribute.credit
-                                            ? `, in memory of ${prompt.tribute.credit}`
-                                            : ""}
-                                        . {prompt.tribute.note}
+                                        {[
+                                            prompt.inMemoryOf &&
+                                                `In memory of ${prompt.inMemoryOf}`,
+                                            prompt.alsoAccepted &&
+                                                `Also welcome: ${prompt.alsoAccepted}`,
+                                        ]
+                                            .filter(Boolean)
+                                            .join(" · ")}
                                     </p>
                                 )}
                             </div>

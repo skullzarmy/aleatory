@@ -217,7 +217,7 @@ test("getGenuaryStrip returns right copy for December, January (with/without pro
         assert.ok(janFromFile);
         assert.equal(
             janFromFile.text,
-            "Genuary day 1: No AI could do this, and the honorary theme One color, one shape, in memory of Piero. Make something today.",
+            "Genuary day 1: One color, one shape, in memory of Piero. Make something today.",
         );
 
         setThemesPublishedForTesting(false);

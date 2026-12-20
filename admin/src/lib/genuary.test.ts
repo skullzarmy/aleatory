@@ -1606,7 +1606,7 @@ async function run() {
         }
     });
 
-    await test("read-only themes load from genuary-themes.json with Day 1 tribute and no write routes", async () => {
+    await test("read-only themes load from genuary-themes.json with Piero's Day 1 theme and no write routes", async () => {
         const { existsSync, readFileSync } = await import("node:fs");
         try {
             const prompts = await getAllPrompts();
@@ -1615,13 +1615,9 @@ async function run() {
                 assert.ok(prompts[d]?.title.trim(), `Day ${d} title must be non-empty`);
             }
             assert.deepEqual(prompts[1], {
-                title: "No AI could do this",
-                tribute: {
-                    title: "One color, one shape",
-                    credit: "Piero",
-                    origin: "Genuary 2026, Day 1",
-                    note: "Piero wrote the prompt that opened Genuary 2026.",
-                },
+                title: "One color, one shape",
+                inMemoryOf: "Piero",
+                alsoAccepted: "No AI could do this",
             });
             assert.equal(prompts[22]?.title, "Things I don\u2019t understand");
 

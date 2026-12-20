@@ -1,12 +1,13 @@
 import Link from "next/link";
-import { GENUARY, GENUARY_DAYS } from "@/lib/genuary";
-import type { StoredPromptTribute } from "@/lib/genuary-themes";
+import { GENUARY_DAYS } from "@/lib/genuary";
+import { GenuaryInMemoryBadge, alsoAcceptedLabel } from "./GenuaryTribute";
 
 export interface LiveDayCardData {
     readonly day: number;
     readonly revealed: boolean;
     readonly promptTitle?: string;
-    readonly promptTribute?: StoredPromptTribute;
+    readonly promptInMemoryOf?: string;
+    readonly promptAlsoAccepted?: string;
     readonly entryCount: number;
     readonly artistCount: number;
     readonly drawWon: boolean;
@@ -119,9 +120,18 @@ export function LiveDayGrid({
                                                 {d.promptTitle}
                                                 <span className="sr-only">, </span>
                                             </p>
-                                            {d.promptTribute && (
-                                                <p className="mt-1.5 rounded border border-genuary/60 bg-genuary-soft px-1.5 py-1 text-[11px] font-semibold leading-snug text-genuary-soft-foreground">
-                                                    {GENUARY.tribute.label}: {d.promptTribute.title}
+                                            {d.promptInMemoryOf && (
+                                                <span className="mt-1.5 block">
+                                                    <GenuaryInMemoryBadge
+                                                        name={d.promptInMemoryOf}
+                                                        size="sm"
+                                                    />
+                                                    <span className="sr-only">, </span>
+                                                </span>
+                                            )}
+                                            {d.promptAlsoAccepted && (
+                                                <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
+                                                    {alsoAcceptedLabel(d.promptAlsoAccepted)}
                                                     <span className="sr-only">, </span>
                                                 </p>
                                             )}
