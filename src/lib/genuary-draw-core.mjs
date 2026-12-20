@@ -11,6 +11,8 @@ import { createHash } from "node:crypto";
 export const GENUARY_YEAR = 2027;
 export const GENUARY_DAYS = 31;
 export const GENUARY_TAG = "genuary27";
+/** Event tags that enter a piece. Either one counts in full. */
+export const GENUARY_ENTRY_TAGS = Object.freeze(["genuary27", "genuary2027"]);
 export const GENUARY_MAX_WINS = 2;
 export const GENUARY_DAILY_PRIZE_TEZ = 31;
 export const GENUARY_WEEKLY_PRIZE_TEZ = 250;
@@ -238,8 +240,14 @@ export function cleanTagsCore(raw) {
     return out;
 }
 
+/** True when a single tag is one of the event tags (case-insensitive). */
+export function isGenuaryEntryTagCore(tag) {
+    return typeof tag === "string" && GENUARY_ENTRY_TAGS.includes(tag.trim().toLowerCase());
+}
+
+/** True when normalized TZIP-21 tags include `genuary27` or `genuary2027`. */
 export function hasGenuaryTagCore(rawTags) {
-    return cleanTagsCore(rawTags).some((t) => t.toLowerCase() === GENUARY_TAG);
+    return cleanTagsCore(rawTags).some(isGenuaryEntryTagCore);
 }
 
 /** SHA-256 hex digest of `${seed}:${day}` (UTF-8) and BigInt modulo index. */

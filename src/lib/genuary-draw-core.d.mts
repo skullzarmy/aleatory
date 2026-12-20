@@ -1,6 +1,7 @@
 export declare const GENUARY_YEAR: 2027;
 export declare const GENUARY_DAYS: 31;
 export declare const GENUARY_TAG: "genuary27";
+export declare const GENUARY_ENTRY_TAGS: readonly ["genuary27", "genuary2027"];
 export declare const GENUARY_MAX_WINS: 2;
 export declare const GENUARY_DAILY_PRIZE_TEZ: 31;
 export declare const GENUARY_WEEKLY_PRIZE_TEZ: 250;
@@ -165,6 +166,7 @@ export declare function genuaryEntryDayCore(
     windowStartIso?: string,
 ): number | null;
 export declare function cleanTagsCore(raw: unknown): string[];
+export declare function isGenuaryEntryTagCore(tag: unknown): boolean;
 export declare function hasGenuaryTagCore(rawTags: unknown): boolean;
 export declare function computeDigestAndIndex(
     seed: string,

@@ -10,6 +10,8 @@ import { formatTez } from "./utils";
 export const GENUARY_YEAR = 2027;
 export const GENUARY_DAYS = 31;
 export const GENUARY_TAG = "genuary27";
+/** Event tags that enter a piece. Either one counts in full; Studio adds `genuary27`. */
+export const GENUARY_ENTRY_TAGS = ["genuary27", "genuary2027"] as const;
 export const GENUARY_DAY_PREFIX = "day-";
 export const GENUARY_ROUTE = "/genuary";
 export const GENUARY_BANNER_DISMISS_KEY = "aleatory:genuary-2027-banner-dismissed";
@@ -176,8 +178,8 @@ export const GENUARY = {
 
     /** Studio hints for tags that mention Genuary without the entry tag. */
     studio: {
-        lookalikeToggleHint: `Your tags mention Genuary. Entries carry the tag ${GENUARY_TAG}, so tick the box above to add it.`,
-        lookalikeReminder: `Genuary entries carry the tag ${GENUARY_TAG}. Add it to your tags to enter this piece.`,
+        lookalikeToggleHint: `Your tags mention Genuary. Entries carry the tag genuary27 or genuary2027, so tick the box above to add one.`,
+        lookalikeReminder: `Genuary entries carry the tag genuary27 or genuary2027. Add one to your tags to enter this piece.`,
     },
 
     /** Public specs, partner handles, and follow URLs. */
@@ -301,7 +303,7 @@ export const GENUARY = {
             },
             {
                 number: "2",
-                title: `Add the tag ${GENUARY_TAG}. A day tag like day-01 is optional, for browsing.`,
+                title: `Add the tag ${GENUARY_TAG} or genuary2027. A day tag like day-01 is optional, for browsing.`,
                 body: "",
             },
             {
@@ -357,7 +359,7 @@ export const GENUARY = {
             {
                 id: "entry",
                 question: "What counts as an entry?",
-                answer: `Any generator published on ${BRAND.name} in January (UTC) with the ${GENUARY_TAG} tag. You can also add a day tag, like day-07, so entries are easy to browse. Which day a piece counts for is set by when it's published, as recorded on chain. Collaborations credit every confirmed creator. Generators on our blocklist don't count.`,
+                answer: `Any generator published on ${BRAND.name} in January (UTC) with the tag ${GENUARY_TAG} or genuary2027. You can also add a day tag, like day-07, so entries are easy to browse. Which day a piece counts for is set by when it's published, as recorded on chain. Collaborations credit every confirmed creator. Generators on our blocklist don't count.`,
                 link: {
                     label: "Read the entry spec",
                     href: "/docs/genuary-tags",
@@ -446,22 +448,24 @@ export function currentGenuaryDayTag(
     return formatDayTag(clock.day);
 }
 
-/** Returns true when normalized TZIP-21 tags include `genuary27` (case-insensitive, 10-tag cap). */
+/** True when one tag is an event tag, `genuary27` or `genuary2027` (case-insensitive). */
+export function isGenuaryEntryTag(tag: string): boolean {
+    return (GENUARY_ENTRY_TAGS as readonly string[]).includes(tag.trim().toLowerCase());
+}
+
+/** Returns true when normalized TZIP-21 tags include `genuary27` or `genuary2027` (case-insensitive, 10-tag cap). */
 export function hasGenuaryTag(rawTags: unknown): boolean {
-    return cleanTags(rawTags).some((t) => t.toLowerCase() === GENUARY_TAG);
+    return cleanTags(rawTags).some(isGenuaryEntryTag);
 }
 
 /**
- * True when the tags mention Genuary (e.g. `genuary2027`, `genuary`) but carry
- * no `genuary27`, the one tag that enters a piece. Studio uses it to point the
- * artist at the tag before they publish.
+ * True when the tags mention Genuary (e.g. `genuary`, `genuary2026`) but carry
+ * neither event tag. Studio uses it to point the artist at the tags before they
+ * publish.
  */
 export function hasGenuaryLookalikeTag(rawTags: unknown): boolean {
     const tags = cleanTags(rawTags);
-    return (
-        tags.some((t) => t.toLowerCase().includes("genuary")) &&
-        !tags.some((t) => t.toLowerCase() === GENUARY_TAG)
-    );
+    return tags.some((t) => t.toLowerCase().includes("genuary")) && !tags.some(isGenuaryEntryTag);
 }
 
 function resolveWindowStartMs(windowStartIso: string = GENUARY.startsAtIso): number {
@@ -504,7 +508,7 @@ export type GenuaryEntryResult =
 
 /**
  * Evaluates a generator for Genuary 2027 eligibility from chain state:
- * blocklist check, UTC seal day inside the 31-day window, and `genuary27` present at cutoff.
+ * blocklist check, UTC seal day inside the 31-day window, and `genuary27` or `genuary2027` present at cutoff.
  */
 export function evaluateGenuaryEntry(input: {
     address: string;
@@ -549,8 +553,9 @@ export function genuaryPrefillDay(
  * Applies the Studio "This is a Genuary 2027 entry" checkbox to a tag list.
  * Adds `genuary27` and the clamped UTC day tag (`day-01` before Day 1, `day-31`
  * after Day 31) when 2+ slots are free, `genuary27` alone when 1 slot is free,
- * and reports an error when all 10 slots are taken. Unchecking removes `genuary27`
- * and `addedDayTag` when supplied.
+ * and reports an error when all 10 slots are taken. A draft that already carries
+ * `genuary2027` counts as entered. Unchecking removes both event tags and
+ * `addedDayTag` when supplied.
  */
 export function applyGenuaryPrefill(
     existingTags: readonly string[],
@@ -566,7 +571,7 @@ export function applyGenuaryPrefill(
         return {
             tags: current.filter((t) => {
                 const l = t.trim().toLowerCase();
-                return l !== GENUARY_TAG && (dropDay === null || l !== dropDay);
+                return !isGenuaryEntryTag(l) && (dropDay === null || l !== dropDay);
             }),
             addedDayTag: null,
             error: null,
@@ -576,7 +581,7 @@ export function applyGenuaryPrefill(
     const lower = new Set(current.map((t) => t.trim().toLowerCase()));
     const dayTag = formatDayTag(genuaryPrefillDay(now, windowStartIso));
 
-    if (lower.has(GENUARY_TAG)) {
+    if (GENUARY_ENTRY_TAGS.some((t) => lower.has(t))) {
         if (!lower.has(dayTag) && current.length < maxTags) {
             return { tags: [...current, dayTag], addedDayTag: dayTag, error: null };
         }
@@ -605,7 +610,7 @@ export function applyGenuaryPrefill(
  */
 export function parseGenuaryDay(rawTags: unknown): number | null {
     const tags = cleanTags(rawTags).map((t) => t.toLowerCase());
-    if (!tags.includes(GENUARY_TAG)) return null;
+    if (!tags.some(isGenuaryEntryTag)) return null;
 
     let lowest: number | null = null;
     for (const tag of tags) {
