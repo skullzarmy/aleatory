@@ -20,6 +20,8 @@ import {
 import {
     getRevealedThemeTitles,
     getThemesPublished,
+    isRecord,
+    parseDayKey,
     readThemesFromFile,
     setThemesPublishedForTesting,
     type StoredPrompt,
@@ -457,16 +459,6 @@ function parseMaybeJson(raw: unknown, key: string): unknown {
         warnMalformedOnce(key, err instanceof Error ? err.message : "invalid JSON");
         return null;
     }
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-    return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-function parseDayKey(raw: string): number | null {
-    if (!/^\d{1,2}$/.test(raw)) return null;
-    const n = Number.parseInt(raw, 10);
-    return n >= 1 && n <= GENUARY_DAYS ? n : null;
 }
 
 /**

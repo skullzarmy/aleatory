@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { POST as revalidatePost } from "../app/api/revalidate/route";
 import { lineForPath } from "./lines";
-import { setThemesPublishedForTesting } from "./genuary-store";
+import { setThemesPublishedForTesting } from "./genuary-themes";
 import {
     HOME_COPY,
     countMintsLast24h,

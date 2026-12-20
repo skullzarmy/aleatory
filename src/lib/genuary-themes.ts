@@ -3,6 +3,7 @@
  * Kept separate from `genuary-store.ts` so callers like `home.ts` never pull
  * `@upstash/redis` into client bundles.
  */
+import { GENUARY_DAYS } from "./genuary";
 import themesJson from "./genuary-themes.json";
 
 export interface StoredPromptTribute {
@@ -16,8 +17,6 @@ export interface StoredPrompt {
     readonly tribute?: StoredPromptTribute;
 }
 
-const GENUARY_DAYS = 31;
-
 let themesPublishedOverride: boolean | null = null;
 
 /** Test hook to override the `published` flag from `genuary-themes.json`. */
@@ -25,7 +24,7 @@ export function setThemesPublishedForTesting(published: boolean | null): void {
     themesPublishedOverride = published;
 }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
+export function isRecord(v: unknown): v is Record<string, unknown> {
     return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
