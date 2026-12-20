@@ -16,7 +16,7 @@ export const metadata: Metadata = {
         "Official rules for the Genuary 2027 Collector's Cup on Aleatory: 400 tez to the collector with the highest qualifying spend on Genuary pieces in January 2027, sponsored by FAFOlab and administered by Aleatory.",
 };
 
-const RULES_AS_OF = "December 18, 2026";
+const RULES_AS_OF = "December 20, 2026";
 
 export default function GenuaryCupRulesPage() {
     if (!isCupVisible()) notFound();

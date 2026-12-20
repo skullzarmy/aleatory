@@ -1421,7 +1421,7 @@ async function run() {
             process.env.GENUARY_REHEARSAL_START = "2026-12-20";
             const html = renderToStaticMarkup(createElement(GenuaryCupRulesPage));
             assert.ok(html.includes("Collector&#x27;s Cup Official Rules"));
-            assert.ok(html.includes("Last updated December 18, 2026"));
+            assert.ok(html.includes("Last updated December 20, 2026"));
 
             const expectedHeadings = [
                 "1. Sponsor and administrator",
