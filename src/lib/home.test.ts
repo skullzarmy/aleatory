@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { POST as revalidatePost } from "../app/api/revalidate/route";
 import { lineForPath } from "./lines";
+import { setThemesPublishedForTesting } from "./genuary-store";
 import {
     HOME_COPY,
     countMintsLast24h,
@@ -210,6 +211,19 @@ test("getGenuaryStrip returns right copy for December, January (with/without pro
     });
     assert.ok(janPrompt);
     assert.equal(janPrompt.text, "Genuary day 4: Black on black. Make something today.");
+
+    try {
+        const janFromFile = getGenuaryStrip(new Date("2027-01-01T12:00:00Z"));
+        assert.ok(janFromFile);
+        assert.equal(janFromFile.text, "Genuary day 1: No AI could do this. Make something today.");
+
+        setThemesPublishedForTesting(false);
+        const janHidden = getGenuaryStrip(new Date("2027-01-01T12:00:00Z"));
+        assert.ok(janHidden);
+        assert.equal(janHidden.text, "Genuary day 1 is live. Make something today.");
+    } finally {
+        setThemesPublishedForTesting(null);
+    }
 
     assert.equal(getGenuaryStrip(new Date("2027-02-01T00:00:00Z")), null);
     assert.equal(getGenuaryStrip(new Date("2026-07-15T12:00:00Z")), null);

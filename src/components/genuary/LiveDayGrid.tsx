@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { GENUARY_DAYS } from "@/lib/genuary";
+import { GENUARY, GENUARY_DAYS } from "@/lib/genuary";
 
 export interface LiveDayCardData {
     readonly day: number;
@@ -120,7 +120,7 @@ export function LiveDayGrid({
                                             </p>
                                             {d.promptTribute && (
                                                 <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
-                                                    Tribute: {d.promptTribute.title}
+                                                    {GENUARY.tribute.short}: {d.promptTribute.title}
                                                     <span className="sr-only">, </span>
                                                 </p>
                                             )}

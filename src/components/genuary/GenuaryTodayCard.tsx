@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowRight } from "lucide-react";
-import { GENUARY } from "@/lib/genuary";
+import { GenuaryTributeLines } from "./GenuaryTributeLines";
 
 function formatRemaining(targetMs: number, nowMs: number): { hours: number; minutes: number } {
     const diff = Math.max(0, targetMs - nowMs);
@@ -75,15 +75,11 @@ export function GenuaryTodayCard({
                 )}
 
                 {promptTribute && (
-                    <>
-                        <p className="mt-2 text-sm text-muted-foreground sm:text-base">
-                            {GENUARY.tribute.label}: {promptTribute.title}
-                        </p>
-                        <p className="mt-1 text-sm text-muted-foreground sm:text-base">
-                            {promptTribute.note}{" "}
-                            {GENUARY.tribute.eitherCounts.replace("{day}", String(day))}
-                        </p>
-                    </>
+                    <GenuaryTributeLines
+                        tribute={promptTribute}
+                        day={day}
+                        textClassName="text-sm text-muted-foreground sm:text-base"
+                    />
                 )}
 
                 <div className="mt-6 flex flex-wrap items-center gap-3">

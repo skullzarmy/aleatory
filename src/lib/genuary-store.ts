@@ -311,7 +311,6 @@ export interface PublicChangeEntry {
         | "pick.decline"
         | "payout.record"
         | "payout.resolve"
-        | "prompts.publish"
         | "cup.ineligible.add"
         | "cup.ineligible.remove"
         | "cup.link"
@@ -962,6 +961,15 @@ function readThemesFromFile(): Record<number, StoredPrompt> {
 
 export function getThemesPublished(): boolean {
     return themesPublishedOverride ?? Boolean(themesJson.published);
+}
+
+export function getRevealedThemeTitles(): Readonly<Record<number, string>> {
+    if (!getThemesPublished()) return {};
+    const out: Record<number, string> = {};
+    for (const [day, prompt] of Object.entries(readThemesFromFile())) {
+        out[Number(day)] = prompt.title;
+    }
+    return out;
 }
 
 export async function getAllPrompts(): Promise<Record<number, StoredPrompt>> {
@@ -1664,7 +1672,6 @@ const PUBLIC_ACTIONS = new Set([
     "pick.decline",
     "payout.record",
     "payout.resolve",
-    "prompts.publish",
     "cup.ineligible.add",
     "cup.ineligible.remove",
     "cup.link",
@@ -1825,13 +1832,6 @@ export async function getPublicChangesLog(): Promise<PublicChangeEntry[]> {
                 target: item.target,
                 summary: `Resolved ${item.target} payout (${outcome})`,
                 detail: reason ? `Reason: ${reason}` : undefined,
-            });
-        } else if (item.action === "prompts.publish") {
-            out.push({
-                at: item.at,
-                action: "prompts.publish",
-                target: "All 31 themes",
-                summary: "Published all 31 Genuary 2027 themes",
             });
         } else if (item.action === "cup.ineligible.add") {
             const reason = typeof after?.reason === "string" ? after.reason : undefined;

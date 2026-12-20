@@ -24,7 +24,6 @@ const ACTION_LABEL: Record<string, string> = {
     "pick.decline": "Grand prize declined",
     "payout.record": "Payout confirmed",
     "payout.resolve": "Payout resolved",
-    "prompts.publish": "Themes published",
     "cup.ineligible.add": "Cup ineligible added",
     "cup.ineligible.remove": "Cup ineligible removed",
     "cup.link": "Wallets linked",

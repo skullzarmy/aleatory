@@ -12,6 +12,7 @@ import { DayGrid } from "@/components/genuary/DayGrid";
 import { GenuaryFaq } from "@/components/genuary/GenuaryFaq";
 import { GenuaryHero } from "@/components/genuary/GenuaryHero";
 import { GenuaryClosingCard, GenuaryTodayCard } from "@/components/genuary/GenuaryTodayCard";
+import { GenuaryTributeLines } from "@/components/genuary/GenuaryTributeLines";
 import { HowToEnter } from "@/components/genuary/HowToEnter";
 import { LiveDayGrid, type LiveDayCardData } from "@/components/genuary/LiveDayGrid";
 import { ParticipationTracker } from "@/components/genuary/ParticipationTracker";
@@ -300,18 +301,11 @@ export default async function GenuaryPage({
                             </p>
                         )}
                         {selectedPrompt?.tribute && (
-                            <>
-                                <p className="mt-1 text-sm text-muted-foreground">
-                                    {GENUARY.tribute.label}: {selectedPrompt.tribute.title}
-                                </p>
-                                <p className="mt-0.5 text-sm text-muted-foreground">
-                                    {selectedPrompt.tribute.note}{" "}
-                                    {GENUARY.tribute.eitherCounts.replace(
-                                        "{day}",
-                                        String(selectedDay),
-                                    )}
-                                </p>
-                            </>
+                            <GenuaryTributeLines
+                                tribute={selectedPrompt.tribute}
+                                day={selectedDay}
+                                textClassName="text-sm text-muted-foreground"
+                            />
                         )}
                     </div>
                     <Link
@@ -645,7 +639,7 @@ function PreEventPromptsSection({
                                                 ·
                                             </span>
                                             <span className="text-xs text-muted-foreground">
-                                                Tribute: {p.tribute.title}
+                                                {GENUARY.tribute.short}: {p.tribute.title}
                                             </span>
                                         </>
                                     )}

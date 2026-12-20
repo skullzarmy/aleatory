@@ -68,7 +68,6 @@ import {
     getJurors,
     getPayoutWalletAddress,
     getPayoutWalletConfig,
-    getRevealedPrompts,
     getThemesPublished,
     markIneligibleRemoved,
     mutateDayFreeEntries,
@@ -1619,17 +1618,15 @@ async function run() {
                 title: "No AI could do this",
                 tribute: {
                     title: "One color, one shape",
-                    note: "Honoring Piero's prompt that opened Genuary 2026.",
+                    note: "In memory of Piero, whose prompt opened Genuary 2026.",
                 },
             });
             assert.equal(prompts[22]?.title, "Things I don\u2019t understand");
 
             assert.equal(getThemesPublished(), true);
-            assert.equal(Object.keys(await getRevealedPrompts()).length, 31);
 
             setThemesPublishedForTesting(false);
             assert.equal(getThemesPublished(), false);
-            assert.deepEqual(await getRevealedPrompts(), {});
 
             assert.equal(existsSync("src/app/api/genuary/prompts/route.ts"), false);
             assert.equal(existsSync("src/app/api/genuary/prompts/publish/route.ts"), false);

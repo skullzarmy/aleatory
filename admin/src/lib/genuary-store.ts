@@ -976,11 +976,6 @@ export async function getAllPrompts(): Promise<Record<number, StoredPrompt>> {
     return readThemesFromFile();
 }
 
-export async function getRevealedPrompts(_now?: Date): Promise<Record<number, StoredPrompt>> {
-    if (!getThemesPublished()) return {};
-    return readThemesFromFile();
-}
-
 function parseDayFreeEntries(v: unknown): StoredDayFreeEntries {
     if (!isRecord(v)) return { entries: [] };
     const list = Array.isArray(v.entries)
