@@ -247,6 +247,53 @@ export async function executeAtomicCloseDay(
     }
 }
 
+/** Actor recorded in the audit log when the scheduler closes a day. */
+export const AUTO_CLOSE_ACTOR = "auto-close";
+
+/**
+ * How long after a day's 00:00 UTC cutoff the scheduler waits before closing
+ * it, so free entries emailed before the cutoff can still be logged. Results
+ * still land inside the hour.
+ */
+export const AUTO_CLOSE_GRACE_MS = 45 * 60 * 1000;
+
+export interface CloseDueDaysResult {
+    /** Days this run closed, in order. */
+    readonly closed: number[];
+    /** First due day still open when the run stopped, and why (e.g. cutoff block settling). */
+    readonly pending: { readonly day: number; readonly reason: string } | null;
+}
+
+/**
+ * Closes every day whose UTC cutoff passed at least `AUTO_CLOSE_GRACE_MS` ago
+ * and that has no draw yet, in order, through `executeAtomicCloseDay`. Safe to run on a schedule and beside
+ * a manual close: a closed day is skipped, and the atomic close refuses a
+ * second close of the same day. Stops at the first day that can't close yet
+ * (cutoff block still settling, chain scan failure) so the next run retries.
+ */
+export async function closeDueDays(
+    actor: string = AUTO_CLOSE_ACTOR,
+    deps: AtomicCloseDeps = {},
+    graceMs: number = AUTO_CLOSE_GRACE_MS,
+): Promise<CloseDueDaysResult> {
+    const now = (deps.now ?? getGenuaryNow)();
+    const windowStartIso = getGenuaryWindowStartIso();
+    const results = await getAllDrawResults();
+    const closed: number[] = [];
+    for (let day = 1; day <= 31; day++) {
+        if (results[day]) continue;
+        if (now.getTime() < Date.parse(dayCutoffIso(day, windowStartIso)) + graceMs) break;
+        try {
+            await executeAtomicCloseDay(day, actor, deps);
+            closed.push(day);
+        } catch (err) {
+            const reason = err instanceof Error ? err.message : String(err);
+            return { closed, pending: { day, reason } };
+        }
+    }
+    return { closed, pending: null };
+}
+
 export interface PayoutOpDeps {
     scanChain?: (force?: boolean) => Promise<ChainScanSnapshot>;
     verifyOnChain?: typeof verifyPayoutOperationOnChain;

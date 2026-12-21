@@ -6,11 +6,15 @@ import { ArrowDown, ArrowRight } from "lucide-react";
 import { GENUARY } from "@/lib/genuary";
 import { GenuaryInMemoryBadge } from "./GenuaryTribute";
 
-function formatRemaining(targetMs: number, nowMs: number): { hours: number; minutes: number } {
+function formatRemaining(
+    targetMs: number,
+    nowMs: number,
+): { hours: number; minutes: number; seconds: number } {
     const diff = Math.max(0, targetMs - nowMs);
     const hours = Math.floor(diff / 3_600_000);
     const minutes = Math.floor((diff % 3_600_000) / 60_000);
-    return { hours, minutes };
+    const seconds = Math.floor((diff % 60_000) / 1000);
+    return { hours, minutes, seconds };
 }
 
 /**
@@ -45,12 +49,21 @@ export function GenuaryTodayCard({
 
     useEffect(() => {
         const offsetMs = Date.parse(initialNowIso) - Date.now();
-        const tick = () => setRemaining(formatRemaining(targetMs, Date.now() + offsetMs));
-        const id = window.setInterval(tick, 30_000);
-        return () => window.clearInterval(id);
+        // Every second in the final hour so the seconds count down; every 30 seconds before.
+        let id = 0;
+        const tick = () => {
+            const nowMs = Date.now() + offsetMs;
+            setRemaining(formatRemaining(targetMs, nowMs));
+            id = window.setTimeout(tick, targetMs - nowMs <= 3_600_000 ? 1_000 : 30_000);
+        };
+        tick();
+        return () => window.clearTimeout(id);
     }, [targetMs, initialNowIso]);
 
-    const countdownText = `Day ${day} closes in ${remaining.hours}h ${remaining.minutes}m (UTC)`;
+    const countdownText =
+        remaining.hours === 0
+            ? `Day ${day} closes in ${remaining.minutes}m ${remaining.seconds}s (UTC)`
+            : `Day ${day} closes in ${remaining.hours}h ${remaining.minutes}m (UTC)`;
 
     return (
         <section

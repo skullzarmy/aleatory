@@ -2,7 +2,7 @@
  * Genuary 2027 participation & streak calculation, plus server-side resolution
  * of `.tez` and `hack.tez` names to Tezos wallet addresses.
  */
-import { GENUARY_DAYS, getGenuaryClockState } from "./genuary";
+import { GENUARY, GENUARY_DAYS, getGenuaryClockState } from "./genuary";
 import { isTezosWalletAddress } from "./genuary-draw-core.mjs";
 
 export interface ParticipationSummary {
@@ -23,13 +23,15 @@ export function isTezosDomainName(input: string): boolean {
 
 /**
  * Computes days entered, current streak (ending today, or yesterday while today
- * is still open), and longest streak across Jan 1..31, 2027 (UTC).
+ * is still open), and longest streak across the event's 31 UTC days. Pass the
+ * event's window start so a rehearsal window reads its own days.
  */
 export function computeParticipation(
     address: string,
     days: Iterable<number>,
     nowMs: number = Date.now(),
     resolvedFrom?: string,
+    windowStartIso: string = GENUARY.startsAtIso,
 ): ParticipationSummary {
     const daySet = new Set<number>();
     for (const d of days) {
@@ -55,7 +57,7 @@ export function computeParticipation(
 
     // Current streak: during January, ends on today if entered, otherwise yesterday
     // while today is still open. After January, ends on Day 31. Before January, 0.
-    const clock = getGenuaryClockState(nowMs);
+    const clock = getGenuaryClockState(nowMs, windowStartIso);
     let currentStreak = 0;
     if (clock.phase === "live") {
         let cursor = daySet.has(clock.day) ? clock.day : clock.day - 1;

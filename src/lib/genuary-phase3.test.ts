@@ -470,6 +470,13 @@ async function run() {
         assert.equal(p2.currentStreak, 1);
         assert.equal(p2.longestStreak, 3);
 
+        // A rehearsal window reads its own days: Day 1 entered on Day 1 is a streak of 1.
+        const rehearsalStart = "2026-12-20T00:00:00Z";
+        const rehearsalDay1 = Date.parse("2026-12-20T19:00:00Z");
+        const p3 = computeParticipation(W1, [1], rehearsalDay1, undefined, rehearsalStart);
+        assert.equal(p3.currentStreak, 1);
+        assert.equal(computeParticipation(W1, [1], rehearsalDay1).currentStreak, 0);
+
         // Domain validation accepts .tez and hack.tez
         assert.equal(isTezosDomainName("alice.tez"), true);
         assert.equal(isTezosDomainName("alice.hack.tez"), true);

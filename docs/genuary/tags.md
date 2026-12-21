@@ -4,7 +4,7 @@ How entries are counted for **Genuary 2027 on Aleatory** (Jan 1 to 31, 2027, UTC
 
 ## The tag
 
-An entry is a generator published on Aleatory with the tag `genuary27` in its TZIP-21 metadata.
+An entry is a generator published on Aleatory with the tag `genuary27` or `genuary2027` in its TZIP-21 metadata. Either tag counts in full.
 
 ```json
 ["genuary27"]
@@ -18,13 +18,13 @@ A piece counts for the **UTC date of the block that sealed its code**. For most 
 
 - Day N runs from Jan N 00:00:00 to 23:59:59 UTC. Its cutoff is Jan N+1 00:00:00 UTC (Feb 1 for Day 31).
 - The window opens at 2027-01-01 00:00:00 UTC and closes at 2027-02-01 00:00:00 UTC. Pieces sealed outside it aren't entries.
-- `genuary27` must be on the piece at its day's cutoff block. Adding it later doesn't enter it.
+- The event tag must be on the piece at its day's cutoff block. Adding it later doesn't enter it.
 - Each piece counts once, for its day. Changing tags later doesn't move it or enter it again.
 - Generators on Aleatory's published blocklist ([/genuary/blocklist.json](https://aleatory.art/genuary/blocklist.json)) aren't entries.
 
 ## Matching
 
-Tags are matched after `cleanTags` in provider/metadata.ts: trimmed, truncated to 32 Unicode code points, deduplicated case-insensitively, and capped at 10 per generator. `genuary27` matches case-insensitively.
+Tags are matched after `cleanTags` in provider/metadata.ts: trimmed, truncated to 32 Unicode code points, deduplicated case-insensitively, and capped at 10 per generator. `genuary27` and `genuary2027` match case-insensitively.
 
 ## Entrants and collaborations
 

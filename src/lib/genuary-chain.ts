@@ -220,6 +220,8 @@ async function fetchCreatorsAtLevel(
 
 interface RawGenuaryCandidates {
     factories: string[];
+    /** True when a factory's generator list failed to load; never cached. */
+    partial?: boolean;
     candidates: Array<{
         address: string;
         name: string;
@@ -232,7 +234,7 @@ interface RawGenuaryCandidates {
 }
 
 function entriesCacheKey(windowStartIso: string): string {
-    return `genuary:entries:all:${windowStartIso}`;
+    return `genuary:entries:v2:${windowStartIso}`;
 }
 
 function buildSnapshotFromCandidates(
@@ -322,8 +324,14 @@ export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
                 const factories = [...new Set(await allFactories())];
                 if (factories.length === 0) return { factories: [], candidates: [] };
 
+                let partial = false;
                 const pages = await Promise.all(
-                    factories.map((f) => fetchGenerators(f).catch(() => [])),
+                    factories.map((f) =>
+                        fetchGenerators(f).catch(() => {
+                            partial = true;
+                            return [] as TzktContract[];
+                        }),
+                    ),
                 );
                 const byAddress = new Map<string, TzktContract>();
                 for (const c of pages.flat()) {
@@ -353,7 +361,7 @@ export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
                     );
 
                 if (sealedInJan.length === 0) {
-                    return { factories, candidates: [] };
+                    return { factories, candidates: [], partial };
                 }
 
                 // Resolve cutoff blocks once per distinct day present.
@@ -386,9 +394,15 @@ export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
                     },
                 );
 
-                return { factories, candidates };
+                return { factories, candidates, partial };
             },
-            { freshMs: 60_000, l1Ms: 30_000, redisTtlSec: 3_600 },
+            {
+                freshMs: 60_000,
+                l1Ms: 30_000,
+                redisTtlSec: 3_600,
+                // A scan that lost a factory's generator list must not be served as the event's entries.
+                staleOk: (data) => !data.partial,
+            },
         ),
     ]);
 

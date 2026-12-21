@@ -174,6 +174,8 @@ export default function GenuaryRulesPage() {
                                 <li>
                                     (b) it carries the tag{" "}
                                     <code className="font-mono text-foreground">{GENUARY_TAG}</code>{" "}
+                                    or{" "}
+                                    <code className="font-mono text-foreground">genuary2027</code>{" "}
                                     in its metadata at the Day N Cutoff block, matched as described
                                     in the entry specification at{" "}
                                     <Link href="/docs/genuary-tags" className={RULES_LINK_CLASS}>

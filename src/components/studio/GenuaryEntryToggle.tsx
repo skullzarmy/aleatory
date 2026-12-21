@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { GENUARY, applyGenuaryPrefill, genuaryPrefillDay, hasGenuaryTag } from "@/lib/genuary";
+import {
+    GENUARY,
+    applyGenuaryPrefill,
+    genuaryPrefillDay,
+    hasGenuaryLookalikeTag,
+    hasGenuaryTag,
+} from "@/lib/genuary";
 
 interface ClientGenuaryClock {
     readonly windowStartIso: string;
@@ -132,6 +138,11 @@ export function GenuaryEntryToggle({
                 Your piece counts for the UTC day you publish it.
                 {utc ? ` It's Day ${utc.day} in UTC right now (${utc.hhmm} UTC).` : ""}
             </p>
+            {!checked && hasGenuaryLookalikeTag(tags) && (
+                <p className="text-xs font-medium text-genuary">
+                    {GENUARY.studio.lookalikeToggleHint}
+                </p>
+            )}
             {slotError && (
                 <p role="alert" className="text-xs font-medium text-destructive">
                     {slotError}
@@ -163,6 +174,14 @@ export function GenuaryEntryReminder({ tags }: { tags: readonly string[] | undef
             cancelled = true;
         };
     }, []);
+
+    if (hasGenuaryLookalikeTag(tags)) {
+        return (
+            <aside className="rounded-lg border border-genuary/40 bg-genuary-soft/60 px-3.5 py-2.5 text-xs leading-relaxed text-foreground">
+                {GENUARY.studio.lookalikeReminder}
+            </aside>
+        );
+    }
 
     if (!hasGenuaryTag(tags)) return null;
 

@@ -20,9 +20,12 @@ import {
     genuaryEntryDay,
     getGenuaryAwardsForWindow,
     getGenuaryClockState,
+    hasGenuaryLookalikeTag,
     hasGenuaryTag,
+    GENUARY_ENTRY_TAGS,
     parseGenuaryDay,
 } from "./genuary";
+import { GENUARY_ENTRY_TAGS as CORE_ENTRY_TAGS, hasGenuaryTagCore } from "./genuary-draw-core.mjs";
 import {
     buildHeroSketch,
     dayArtSeed,
@@ -159,7 +162,7 @@ test("copy constraints: hero <= 20 words, no jargon above FAQ, no em dashes", ()
     assert.ok(!/\bfinale\b/i.test(allGenuaryCopy), "Genuary copy must use grand prize");
     assert.equal(
         GENUARY.howToEnter.steps[1].title,
-        "Add the tag genuary27. A day tag like day-01 is optional, for browsing.",
+        "Add the tag genuary27 or genuary2027. A day tag like day-01 is optional, for browsing.",
     );
     assert.deepEqual([...GENUARY.howToEnter.exampleTags], [GENUARY_TAG, "day-01"]);
     assert.equal(GENUARY.howToEnter.exampleLabel, "Your tags");
@@ -208,11 +211,33 @@ test("genuaryEntryDay enforces UTC seal-day boundaries on Dec 31, Jan 1, Jan 31,
     assert.equal(genuaryEntryDay("not-a-date"), null);
 });
 
+test("hasGenuaryLookalikeTag flags Genuary tags that leave out genuary27", () => {
+    assert.equal(hasGenuaryLookalikeTag(["genuary", "2027"]), true);
+    assert.equal(hasGenuaryLookalikeTag(["genuary2027", "genuary", "2027"]), false);
+    assert.equal(hasGenuaryLookalikeTag(["Genuary"]), true);
+    assert.equal(hasGenuaryLookalikeTag(["genuary27", "genuary2027"]), false);
+    assert.equal(hasGenuaryLookalikeTag(["generative"]), false);
+    assert.equal(hasGenuaryLookalikeTag(undefined), false);
+});
+
 test("hasGenuaryTag normalizes case, whitespace, and enforces the 10-tag ceiling", () => {
     assert.equal(hasGenuaryTag(["genuary27"]), true);
     assert.equal(hasGenuaryTag(["  GENUARY27  "]), true);
     assert.equal(hasGenuaryTag(["art", "GeNuArY27", "tezos"]), true);
     assert.equal(hasGenuaryTag(["day-01"]), false);
+    assert.equal(hasGenuaryTag(["genuary2027"]), true);
+    assert.equal(hasGenuaryTag(["  GENUARY2027 "]), true);
+    assert.equal(hasGenuaryTag(["genuary", "2027"]), false);
+    assert.deepEqual([...GENUARY_ENTRY_TAGS], [...CORE_ENTRY_TAGS]);
+    assert.equal(hasGenuaryTagCore(["genuary2027"]), true);
+    assert.equal(hasGenuaryTagCore(["Genuary27"]), true);
+    assert.equal(hasGenuaryTagCore(["genuary"]), false);
+    assert.equal(parseGenuaryDay(["genuary2027", "day-04"]), 4);
+    assert.deepEqual(
+        applyGenuaryPrefill(["genuary2027", "day-04"], false, new Date("2027-01-04T12:00:00Z"))
+            .tags,
+        ["day-04"],
+    );
     assert.equal(hasGenuaryTag(null), false);
     const overflowing = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10", GENUARY_TAG];
     assert.equal(hasGenuaryTag(overflowing), false);
@@ -393,7 +418,7 @@ test("rehearsal window shifts day cutoffs, entry days, clock state, and award sc
 
 test("getGenuaryClockState handles before, live, and after January 2027 UTC", () => {
     const before = getGenuaryClockState(Date.parse("2026-12-30T22:45:00Z"));
-    assert.deepEqual(before, { phase: "before", days: 1, hours: 1, minutes: 15 });
+    assert.deepEqual(before, { phase: "before", days: 1, hours: 1, minutes: 15, seconds: 0 });
 
     const day1 = getGenuaryClockState(Date.parse("2027-01-01T00:00:00Z"));
     assert.deepEqual(day1, { phase: "live", day: 1 });
