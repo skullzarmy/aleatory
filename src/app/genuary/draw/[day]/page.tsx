@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { AccountLink } from "@/components/account/AccountLink";
 import { GenuaryInMemoryBadge } from "@/components/genuary/GenuaryTribute";
-import { tzktLink } from "@/lib/config";
 import { GENUARY, GENUARY_DAYS, dayCutoffIso } from "@/lib/genuary";
 import {
     getDrawResult,
@@ -31,7 +30,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
     if (!day) return { title: "Draw not found" };
     return {
         title: `Genuary 2027 · Day ${day} Draw`,
-        description: `Daily random draw record for Genuary 2027 Day ${day} on Aleatory.`,
+        description: `Daily draw record for Genuary 2027 Day ${day} on Aleatory.`,
         alternates: { canonical: `/genuary/draw/${day}` },
     };
 }
@@ -102,7 +101,10 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                             This day is still open. The draw closes after the UTC cutoff ({cutoff}).
                         </p>
                     ) : (
-                        <p>The winner appears here once the day&apos;s draw is recorded.</p>
+                        <p>
+                            Draw result coming soon. The winner will be posted here once the draw is
+                            recorded.
+                        </p>
                     )}
                 </div>
             ) : (
@@ -118,13 +120,15 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                         >
                             Result
                         </h2>
-                        {result.winner ? (
+                        {result.winner !== null ? (
                             <div className="mt-3 space-y-2">
                                 <div className="flex flex-wrap items-center gap-3 text-base font-semibold text-foreground">
                                     <AccountLink address={result.winner} withAvatar />
-                                    <span className="rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-xs font-medium text-foreground">
-                                        {result.winnerSource}
-                                    </span>
+                                    {result.winnerSource && (
+                                        <span className="rounded border border-border bg-muted/60 px-2 py-0.5 font-mono text-xs font-medium text-foreground">
+                                            {result.winnerSource}
+                                        </span>
+                                    )}
                                 </div>
                                 {result.winnerGenerator && (
                                     <p className="text-sm text-muted-foreground">
@@ -137,9 +141,11 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                                         </Link>
                                     </p>
                                 )}
-                                <p className="font-mono text-xs text-muted-foreground">
-                                    Index {result.index} of {result.eligible.length} eligible
-                                </p>
+                                {result.recordedAt && (
+                                    <p className="font-mono text-xs text-muted-foreground">
+                                        Recorded: {result.recordedAt}
+                                    </p>
+                                )}
                                 {result.forfeit && (
                                     <div
                                         role="status"
@@ -163,204 +169,201 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                                 )}
                             </div>
                         ) : (
-                            <p className="mt-3 text-sm text-foreground">
-                                No eligible entrants. Prize rolled into{" "}
-                                {result.rolledTo?.kind === "grand"
-                                    ? "the grand prize"
-                                    : `Day ${result.rolledTo?.day ?? day + 1}`}
-                                .
-                            </p>
+                            <div className="mt-3 space-y-2">
+                                <p className="text-sm text-foreground">
+                                    No eligible entrants. Prize rolled into{" "}
+                                    {result.rolledTo.kind === "grand"
+                                        ? "the grand prize"
+                                        : `Day ${result.rolledTo.day}`}
+                                    .
+                                </p>
+                                {result.recordedAt && (
+                                    <p className="font-mono text-xs text-muted-foreground">
+                                        Recorded: {result.recordedAt}
+                                    </p>
+                                )}
+                            </div>
                         )}
                     </section>
 
-                    {/* Seed block & digest */}
-                    <section
-                        aria-labelledby="draw-seed-heading"
-                        className="rounded-xl border border-border bg-card-background p-6"
-                    >
-                        <h2
-                            id="draw-seed-heading"
-                            className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                    {/* Optional entrants */}
+                    {result.entrants !== undefined && (
+                        <section
+                            aria-labelledby="draw-entrants-heading"
+                            className="rounded-xl border border-border bg-card-background p-6"
                         >
-                            Seed and computation
-                        </h2>
-                        <dl className="mt-4 space-y-3 text-sm">
-                            <div className="grid grid-cols-1 gap-1 sm:grid-cols-[160px_1fr]">
-                                <dt className="font-medium text-muted-foreground">Seed block</dt>
-                                <dd className="font-mono text-foreground">
-                                    <a
-                                        href={tzktLink(result.seedBlock.hash)}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="inline-flex items-center gap-1 break-all underline underline-offset-4 hover:text-genuary"
-                                    >
-                                        Level {result.seedBlock.level} ({result.seedBlock.hash})
-                                        <ArrowUpRight
-                                            className="h-3.5 w-3.5 shrink-0"
-                                            aria-hidden
-                                        />
-                                    </a>
-                                </dd>
-                            </div>
-                            <div className="grid grid-cols-1 gap-1 sm:grid-cols-[160px_1fr]">
-                                <dt className="font-medium text-muted-foreground">Block time</dt>
-                                <dd className="font-mono text-foreground">
-                                    {result.seedBlock.timestamp}
-                                </dd>
-                            </div>
-                            <div className="grid grid-cols-1 gap-1 sm:grid-cols-[160px_1fr]">
-                                <dt className="font-medium text-muted-foreground">SHA-256 input</dt>
-                                <dd className="break-all font-mono text-xs text-foreground">
-                                    {result.seedBlock.hash}:{result.day}
-                                </dd>
-                            </div>
-                            <div className="grid grid-cols-1 gap-1 sm:grid-cols-[160px_1fr]">
-                                <dt className="font-medium text-muted-foreground">
-                                    SHA-256 digest
-                                </dt>
-                                <dd className="break-all font-mono text-xs text-foreground">
-                                    {result.digest}
-                                </dd>
-                            </div>
-                            <div className="grid grid-cols-1 gap-1 sm:grid-cols-[160px_1fr]">
-                                <dt className="font-medium text-muted-foreground">Winner index</dt>
-                                <dd className="font-mono text-foreground">
-                                    {result.index === null
-                                        ? "n/a (0 eligible)"
-                                        : `${result.index} (BigInt("0x" + digest) % ${result.eligible.length})`}
-                                </dd>
-                            </div>
-                            <div className="grid grid-cols-1 gap-1 sm:grid-cols-[160px_1fr]">
-                                <dt className="font-medium text-muted-foreground">
-                                    Free entries JSON
-                                </dt>
-                                <dd className="font-mono text-xs">
-                                    <a
-                                        href={`/genuary/draw/${day}/free-entries.json`}
-                                        className="text-genuary underline underline-offset-4 hover:opacity-80"
-                                    >
-                                        /genuary/draw/{day}/free-entries.json
-                                    </a>
-                                </dd>
-                            </div>
-                        </dl>
-                    </section>
-
-                    {/* Entrants */}
-                    <section
-                        aria-labelledby="draw-entrants-heading"
-                        className="rounded-xl border border-border bg-card-background p-6"
-                    >
-                        <h2
-                            id="draw-entrants-heading"
-                            className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-                        >
-                            All entrants ({result.entrants.length})
-                        </h2>
-                        {result.entrants.length === 0 ? (
-                            <p className="mt-3 text-sm text-muted-foreground">No entrants.</p>
-                        ) : (
-                            <ul className="mt-4 divide-y divide-border/60 text-sm">
-                                {result.entrants.map((entrant) => (
-                                    <li
-                                        key={entrant.address}
-                                        className="flex flex-wrap items-center justify-between gap-2 py-2.5"
-                                    >
-                                        <span className="font-mono text-xs text-foreground">
-                                            {entrant.address}
-                                        </span>
-                                        <span className="rounded border border-border bg-muted/50 px-2 py-0.5 text-xs font-medium text-foreground">
-                                            {entrant.source}
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </section>
-
-                    {/* Exclusions */}
-                    <section
-                        aria-labelledby="draw-exclusions-heading"
-                        className="rounded-xl border border-border bg-card-background p-6"
-                    >
-                        <h2
-                            id="draw-exclusions-heading"
-                            className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-                        >
-                            Exclusions ({result.exclusions.length})
-                        </h2>
-                        {result.exclusions.length === 0 ? (
-                            <p className="mt-3 text-sm text-muted-foreground">None.</p>
-                        ) : (
-                            <ul className="mt-4 divide-y divide-border/60 text-sm">
-                                {result.exclusions.map((ex, i) => (
-                                    <li
-                                        key={`${ex.address}-${i}`}
-                                        className="flex flex-wrap items-center justify-between gap-2 py-2.5"
-                                    >
-                                        <span className="font-mono text-xs text-foreground">
-                                            {ex.address}
-                                        </span>
-                                        <span className="rounded border border-border bg-muted/50 px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                                            {ex.reason}
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </section>
-
-                    {/* Sorted eligible list */}
-                    <section
-                        aria-labelledby="draw-eligible-heading"
-                        className="rounded-xl border border-border bg-card-background p-6"
-                    >
-                        <h2
-                            id="draw-eligible-heading"
-                            className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-                        >
-                            Sorted eligible list ({result.eligible.length})
-                        </h2>
-                        {result.eligible.length === 0 ? (
-                            <p className="mt-3 text-sm text-muted-foreground">
-                                No eligible wallets.
-                            </p>
-                        ) : (
-                            <ol className="mt-4 space-y-1.5 font-mono text-xs">
-                                {result.eligible.map((addr, idx) => {
-                                    const isWinner = idx === result.index;
-                                    return (
+                            <h2
+                                id="draw-entrants-heading"
+                                className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                            >
+                                All entrants ({result.entrants.length})
+                            </h2>
+                            {result.entrants.length === 0 ? (
+                                <p className="mt-3 text-sm text-muted-foreground">No entrants.</p>
+                            ) : (
+                                <ul className="mt-4 divide-y divide-border/60 text-sm">
+                                    {result.entrants.map((entrant) => (
                                         <li
-                                            key={addr}
-                                            className={`flex items-center justify-between gap-2 rounded px-2.5 py-1.5 ${
-                                                isWinner
-                                                    ? "border border-genuary/50 bg-genuary-soft font-semibold text-genuary-soft-foreground"
-                                                    : "text-foreground"
-                                            }`}
+                                            key={entrant.address}
+                                            className="flex flex-wrap items-center justify-between gap-2 py-2.5"
                                         >
-                                            <span>
-                                                {idx}. {addr}
+                                            <span className="font-mono text-xs text-foreground">
+                                                {entrant.address}
                                             </span>
-                                            {isWinner && <span>Winner</span>}
+                                            <span className="rounded border border-border bg-muted/50 px-2 py-0.5 text-xs font-medium text-foreground">
+                                                {entrant.source}
+                                            </span>
                                         </li>
-                                    );
-                                })}
-                            </ol>
-                        )}
-                    </section>
+                                    ))}
+                                </ul>
+                            )}
+                        </section>
+                    )}
+
+                    {/* Optional exclusions */}
+                    {result.exclusions !== undefined && (
+                        <section
+                            aria-labelledby="draw-exclusions-heading"
+                            className="rounded-xl border border-border bg-card-background p-6"
+                        >
+                            <h2
+                                id="draw-exclusions-heading"
+                                className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                            >
+                                Exclusions ({result.exclusions.length})
+                            </h2>
+                            {result.exclusions.length === 0 ? (
+                                <p className="mt-3 text-sm text-muted-foreground">None.</p>
+                            ) : (
+                                <ul className="mt-4 divide-y divide-border/60 text-sm">
+                                    {result.exclusions.map((ex, i) => (
+                                        <li
+                                            key={`${ex.address}-${i}`}
+                                            className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                                        >
+                                            <span className="font-mono text-xs text-foreground">
+                                                {ex.address}
+                                            </span>
+                                            <span className="rounded border border-border bg-muted/50 px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                                                {ex.reason}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </section>
+                    )}
+
+                    {/* Optional sorted eligible list */}
+                    {result.eligible !== undefined && (
+                        <section
+                            aria-labelledby="draw-eligible-heading"
+                            className="rounded-xl border border-border bg-card-background p-6"
+                        >
+                            <h2
+                                id="draw-eligible-heading"
+                                className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                            >
+                                Sorted eligible list ({result.eligible.length})
+                            </h2>
+                            {result.eligible.length === 0 ? (
+                                <p className="mt-3 text-sm text-muted-foreground">
+                                    No eligible wallets.
+                                </p>
+                            ) : (
+                                <ol className="mt-4 space-y-1.5 font-mono text-xs">
+                                    {result.eligible.map((addr, idx) => {
+                                        const isWinner =
+                                            result.winner !== null && addr === result.winner;
+                                        return (
+                                            <li
+                                                key={addr}
+                                                className={`flex items-center justify-between gap-2 rounded px-2.5 py-1.5 ${
+                                                    isWinner
+                                                        ? "border border-genuary/50 bg-genuary-soft font-semibold text-genuary-soft-foreground"
+                                                        : "text-foreground"
+                                                }`}
+                                            >
+                                                <span>
+                                                    {idx}. {addr}
+                                                </span>
+                                                {isWinner && <span>Winner</span>}
+                                            </li>
+                                        );
+                                    })}
+                                </ol>
+                            )}
+                        </section>
+                    )}
+
+                    {/* Optional matching entries */}
+                    {result.matchingEntries !== undefined && (
+                        <section
+                            aria-labelledby="draw-entries-heading"
+                            className="rounded-xl border border-border bg-card-background p-6"
+                        >
+                            <h2
+                                id="draw-entries-heading"
+                                className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                            >
+                                Matching entries ({result.matchingEntries.length})
+                            </h2>
+                            {result.matchingEntries.length === 0 ? (
+                                <p className="mt-3 text-sm text-muted-foreground">
+                                    No matching entries.
+                                </p>
+                            ) : (
+                                <ul className="mt-4 divide-y divide-border/60 text-sm">
+                                    {result.matchingEntries.map((entry) => (
+                                        <li key={entry.address} className="space-y-1 py-2.5">
+                                            <Link
+                                                href={`/generator/${entry.address}`}
+                                                className="font-mono text-xs font-medium text-foreground underline underline-offset-4 hover:text-genuary"
+                                            >
+                                                {entry.name
+                                                    ? `${entry.name} (${entry.address})`
+                                                    : entry.address}
+                                            </Link>
+                                            <p className="font-mono text-[11px] text-muted-foreground">
+                                                Sealed {entry.sealedAt} · {entry.creators.length}{" "}
+                                                {entry.creators.length === 1
+                                                    ? "creator"
+                                                    : "creators"}
+                                            </p>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </section>
+                    )}
+
+                    {/* Optional factories */}
+                    {result.factories !== undefined && (
+                        <section
+                            aria-labelledby="draw-factories-heading"
+                            className="rounded-xl border border-border bg-card-background p-6"
+                        >
+                            <h2
+                                id="draw-factories-heading"
+                                className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                            >
+                                Factories ({result.factories.length})
+                            </h2>
+                            {result.factories.length === 0 ? (
+                                <p className="mt-3 text-sm text-muted-foreground">None.</p>
+                            ) : (
+                                <ul className="mt-4 space-y-1.5 font-mono text-xs text-foreground">
+                                    {result.factories.map((factory) => (
+                                        <li key={factory} className="break-all">
+                                            {factory}
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </section>
+                    )}
                 </div>
             )}
-
-            <p className="mt-8 text-xs text-muted-foreground">
-                The full draw method is in the{" "}
-                <Link
-                    href={GENUARY.links.drawSpec}
-                    className="font-medium text-foreground underline underline-offset-4 hover:text-genuary"
-                >
-                    draw specification
-                </Link>
-                .
-            </p>
         </div>
     );
 }

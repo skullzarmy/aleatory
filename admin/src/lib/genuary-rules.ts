@@ -137,7 +137,7 @@ export function checkAwardPayoutReadiness(
             ready: false,
             missingDays,
             missingPick,
-            message: `Close Days ${dayStr} and publish the pick to build this payout.`,
+            message: `Add the draw results for Days ${dayStr} and publish the pick to build this payout.`,
         };
     }
     if (missingDays.length > 0) {
@@ -145,7 +145,7 @@ export function checkAwardPayoutReadiness(
             ready: false,
             missingDays,
             missingPick,
-            message: `Close Days ${dayStr} to build this payout.`,
+            message: `Add the draw results for Days ${dayStr} to build this payout.`,
         };
     }
     return {

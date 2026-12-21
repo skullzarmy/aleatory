@@ -450,10 +450,10 @@ export default async function GenuaryPage({
                             </p>
                         ) : selectedResult?.winner ? (
                             <p className="text-sm text-muted-foreground">
-                                No published generators for Day {selectedDay}.{" "}
-                                {selectedResult.entrants.length}{" "}
-                                {selectedResult.entrants.length === 1 ? "entrant" : "entrants"}{" "}
-                                entered the daily draw.
+                                No published generators for Day {selectedDay}.
+                                {selectedResult.entrants !== undefined
+                                    ? ` ${selectedResult.entrants.length} ${selectedResult.entrants.length === 1 ? "entrant" : "entrants"} entered the daily draw.`
+                                    : ""}
                             </p>
                         ) : (
                             <p className="text-sm text-muted-foreground">

@@ -132,23 +132,12 @@ export function compareDrawResults(computed, published) {
     if (!published) {
         return { matches: false, diffs: ["Published result is missing"] };
     }
-    if (computed.seedBlock?.hash !== published.seedBlock?.hash) {
-        diffs.push(
-            `seedBlock.hash differs (computed ${computed.seedBlock?.hash} vs published ${published.seedBlock?.hash})`,
-        );
-    }
-    if (computed.digest !== published.digest) {
-        diffs.push(`digest differs (computed ${computed.digest} vs published ${published.digest})`);
-    }
-    if (computed.index !== published.index) {
-        diffs.push(`index differs (computed ${computed.index} vs published ${published.index})`);
-    }
     if (computed.winner !== published.winner) {
         diffs.push(
             `winner differs (computed ${computed.winner ?? "none"} vs published ${published.winner ?? "none"})`,
         );
     }
-    if (computed.prizeTez !== published.prizeTez) {
+    if (published.prizeTez !== undefined && computed.prizeTez !== published.prizeTez) {
         diffs.push(
             `prizeTez differs (computed ${computed.prizeTez} vs published ${published.prizeTez})`,
         );
@@ -158,14 +147,20 @@ export function compareDrawResults(computed, published) {
             `rolledTo differs (computed ${JSON.stringify(computed.rolledTo ?? null)} vs published ${JSON.stringify(published.rolledTo ?? null)})`,
         );
     }
-    if (JSON.stringify(computed.eligible ?? []) !== JSON.stringify(published.eligible ?? [])) {
+    if (
+        Array.isArray(published.eligible) &&
+        JSON.stringify(computed.eligible ?? []) !== JSON.stringify(published.eligible)
+    ) {
         diffs.push(
-            `eligible list differs (computed ${(computed.eligible ?? []).length} vs published ${(published.eligible ?? []).length})`,
+            `eligible list differs (computed ${(computed.eligible ?? []).length} vs published ${published.eligible.length})`,
         );
     }
-    if (JSON.stringify(computed.exclusions ?? []) !== JSON.stringify(published.exclusions ?? [])) {
+    if (
+        Array.isArray(published.exclusions) &&
+        JSON.stringify(computed.exclusions ?? []) !== JSON.stringify(published.exclusions)
+    ) {
         diffs.push(
-            `exclusions differ (computed ${(computed.exclusions ?? []).length} vs published ${(published.exclusions ?? []).length})`,
+            `exclusions differ (computed ${(computed.exclusions ?? []).length} vs published ${published.exclusions.length})`,
         );
     }
     if (
@@ -488,7 +483,7 @@ export function computeDayDraw({
 
     eligible.sort(compareAddresses);
 
-    const { digest, index } = computeDigestAndIndex(seedBlock.hash, day, eligible.length);
+    const { index } = computeDigestAndIndex(seedBlock.hash, day, eligible.length);
     const potTez = GENUARY_DAILY_PRIZE_TEZ + rolloverInTez;
 
     if (eligible.length === 0 || index === null) {
@@ -501,17 +496,10 @@ export function computeDayDraw({
             cutoff,
             closedAt,
             factories: [...new Set(factories)],
-            seedBlock: {
-                level: seedBlock.level,
-                hash: seedBlock.hash,
-                timestamp: seedBlock.timestamp,
-            },
             matchingEntries,
             entrants,
             exclusions: allExclusions,
             eligible,
-            digest,
-            index: null,
             winner: null,
             winnerSource: null,
             winnerGenerator: null,
@@ -531,17 +519,10 @@ export function computeDayDraw({
         cutoff,
         closedAt,
         factories: [...new Set(factories)],
-        seedBlock: {
-            level: seedBlock.level,
-            hash: seedBlock.hash,
-            timestamp: seedBlock.timestamp,
-        },
         matchingEntries,
         entrants,
         exclusions: allExclusions,
         eligible,
-        digest,
-        index,
         winner,
         winnerSource: winnerEntrant?.source ?? "Published",
         winnerGenerator: winnerEntrant?.generators?.[0] ?? null,
@@ -727,13 +708,15 @@ export function computeAwardPayoutTransfers({
     if (award !== "grand") {
         for (let day = startDay; day <= endDay; day++) {
             const res = resultsByDay[day] ?? resultsByDay[String(day)];
-            if (!res || !res.winner || !res.prizeTez) continue;
+            if (!res || !res.winner) continue;
             if (res.forfeit || forfeitedDays.has(day)) continue;
-            const amountMutez = Math.round(res.prizeTez * MUTEZ_PER_TEZ);
+            const prize = typeof res.prizeTez === "number" ? res.prizeTez : GENUARY_DAILY_PRIZE_TEZ;
+            if (prize <= 0) continue;
+            const amountMutez = Math.round(prize * MUTEZ_PER_TEZ);
             transfers.push({
                 recipient: res.winner,
                 amountMutez,
-                amountTez: res.prizeTez,
+                amountTez: prize,
                 reason: `Day ${day} daily draw`,
                 kind: "daily",
                 day,

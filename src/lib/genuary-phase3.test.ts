@@ -18,6 +18,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+import GenuaryDrawPage, {
+    generateMetadata as generateDrawMetadata,
+} from "../app/genuary/draw/[day]/page";
 import { BLOCKED_GENERATORS } from "./blocklist";
 import { resetRedisClientForTesting } from "./cache";
 import {
@@ -52,6 +56,7 @@ import {
     getAuditLog,
     getBlocklistAdditions,
     getDayFreeEntries,
+    getDrawResult,
     getEffectiveBlocklist,
     getEffectiveBlocklistEntries,
     getEffectiveIneligibleEntries,
@@ -75,6 +80,7 @@ import {
     safePublicRead,
     seedLegacyMemoryKeyForTesting,
     setBallot,
+    setDrawResultForTesting,
     setSimulatedStoreFailureForTesting,
     setThemesPublishedForTesting,
     warnIfRedisUnconfigured,
@@ -177,11 +183,11 @@ async function run() {
             ],
         });
 
-        assert.equal(draw.entrants.length, 2);
+        assert.equal(draw.entrants?.length, 2);
         assert.deepEqual(draw.eligible, [W1, W2]);
-        assert.equal(draw.entrants[0].source, "Published");
-        assert.deepEqual(draw.entrants[0].generators, [G1, G2]);
-        assert.equal(draw.entrants[1].source, "Free entry");
+        assert.equal(draw.entrants?.[0].source, "Published");
+        assert.deepEqual(draw.entrants?.[0].generators, [G1, G2]);
+        assert.equal(draw.entrants?.[1].source, "Free entry");
         assert.equal(draw.prizeTez, 31);
     });
 
@@ -637,7 +643,7 @@ async function run() {
                 priorResults: [d1, d2],
                 closedAt: "2027-01-04T01:00:00Z",
             });
-            assert.ok(d3.eligible.includes(W1), "Day 3 must still include G3's creator W1");
+            assert.ok(d3.eligible?.includes(W1), "Day 3 must still include G3's creator W1");
 
             writeFileSync(
                 join(dir, "chain.json"),
@@ -1130,10 +1136,10 @@ async function run() {
             });
             assert.deepEqual(draw.eligible, [W1]);
             assert.ok(
-                draw.exclusions.some((ex) => ex.address === W3 && ex.reason === "Ineligible"),
+                draw.exclusions?.some((ex) => ex.address === W3 && ex.reason === "Ineligible"),
             );
             assert.ok(
-                draw.exclusions.some((ex) => ex.address === W4 && ex.reason === "Ineligible"),
+                draw.exclusions?.some((ex) => ex.address === W4 && ex.reason === "Ineligible"),
             );
 
             // Tally excludes entries whose creators include an ineligible wallet.
@@ -1626,7 +1632,7 @@ async function run() {
             const day7 = results[6];
             assert.equal(day7.winner, W2);
             assert.ok(
-                day7.exclusions.some((ex) => ex.address === W1 && ex.reason === "max-wins"),
+                day7.exclusions?.some((ex) => ex.address === W1 && ex.reason === "max-wins"),
                 "W1 should be capped out on Day 7",
             );
 
@@ -1719,13 +1725,13 @@ async function run() {
             // Day 2 (closed Jan 3): W3 excluded (juror period 1) -> W2 wins.
             assert.equal(results[1].winner, W2);
             assert.ok(
-                results[1].exclusions.some((e) => e.address === W3 && e.reason === "Ineligible"),
+                results[1].exclusions?.some((e) => e.address === W3 && e.reason === "Ineligible"),
             );
             // Day 5 (closed Jan 6): W3 eligible (between periods) -> W3 wins.
             assert.equal(results[4].winner, W3);
             // Day 7 (closed Jan 8): W3 excluded again (juror period 2).
             assert.ok(
-                results[6].exclusions.some((e) => e.address === W3 && e.reason === "Ineligible"),
+                results[6].exclusions?.some((e) => e.address === W3 && e.reason === "Ineligible"),
             );
 
             writeFileSync(
@@ -1767,6 +1773,195 @@ async function run() {
         assert.equal(mod.readDefaultRouter("mainnet"), "KT1HTY5RFTUai5K2Bh2LVySQvSid9Mx2dP4J");
         assert.equal(mod.readDefaultRouter("shadownet"), "KT1LWD8kiuyVzkSUAHKVovw6ymsjHcKykADc");
         assert.equal(mod.readDefaultRouter("unknown"), "");
+    });
+
+    await test("draw record page and store support minimal winner-only, rollover, and optional sections without seed fields", async () => {
+        resetGenuaryStoreForTesting();
+        try {
+            const meta = await generateDrawMetadata({ params: Promise.resolve({ day: "7" }) });
+            assert.equal(meta.description, "Daily draw record for Genuary 2027 Day 7 on Aleatory.");
+
+            const legacy = {
+                day: 1,
+                winner: W1,
+                seedBlock: SEED_BLOCK,
+                digest: "abc",
+                index: 0,
+            } as unknown as FrozenDrawResult;
+            await setDrawResultForTesting(1, legacy);
+            const loaded1 = await getDrawResult(1);
+            assert.deepEqual(loaded1, { day: 1, winner: W1 });
+            assert.equal("seedBlock" in (loaded1 ?? {}), false);
+            assert.equal("digest" in (loaded1 ?? {}), false);
+            assert.equal("index" in (loaded1 ?? {}), false);
+
+            await setDrawResultForTesting(9, {
+                day: 9,
+                winner: null,
+            } as unknown as FrozenDrawResult);
+            assert.equal(await getDrawResult(9), null);
+
+            const minimalHtml = renderToStaticMarkup(
+                await GenuaryDrawPage({ params: Promise.resolve({ day: "1" }) }),
+            );
+            assert.ok(minimalHtml.includes("Result"), "expected Result heading");
+            assert.doesNotMatch(
+                minimalHtml,
+                /Seed and computation|genuary-draw\.mjs|free-entries\.json/,
+            );
+            assert.doesNotMatch(
+                minimalHtml,
+                /All entrants|Exclusions|Sorted eligible list|Matching entries|Factories/,
+            );
+
+            await setDrawResultForTesting(2, {
+                day: 2,
+                winner: null,
+                rolledTo: { kind: "day", day: 3, amountTez: 31 },
+            });
+            const rolloverHtml = renderToStaticMarkup(
+                await GenuaryDrawPage({ params: Promise.resolve({ day: "2" }) }),
+            );
+            assert.match(rolloverHtml, /No eligible entrants\. Prize rolled into Day 3\./);
+            assert.doesNotMatch(
+                rolloverHtml,
+                /Seed and computation|genuary-draw\.mjs|free-entries\.json/,
+            );
+            assert.doesNotMatch(rolloverHtml, /All entrants|Exclusions|Sorted eligible list/);
+
+            const fullRecord = computeDayDraw({
+                day: 3,
+                seedBlock: SEED_BLOCK,
+                factories: ["KT1Factory111111111111111111111111111"],
+                publishedEntries: [
+                    {
+                        address: G1,
+                        name: "Piece One",
+                        sealedAt: "2027-01-03T12:00:00Z",
+                        tagsAtCutoff: ["genuary27"],
+                        creators: [W1],
+                    },
+                ],
+                freeEntries: [W2],
+            });
+            await setDrawResultForTesting(3, { ...fullRecord, recordedAt: "2027-01-04T02:00:00Z" });
+            const fullHtml = renderToStaticMarkup(
+                await GenuaryDrawPage({ params: Promise.resolve({ day: "3" }) }),
+            );
+            assert.match(fullHtml, /All entrants \(2\)/);
+            assert.match(fullHtml, /Exclusions \(0\)/);
+            assert.match(fullHtml, /Sorted eligible list \(2\)/);
+            assert.match(fullHtml, /Matching entries \(1\)/);
+            assert.match(fullHtml, /Factories \(1\)/);
+            assert.match(fullHtml, /Recorded: 2027-01-04T02:00:00Z/);
+            assert.doesNotMatch(
+                fullHtml,
+                /Seed and computation|genuary-draw\.mjs|free-entries\.json/,
+            );
+
+            const all = await getAllDrawResults();
+            assert.deepEqual(Object.keys(all).sort(), ["1", "2", "3"]);
+        } finally {
+            resetGenuaryStoreForTesting();
+        }
+    });
+
+    await test("scripts/genuary-draw.mjs parses CSV free entries (wallet header, fallback header, quoted fields, dedupe, invalid rows)", async () => {
+        const mod = (await import("../../scripts/genuary-draw.mjs")) as {
+            parseFreeEntriesCsv: (text: string) => {
+                entries: string[];
+                csvSummary: { loaded: number; skipped: number; skippedLines: number[] };
+            };
+        };
+        const dir = mkdtempSync(join(tmpdir(), "genuary-csv-"));
+        try {
+            const walletCsv = [
+                "name,wallet,note",
+                `"Alice, ""A""",${W1},"first, entry"`,
+                `"Dup Alice", ${W1} ,"duplicate should dedupe"`,
+                `"Bob",${W2},"valid second"`,
+                `"Bad Row",not-a-wallet,"missing tz"`,
+            ].join("\n");
+            const parsedWallet = mod.parseFreeEntriesCsv(walletCsv);
+            assert.deepEqual(parsedWallet.entries, [W1, W2]);
+            assert.deepEqual(parsedWallet.csvSummary, {
+                loaded: 2,
+                skipped: 1,
+                skippedLines: [5],
+            });
+
+            const fallbackCsv = [
+                "sender,handle,link",
+                `alice@example.com,${W3},https://example.com/1`,
+                `bob@example.com,invalid-addr,https://example.com/2`,
+                `carol@example.com,${W4},https://example.com/3`,
+            ].join("\n");
+            const parsedFallback = mod.parseFreeEntriesCsv(fallbackCsv);
+            assert.deepEqual(parsedFallback.entries, [W3, W4]);
+            assert.deepEqual(parsedFallback.csvSummary, {
+                loaded: 2,
+                skipped: 1,
+                skippedLines: [3],
+            });
+
+            const fixturePath = join(dir, "fixture.json");
+            const csvPath = join(dir, "free-entries.csv");
+            writeFileSync(
+                fixturePath,
+                JSON.stringify({
+                    seedBlock: SEED_BLOCK,
+                    factories: [],
+                    publishedEntries: [],
+                    freeEntries: [],
+                }),
+                "utf8",
+            );
+            writeFileSync(csvPath, walletCsv, "utf8");
+
+            const humanOut = execFileSync(
+                "node",
+                [
+                    "scripts/genuary-draw.mjs",
+                    "--day",
+                    "1",
+                    "--fixture",
+                    fixturePath,
+                    "--free-entries",
+                    csvPath,
+                ],
+                { encoding: "utf8" },
+            );
+            assert.match(humanOut, /Free CSV:\s+2 loaded, 1 skipped \(line 5\)/);
+            assert.match(humanOut, /Entrants:\s+2/);
+            assert.doesNotMatch(humanOut, /Seed block:|Seed hash:|Digest:|Index:/);
+
+            const jsonOut = execFileSync(
+                "node",
+                [
+                    "scripts/genuary-draw.mjs",
+                    "--day",
+                    "1",
+                    "--fixture",
+                    fixturePath,
+                    "--free-entries",
+                    csvPath,
+                    "--json",
+                ],
+                { encoding: "utf8" },
+            );
+            const parsedJson = JSON.parse(jsonOut) as {
+                result: FrozenDrawResult;
+                csvFreeEntries: { loaded: number; skipped: number; skippedLines: number[] };
+            };
+            assert.deepEqual(parsedJson.csvFreeEntries, {
+                loaded: 2,
+                skipped: 1,
+                skippedLines: [5],
+            });
+            assert.equal(parsedJson.result.entrants?.length, 2);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 
     console.log(

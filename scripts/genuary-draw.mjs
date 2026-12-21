@@ -12,6 +12,13 @@
  *     [--site <url>] [--free-entries <path-or-url>]
  *     [--blocklist <path-or-url>] [--ineligible <path-or-url>]
  *     [--offline <dir>] [--json]
+ *
+ * When `--free-entries` ends in `.csv`, it reads a local CSV file with comma
+ * separators and optional quoted fields. The wallet column matches the first
+ * header named `address`, `wallet`, `tezos_address`, or `tezos address`
+ * (case-insensitive), or falls back to the first column containing Tezos
+ * wallet addresses. Invalid rows are skipped and reported with line numbers,
+ * and duplicate addresses are removed.
  */
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -136,7 +143,7 @@ function extractHistoryList(raw) {
     return [];
 }
 
-function extractFreeEntryList(raw) {
+export function extractFreeEntryList(raw, { skippedLines } = {}) {
     const list = Array.isArray(raw)
         ? raw
         : Array.isArray(raw?.addresses)
@@ -144,9 +151,146 @@ function extractFreeEntryList(raw) {
           : Array.isArray(raw?.entries)
             ? raw.entries
             : [];
-    return list
-        .map((item) => (typeof item === "string" ? item.trim() : item?.address?.trim()))
-        .filter((addr) => isTezosWalletAddress(addr));
+    const seen = new Set();
+    const out = [];
+    for (const item of list) {
+        const addr =
+            typeof item === "string"
+                ? item.trim()
+                : typeof item?.address === "string"
+                  ? item.address.trim()
+                  : "";
+        if (!isTezosWalletAddress(addr)) {
+            if (skippedLines && typeof item?.line === "number") {
+                skippedLines.push(item.line);
+            }
+            continue;
+        }
+        if (seen.has(addr)) continue;
+        seen.add(addr);
+        out.push(addr);
+    }
+    return out;
+}
+
+const CSV_WALLET_HEADERS = new Set(["address", "wallet", "tezos_address", "tezos address"]);
+
+/** Parses RFC 4180 style CSV text, preserving 1-based starting line numbers per row. */
+export function parseCsvRows(text) {
+    const clean = text.replace(/^\uFEFF/, "");
+    const rows = [];
+    let row = [];
+    let field = "";
+    let inQuotes = false;
+    let line = 1;
+    let rowStartLine = 1;
+
+    const pushRow = () => {
+        const isBlank = row.length === 1 && row[0].trim() === "";
+        if (!isBlank) {
+            rows.push({ line: rowStartLine, fields: row });
+        }
+        row = [];
+    };
+
+    for (let i = 0; i < clean.length; i++) {
+        const ch = clean[i];
+        if (inQuotes) {
+            if (ch === '"') {
+                if (clean[i + 1] === '"') {
+                    field += '"';
+                    i++;
+                } else {
+                    inQuotes = false;
+                }
+            } else {
+                if (ch === "\n") line++;
+                field += ch;
+            }
+            continue;
+        }
+
+        if (ch === '"') {
+            inQuotes = true;
+        } else if (ch === ",") {
+            row.push(field);
+            field = "";
+        } else if (ch === "\r" || ch === "\n") {
+            if (ch === "\r" && clean[i + 1] === "\n") i++;
+            row.push(field);
+            field = "";
+            pushRow();
+            line++;
+            rowStartLine = line;
+        } else {
+            field += ch;
+        }
+    }
+
+    if (field.length > 0 || row.length > 0) {
+        row.push(field);
+        pushRow();
+    }
+
+    return rows;
+}
+
+/** Parses free-entry wallet addresses from CSV text through `extractFreeEntryList`. */
+export function parseFreeEntriesCsv(text) {
+    const rows = parseCsvRows(text);
+    if (rows.length === 0) {
+        return { entries: [], csvSummary: { loaded: 0, skipped: 0, skippedLines: [] } };
+    }
+
+    const headerFields = rows[0].fields.map((h) => h.trim().toLowerCase());
+    let walletCol = headerFields.findIndex((h) => CSV_WALLET_HEADERS.has(h));
+    let dataStart = 1;
+
+    if (walletCol === -1) {
+        const maxCols = rows.reduce((m, r) => Math.max(m, r.fields.length), 0);
+        for (let c = 0; c < maxCols; c++) {
+            if (rows.some((r) => isTezosWalletAddress((r.fields[c] ?? "").trim()))) {
+                walletCol = c;
+                break;
+            }
+        }
+        if (walletCol === -1) {
+            const skippedLines = rows.map((r) => r.line);
+            return {
+                entries: [],
+                csvSummary: { loaded: 0, skipped: skippedLines.length, skippedLines },
+            };
+        }
+        dataStart = isTezosWalletAddress((rows[0].fields[walletCol] ?? "").trim()) ? 0 : 1;
+    }
+
+    const candidateRows = rows.slice(dataStart).map((r) => ({
+        address: r.fields[walletCol] ?? "",
+        line: r.line,
+    }));
+    const skippedLines = [];
+    const entries = extractFreeEntryList(candidateRows, { skippedLines });
+    return {
+        entries,
+        csvSummary: {
+            loaded: entries.length,
+            skipped: skippedLines.length,
+            skippedLines,
+        },
+    };
+}
+
+async function loadFreeEntriesSource(target, { optional = false } = {}) {
+    if (!target) return { entries: [], csvSummary: null };
+    if (/\.csv$/i.test(target) && !/^https?:\/\//i.test(target)) {
+        if (!existsSync(target)) {
+            if (optional) return { entries: [], csvSummary: null };
+            throw new Error(`File not found: ${target}`);
+        }
+        return parseFreeEntriesCsv(readFileSync(target, "utf8"));
+    }
+    const raw = await loadJsonSource(target, { optional });
+    return { entries: extractFreeEntryList(raw), csvSummary: null };
 }
 
 async function fetchFactories(api, router) {
@@ -243,17 +387,23 @@ async function fetchEntryAtCutoff(api, contract, sealedAt, cutoffLevel) {
     };
 }
 
-function formatHuman(result, comparisons) {
+function formatCsvSummary(csvSummary) {
+    const base = `${csvSummary.loaded} loaded`;
+    if (csvSummary.skipped === 0) return base;
+    const word = csvSummary.skipped === 1 ? "line" : "lines";
+    return `${base}, ${csvSummary.skipped} skipped (${word} ${csvSummary.skippedLines.join(", ")})`;
+}
+
+function formatHuman(result, comparisons, csvSummary = null) {
     const lines = [
         `Genuary 2027, Day ${result.day}`,
         `Cutoff:      ${result.cutoff}`,
-        `Seed block:  level ${result.seedBlock.level} (${result.seedBlock.timestamp})`,
-        `Seed hash:   ${result.seedBlock.hash}`,
         `Factories:   ${result.factories.length > 0 ? result.factories.join(", ") : "(none)"}`,
         `Entrants:    ${result.entrants.length} (${result.eligible.length} eligible, ${result.exclusions.length} excluded)`,
-        `Digest:      ${result.digest}`,
-        `Index:       ${result.index === null ? "n/a" : result.index}`,
     ];
+    if (csvSummary) {
+        lines.push(`Free CSV:    ${formatCsvSummary(csvSummary)}`);
+    }
     if (result.winner) {
         lines.push(
             `Winner:      ${result.winner} (${result.winnerSource}, ${result.prizeTez} tez)`,
@@ -301,6 +451,7 @@ async function runOffline(args) {
     const results = [];
     const comparisons = [];
     let anyDiff = false;
+    let csvSummary = null;
 
     for (let d = 1; d <= args.day; d++) {
         const seedBlock = seedBlocks[String(d)] ?? seedBlocks[d];
@@ -308,11 +459,16 @@ async function runOffline(args) {
             console.error(`Error: Cutoff block for Day ${d} does not exist in offline data.`);
             process.exit(1);
         }
-        const [freeRaw, published] = await Promise.all([
-            loadJsonSource(join(dir, "free-entries", `day-${d}.json`), { optional: true }),
+        const freeTarget =
+            args.freeEntries && d === args.day
+                ? args.freeEntries
+                : join(dir, "free-entries", `day-${d}.json`);
+        const [freeLoaded, published] = await Promise.all([
+            loadFreeEntriesSource(freeTarget, { optional: !(args.freeEntries && d === args.day) }),
             loadJsonSource(join(dir, "results", `day-${d}.json`), { optional: true }),
         ]);
-        const freeEntries = extractFreeEntryList(freeRaw);
+        const freeEntries = freeLoaded.entries;
+        if (freeLoaded.csvSummary) csvSummary = freeLoaded.csvSummary;
         const dayEntries = Array.isArray(chainData?.entriesByDay?.[String(d)])
             ? chainData.entriesByDay[String(d)]
             : allPublished;
@@ -357,9 +513,12 @@ async function runOffline(args) {
 
     const finalResult = results[results.length - 1];
     if (args.json) {
-        console.log(JSON.stringify({ result: finalResult, days: results, comparisons }, null, 2));
+        const payload = csvSummary
+            ? { result: finalResult, days: results, comparisons, csvFreeEntries: csvSummary }
+            : { result: finalResult, days: results, comparisons };
+        console.log(JSON.stringify(payload, null, 2));
     } else {
-        console.log(formatHuman(finalResult, comparisons));
+        console.log(formatHuman(finalResult, comparisons, csvSummary));
     }
     if (anyDiff) process.exit(1);
 }
@@ -382,18 +541,33 @@ async function main() {
             console.error(`Error: Cutoff block for Day ${args.day} does not exist yet.`);
             process.exit(1);
         }
+        let freeEntries = fixture.freeEntries ?? [];
+        let csvSummary = null;
+        if (args.freeEntries) {
+            const loaded = await loadFreeEntriesSource(args.freeEntries);
+            freeEntries = loaded.entries;
+            csvSummary = loaded.csvSummary;
+        }
         const result = computeDayDraw({
             day: args.day,
             seedBlock: fixture.seedBlock,
             factories: fixture.factories ?? [],
             publishedEntries: fixture.publishedEntries ?? [],
-            freeEntries: fixture.freeEntries ?? [],
+            freeEntries,
             blockedAddresses: new Set(fixture.blockedAddresses ?? []),
             ineligibleAddresses: new Set(fixture.ineligibleAddresses ?? []),
             priorResults: fixture.priorResults ?? [],
             closedAt: fixture.closedAt ?? null,
         });
-        console.log(args.json ? JSON.stringify(result, null, 2) : formatHuman(result, []));
+        console.log(
+            args.json
+                ? JSON.stringify(
+                      csvSummary ? { result, csvFreeEntries: csvSummary } : result,
+                      null,
+                      2,
+                  )
+                : formatHuman(result, [], csvSummary),
+        );
         return;
     }
 
@@ -467,6 +641,7 @@ async function main() {
     const results = [];
     const comparisons = [];
     let anyDiff = false;
+    let csvSummary = null;
 
     for (let d = 1; d <= args.day; d++) {
         const seedBlock = seedBlocks.get(d);
@@ -482,11 +657,12 @@ async function main() {
             args.freeEntries && d === args.day
                 ? args.freeEntries
                 : `${siteBase}/genuary/draw/${d}/free-entries.json`;
-        const [freeRaw, publishedResult] = await Promise.all([
-            loadJsonSource(freeSource, { optional: true }),
+        const [freeLoaded, publishedResult] = await Promise.all([
+            loadFreeEntriesSource(freeSource, { optional: !(args.freeEntries && d === args.day) }),
             loadJsonSource(`${siteBase}/genuary/draw/${d}/result.json`, { optional: true }),
         ]);
-        const freeEntries = extractFreeEntryList(freeRaw);
+        const freeEntries = freeLoaded.entries;
+        if (freeLoaded.csvSummary) csvSummary = freeLoaded.csvSummary;
         const closedAt = publishedResult?.closedAt ?? null;
         const blockedAddresses = new Set(filterActiveEntriesAt(blocklistHistory, closedAt));
         const ineligibleAddresses = new Set(
@@ -529,9 +705,12 @@ async function main() {
 
     const finalResult = results[results.length - 1];
     if (args.json) {
-        console.log(JSON.stringify({ result: finalResult, days: results, comparisons }, null, 2));
+        const payload = csvSummary
+            ? { result: finalResult, days: results, comparisons, csvFreeEntries: csvSummary }
+            : { result: finalResult, days: results, comparisons };
+        console.log(JSON.stringify(payload, null, 2));
     } else {
-        console.log(formatHuman(finalResult, comparisons));
+        console.log(formatHuman(finalResult, comparisons, csvSummary));
     }
     if (anyDiff) process.exit(1);
 }

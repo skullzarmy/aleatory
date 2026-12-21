@@ -104,6 +104,9 @@ export const GENUARY_AWARDS: readonly GenuaryAwardSchedule[] = [
 export const GENUARY_FREE_ENTRY_COPY =
     "Free entry to the daily draw: email genuary27@aleatory.art with the subject \"Genuary Day N\", your Tezos address and a link to a work you made for that day's theme, before that day's cutoff (00:00 UTC the next day). One free entry per person per event day. Free entries are drawn exactly like published entries. Weekly picks and the grand prize are judged on published work.";
 
+export const GENUARY_DAILY_DRAW_COPY =
+    "Each day's winner is drawn at random from all valid entries for that UTC day, including free entries received by email. The winner is posted here once the draw is recorded.";
+
 export interface GenuaryPrizeTier {
     readonly id: "daily" | "weekly" | "grand";
     readonly label: string;
@@ -383,7 +386,7 @@ export const GENUARY = {
 
     openByDesign: {
         heading: "Open by design",
-        body: "Entries come straight from the blockchain, and each daily draw is seeded by a Tezos block hash. The rules and the draw method are public.",
+        body: GENUARY_DAILY_DRAW_COPY,
         tagSpecLabel: "Entry spec",
         drawMethodLabel: "Draw method",
     },

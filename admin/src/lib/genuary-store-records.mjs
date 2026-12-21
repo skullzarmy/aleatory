@@ -105,17 +105,39 @@ export function parseDayFreeEntries(v) {
     return closedAt ? { entries: list, closedAt } : { entries: list };
 }
 
-/** A frozen draw result: it carries its digest and the seed block it was drawn from. */
+function isValidRolledTo(v) {
+    if (!isRecord(v) || typeof v.amountTez !== "number" || !Number.isFinite(v.amountTez)) {
+        return false;
+    }
+    if (v.amountTez < 0) return false;
+    if (v.kind === "grand") return true;
+    return (
+        v.kind === "day" &&
+        typeof v.day === "number" &&
+        Number.isInteger(v.day) &&
+        v.day >= 1 &&
+        v.day <= 31
+    );
+}
+
+/** A draw result requires `day` and `winner` (or `rolledTo` for a rollover). */
 export function parseDrawResult(v) {
     if (
         !isRecord(v) ||
-        typeof v.digest !== "string" ||
-        !isRecord(v.seedBlock) ||
-        typeof v.seedBlock.hash !== "string"
+        typeof v.day !== "number" ||
+        !Number.isInteger(v.day) ||
+        v.day < 1 ||
+        v.day > 31
     ) {
         return null;
     }
-    return v;
+    const hasWinner = typeof v.winner === "string" && isTezosWalletAddress(v.winner);
+    const isRollover = v.winner === null && isValidRolledTo(v.rolledTo);
+    if (!hasWinner && !isRollover) {
+        return null;
+    }
+    const { seedBlock: _seedBlock, digest: _digest, index: _index, ...rest } = v;
+    return rest;
 }
 
 export function parseBallot(b) {

@@ -885,6 +885,14 @@ export async function getDrawResult(day: number): Promise<FrozenDrawResult | nul
     return parseDrawResult(raw);
 }
 
+/** Test hook to write a draw result record into the in-memory store. */
+export async function setDrawResultForTesting(
+    day: number,
+    result: FrozenDrawResult,
+): Promise<void> {
+    await hsetField(GENUARY_STORE_KEYS.results, String(day), result);
+}
+
 export async function getAwardBallots(
     award: GenuaryAwardId,
 ): Promise<Record<string, StoredBallot>> {
