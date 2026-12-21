@@ -9,7 +9,7 @@
  * Run: npm test
  */
 
-import { missingTzipFields, patchTzipFields } from "./tzip";
+import { missingTzipFields, patchTags, patchTzipFields } from "./tzip";
 import { siteUrl } from "./config";
 
 let failures = 0;
@@ -114,6 +114,113 @@ console.log("\nTZIP backfill\n");
     const patched = patchTzipFields(withExtra);
     check("an unmodeled field survives the patch", patched.aleaCoverSeed === "deadbeef");
     check("tags survives the patch", JSON.stringify(patched.tags) === JSON.stringify(["a", "b"]));
+}
+
+console.log("\npatchTags\n");
+
+// Preserves every other field and leaves the original document untouched.
+{
+    const originalTags = ["generative", "lines"];
+    const original = {
+        name: "Field Study",
+        description: "Ink on grid",
+        homepage: siteUrl(),
+        interfaces: ["TZIP-012", "TZIP-016", "TZIP-021", "ALEATORY-001"],
+        aleaCoverSeed: "cafebabe",
+        authors: ["tz1abc"],
+        tags: originalTags,
+    };
+    const patched = patchTags(original, ["genuary27", "plotter"]);
+    check(
+        "replaces tags with the new list",
+        JSON.stringify(patched.tags) === JSON.stringify(["genuary27", "plotter"]),
+    );
+    check(
+        "leaves every other field unchanged",
+        patched.name === original.name &&
+            patched.description === original.description &&
+            patched.homepage === original.homepage &&
+            JSON.stringify(patched.interfaces) === JSON.stringify(original.interfaces) &&
+            patched.aleaCoverSeed === original.aleaCoverSeed &&
+            JSON.stringify(patched.authors) === JSON.stringify(original.authors),
+    );
+    check(
+        "does not mutate the original content or its tags array",
+        JSON.stringify(original.tags) === JSON.stringify(["generative", "lines"]) &&
+            original.tags === originalTags &&
+            patched !== original,
+    );
+}
+
+// Adds tags when the original document has none.
+{
+    const untagged = { name: "Untitled", homepage: siteUrl() };
+    const patched = patchTags(untagged, ["genuary27"]);
+    check(
+        "adds tags to a document without a tags field",
+        JSON.stringify(patched.tags) === JSON.stringify(["genuary27"]) &&
+            patched.name === "Untitled" &&
+            !("tags" in untagged),
+    );
+}
+
+// Applies cleanTags rules: trim, drop blanks, 32 code points, case-insensitive dedupe, cap at 10.
+{
+    const thirtyOnePlusEmoji = `${"a".repeat(31)}🎨`;
+    const thirtyTwoPlusEmoji = `${"b".repeat(32)}🎨`;
+    const trailingSpaceAtCap = `${"c".repeat(30)}  d`;
+    const cleaned = patchTags({ name: "Rules" }, [
+        "  Genuary27  ",
+        "",
+        "   ",
+        "genuary27",
+        "GENUARY27",
+        thirtyOnePlusEmoji,
+        thirtyTwoPlusEmoji,
+        trailingSpaceAtCap,
+        "t5",
+        "t6",
+        "t7",
+        "t8",
+        "t9",
+        "t10",
+        "t11",
+        "t12",
+    ]);
+    const tags = cleaned.tags as string[];
+    check("caps tags at 10", tags.length === 10, `got ${tags.length}`);
+    check(
+        "trims whitespace, drops blanks, and deduplicates case-insensitively keeping first casing",
+        tags[0] === "Genuary27" && !tags.includes("genuary27") && !tags.includes("GENUARY27"),
+    );
+    check("keeps an emoji landing on code point 32 intact", tags[1] === thirtyOnePlusEmoji);
+    check(
+        "truncates at 32 code points without splitting a surrogate pair",
+        tags[2] === "b".repeat(32),
+    );
+    check("trims trailing whitespace exposed by the 32 code point cut", tags[3] === "c".repeat(30));
+    check(
+        "keeps only the first 10 unique tags in order",
+        JSON.stringify(tags.slice(4)) === JSON.stringify(["t5", "t6", "t7", "t8", "t9", "t10"]),
+    );
+}
+
+// An empty list (or only blanks) clears existing tags.
+{
+    const tagged = { name: "Cleared", homepage: siteUrl(), tags: ["old"] };
+    const cleared = patchTags(tagged, []);
+    check(
+        "an empty list clears tags and preserves other fields",
+        Array.isArray(cleared.tags) &&
+            cleared.tags.length === 0 &&
+            cleared.name === "Cleared" &&
+            cleared.homepage === siteUrl(),
+    );
+    const blankCleared = patchTags(tagged, ["", "   "]);
+    check(
+        "a list of blank strings clears tags",
+        Array.isArray(blankCleared.tags) && blankCleared.tags.length === 0,
+    );
 }
 
 console.log(

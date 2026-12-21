@@ -7,6 +7,7 @@
  * at all. It is a per-token field, handled in `provider/metadata.ts`, not
  * something a generator's own contract metadata carries.
  */
+import { cleanTags } from "@provider/metadata";
 import { siteUrl } from "./config";
 
 /** Which of the fields below `content` is missing, if any. */
@@ -44,6 +45,14 @@ export function patchAuthors(
     confirmed: string[],
 ): Record<string, unknown> {
     return { ...content, authors: [...confirmed].sort() };
+}
+
+/** `content` with `tags` replaced by the cleaned list. Everything else passes through untouched. */
+export function patchTags(
+    content: Record<string, unknown>,
+    tags: string[],
+): Record<string, unknown> {
+    return { ...content, tags: cleanTags(tags) };
 }
 
 /** `content` with every field `missingTzipFields` would flag filled in. Everything else passes through untouched. */

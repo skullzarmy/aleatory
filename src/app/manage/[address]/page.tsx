@@ -6,7 +6,15 @@ import { useWallet } from "@/context/WalletContext";
 import { fetchGenerator, type Generator } from "@/lib/generator";
 import { fetchProviders, type Provider } from "@/lib/providers";
 import { fetchRawContent, hasEntrypoint } from "@/lib/tzkt";
-import { authorsAreStale, missingTzipFields, patchAuthors, patchTzipFields } from "@/lib/tzip";
+import {
+    authorsAreStale,
+    missingTzipFields,
+    patchAuthors,
+    patchTags,
+    patchTzipFields,
+} from "@/lib/tzip";
+import { cleanTags } from "@provider/metadata";
+import { TagInput } from "@/components/studio/TagInput";
 import { useLive } from "@/components/LiveRefresh";
 import { tzktLink, objktManageLink, objktTokenLinkTemplate } from "@/lib/config";
 import { AccountLink } from "@/components/account/AccountLink";
@@ -150,52 +158,71 @@ export default function ManageGeneratorPage({ params }: { params: Promise<{ addr
                 </p>
             )}
 
-            {isArtist && content && missingTzip.length > 0 && (
-                <Control
-                    title="Metadata update available"
-                    detail={`Marketplaces like objkt read ${missingTzip.join(", ")} off this generator, and it was deployed before those existed. One signature adds them; nothing else in your metadata changes.`}
-                >
-                    <button
-                        type="button"
-                        disabled={busy !== null}
-                        onClick={() =>
-                            void run("tzip", (c) =>
-                                pushContent(
-                                    c,
-                                    generator.address,
-                                    JSON.stringify(patchTzipFields(content)),
-                                ),
-                            )
-                        }
-                        className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-60"
-                    >
-                        {busy === "tzip" ? "Signing…" : "Push update"}
-                    </button>
-                </Control>
-            )}
+            {isArtist && content && (
+                <div className="mt-6 space-y-4">
+                    {missingTzip.length > 0 && (
+                        <Control
+                            title="Metadata update available"
+                            detail={`Marketplaces like objkt read ${missingTzip.join(", ")} off this generator, and it was deployed before those existed. One signature adds them; nothing else in your metadata changes.`}
+                        >
+                            <button
+                                type="button"
+                                disabled={busy !== null}
+                                onClick={() =>
+                                    void run("tzip", (c) =>
+                                        pushContent(
+                                            c,
+                                            generator.address,
+                                            JSON.stringify(patchTzipFields(content)),
+                                        ),
+                                    )
+                                }
+                                className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-60"
+                            >
+                                {busy === "tzip" ? "Signing…" : "Push update"}
+                            </button>
+                        </Control>
+                    )}
 
-            {isArtist && content && staleCredits && (
-                <Control
-                    title="Credits out of date"
-                    detail="A collaborator has accepted since this was deployed. This site reads the chain, so it already credits them; the metadata document marketplaces read does not. One signature brings it in line, and nothing else in your metadata changes."
-                >
-                    <button
-                        type="button"
+                    {staleCredits && (
+                        <Control
+                            title="Credits out of date"
+                            detail="A collaborator has accepted since this was deployed. This site reads the chain, so it already credits them; the metadata document marketplaces read does not. One signature brings it in line, and nothing else in your metadata changes."
+                        >
+                            <button
+                                type="button"
+                                disabled={busy !== null}
+                                onClick={() =>
+                                    void run("credits", (c) =>
+                                        pushContent(
+                                            c,
+                                            generator.address,
+                                            JSON.stringify(patchAuthors(content, credits)),
+                                        ),
+                                    )
+                                }
+                                className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-60"
+                            >
+                                {busy === "credits" ? "Signing…" : "Push credits"}
+                            </button>
+                        </Control>
+                    )}
+
+                    <TagsControl
+                        initial={cleanTags(content.tags)}
+                        busy={busy === "tags"}
                         disabled={busy !== null}
-                        onClick={() =>
-                            void run("credits", (c) =>
+                        onSave={(tags) =>
+                            void run("tags", (c) =>
                                 pushContent(
                                     c,
                                     generator.address,
-                                    JSON.stringify(patchAuthors(content, credits)),
+                                    JSON.stringify(patchTags(content, tags)),
                                 ),
                             )
                         }
-                        className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-60"
-                    >
-                        {busy === "credits" ? "Signing…" : "Push credits"}
-                    </button>
-                </Control>
+                    />
+                </div>
             )}
 
             {note && (
@@ -391,12 +418,25 @@ export default function ManageGeneratorPage({ params }: { params: Promise<{ addr
 function Control({
     title,
     detail,
+    stack = false,
     children,
 }: {
     title: string;
     detail: string;
+    stack?: boolean;
     children: React.ReactNode;
 }) {
+    if (stack) {
+        return (
+            <div className="space-y-3 rounded-lg border border-border p-4">
+                <div>
+                    <p className="text-sm font-medium">{title}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{detail}</p>
+                </div>
+                <div>{children}</div>
+            </div>
+        );
+    }
     return (
         <div className="flex flex-wrap items-start justify-between gap-4 rounded-lg border border-border p-4">
             <div className="min-w-0 flex-1">
@@ -405,6 +445,48 @@ function Control({
             </div>
             <div className="shrink-0">{children}</div>
         </div>
+    );
+}
+
+function TagsControl({
+    initial,
+    busy,
+    disabled,
+    onSave,
+}: {
+    initial: string[];
+    busy: boolean;
+    disabled: boolean;
+    onSave: (tags: string[]) => void;
+}) {
+    const onChainKey = JSON.stringify(initial);
+    const [tags, setTags] = useState<string[]>(initial);
+    useEffect(() => {
+        setTags(JSON.parse(onChainKey) as string[]);
+    }, [onChainKey]);
+
+    const changed = JSON.stringify(cleanTags(tags)) !== onChainKey;
+
+    return (
+        <Control
+            stack
+            title="Tags"
+            detail="Marketplaces, search and Genuary read these from your generator's metadata. One signature updates them, and nothing else in your metadata changes. Genuary counts a piece when the genuary27 or genuary2027 tag is on it at the end of the UTC day it was sealed."
+        >
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+                <div className="min-w-0 flex-1">
+                    <TagInput tags={tags} onChange={setTags} disabled={disabled} />
+                </div>
+                <button
+                    type="button"
+                    disabled={disabled || !changed}
+                    onClick={() => onSave(tags)}
+                    className="min-h-[42px] shrink-0 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
+                >
+                    {busy ? "Signing…" : "Save tags"}
+                </button>
+            </div>
+        </Control>
     );
 }
 
