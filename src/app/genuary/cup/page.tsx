@@ -8,7 +8,7 @@ import {
     CupLeaderboardClient,
     type CupLeaderboardRowView,
 } from "@/components/genuary/CupLeaderboardClient";
-import { BRAND, tzktLink } from "@/lib/config";
+import { BRAND, NETWORK, tzktLink } from "@/lib/config";
 import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
 import { activeCupWinner } from "@/lib/genuary-cup-core.mjs";
 import { formatUtcLongDate, getCupWindowDates, isCupVisible } from "@/lib/genuary-cup-visibility";
@@ -376,7 +376,9 @@ export default async function GenuaryCupPage() {
                     The final count comes from a script anyone can run against the chain. It reads
                     the same rules and should match this page to the mutez.
                 </p>
-                <CopyCommandButton command="node scripts/genuary-cup.mjs" />
+                <CopyCommandButton
+                    command={`node scripts/genuary-cup.mjs${NETWORK === "mainnet" ? "" : ` --network ${NETWORK}`}`}
+                />
                 <p className="text-xs text-muted-foreground">
                     The full counting method is in the{" "}
                     <Link

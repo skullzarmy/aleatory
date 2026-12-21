@@ -19,6 +19,7 @@ import {
 import { computeAdminCollectorsCup, invalidateAdminCupCache } from "./genuary-cup-chain";
 import {
     activeCupWinner,
+    type CupConsoleInputs,
     type CupCountResult,
     type CupFinalResult,
     type CupForfeitRecord,
@@ -49,6 +50,7 @@ import {
     getAllForfeits,
     getAllPayouts,
     getAllPicks,
+    getCupConsoleInputs,
     getCupFinalResult,
     getCupPayoutWalletAddress,
     getCupPayoutWalletConfig,
@@ -1019,7 +1021,12 @@ export async function forfeitDayPrize(input: {
 
 export interface CupFinalizeDeps {
     checkFinality?: typeof checkCutoffFinality;
-    computeCup?: (options: { force: boolean; stateLevel: number }) => Promise<CupCountResult>;
+    computeCup?: (options: {
+        force: boolean;
+        stateLevel: number;
+        consoleInputs: CupConsoleInputs;
+    }) => Promise<CupCountResult>;
+    readInputs?: () => Promise<CupConsoleInputs>;
     revalidate?: () => Promise<void>;
     now?: () => Date;
 }
@@ -1034,19 +1041,22 @@ export async function previewFinalCollectorsCup(deps: CupFinalizeDeps = {}): Pro
     readonly stateLevel: number;
     readonly endBlock: DrawSeedBlock;
     readonly count: CupCountResult;
+    readonly inputs: CupConsoleInputs;
 }> {
     const finality = await (deps.checkFinality ?? checkCutoffFinality)(31);
     if (!finality.settled) {
         throw new OperationError(finality.reason, 409);
     }
     const stateLevel = stateLevelForCutoff(finality.seedBlock.level);
+    const inputs = await (deps.readInputs ?? getCupConsoleInputs)();
     const compute = deps.computeCup ?? ((opts) => computeAdminCollectorsCup(opts));
-    const count = await compute({ force: true, stateLevel });
+    const count = await compute({ force: true, stateLevel, consoleInputs: inputs });
     return {
         settled: true,
         stateLevel,
         endBlock: finality.seedBlock,
         count,
+        inputs,
     };
 }
 
@@ -1068,6 +1078,7 @@ export async function finalizeCollectorsCup(
         finalizedBy: actor,
         forfeits: [],
         payoutWallet: getCupPayoutWalletAddress() || null,
+        inputs: preview.inputs,
     };
     const saved = await saveCupFinalResultIfAbsent(finalResult);
     if (!saved) {
