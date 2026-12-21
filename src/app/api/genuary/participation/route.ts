@@ -35,7 +35,7 @@ export async function GET(request: Request) {
         }
     }
     for (const result of Object.values(results)) {
-        if (result.entrants.some((e) => e.address === resolved.address)) {
+        if (result.entrants?.some((e) => e.address === resolved.address)) {
             days.push(result.day);
         }
     }

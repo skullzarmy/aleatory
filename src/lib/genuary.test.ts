@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { BRAND } from "./config";
 import {
     GENUARY,
+    GENUARY_DAILY_DRAW_COPY,
     GENUARY_FREE_ENTRY_COPY,
     GENUARY_TAG,
     applyGenuaryPrefill,
@@ -466,6 +467,31 @@ test("event accent color clears WCAG 2.2 AA contrast in light and dark themes", 
     assert.ok(contrast(softFg.dark, soft.dark) >= 4.5, "dark soft badge text");
     assert.ok(contrast(fg.dark, soft.dark) >= 4.5, "dark foreground text on soft band");
     assert.ok(contrast(accent.dark, soft.dark) >= 3.0, "dark large display accent on soft band");
+});
+
+test("daily draw copy replaces block-hash seeding across public Genuary pages", () => {
+    const expected =
+        "Each day's winner is drawn at random from all valid entries for that UTC day, including free entries received by email. The winner is posted here once the draw is recorded.";
+    assert.equal(GENUARY_DAILY_DRAW_COPY, expected);
+
+    for (const relPath of [
+        "src/app/genuary/rules/page.tsx",
+        "src/app/docs/genuary-draw/page.tsx",
+        "src/app/docs/page.tsx",
+        "docs/genuary/draw.md",
+    ]) {
+        const content = readFileSync(relPath, "utf8");
+        assert.doesNotMatch(
+            content,
+            /block hash|block-hash|seeded by/i,
+            `${relPath} must not describe block-hash seeding`,
+        );
+    }
+    assert.ok(
+        readFileSync("docs/genuary/draw.md", "utf8").includes(
+            "The winner is posted on the Genuary page once the draw is recorded.",
+        ),
+    );
 });
 
 console.log(failures === 0 ? "\nAll Genuary checks passed.\n" : `\n${failures} failure(s).\n`);

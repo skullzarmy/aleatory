@@ -73,29 +73,35 @@ export interface DrawForfeitRecord {
         | { readonly kind: "grand" };
 }
 
-export interface FrozenDrawResult {
+export interface FrozenDrawResultBase {
     readonly day: number;
-    readonly cutoff: string;
-    readonly closedAt: string | null;
-    readonly factories: string[];
-    readonly seedBlock: DrawSeedBlock;
-    readonly matchingEntries: DrawMatchingEntry[];
-    readonly entrants: DrawEntrant[];
-    readonly exclusions: DrawExclusion[];
-    readonly eligible: string[];
-    readonly digest: string;
-    readonly index: number | null;
-    readonly winner: string | null;
-    readonly winnerSource: "Published" | "Free entry" | null;
-    readonly winnerGenerator: string | null;
-    readonly prizeTez: number;
-    readonly rolloverInTez: number;
-    readonly rolledTo: DrawRolloverTarget | null;
+    readonly cutoff?: string;
+    readonly closedAt?: string | null;
+    readonly recordedAt?: string;
+    readonly factories?: string[];
+    readonly matchingEntries?: DrawMatchingEntry[];
+    readonly entrants?: DrawEntrant[];
+    readonly exclusions?: DrawExclusion[];
+    readonly eligible?: string[];
+    readonly winnerSource?: "Published" | "Free entry" | null;
+    readonly winnerGenerator?: string | null;
+    readonly prizeTez?: number;
+    readonly rolloverInTez?: number;
     readonly freeEntriesHash?: string;
     readonly appliedBlocklist?: string[];
     readonly appliedIneligible?: string[];
     readonly forfeit?: Omit<DrawForfeitRecord, "day">;
 }
+
+export type FrozenDrawResult =
+    | (FrozenDrawResultBase & {
+          readonly winner: string;
+          readonly rolledTo?: null;
+      })
+    | (FrozenDrawResultBase & {
+          readonly winner: null;
+          readonly rolledTo: DrawRolloverTarget;
+      });
 
 export interface JuryBallotInput {
     readonly juror?: string;

@@ -216,11 +216,13 @@ export async function GET() {
 
         for (const day of closedDays) {
             const frozen = results[day];
-            const recomputed = await recomputeDayDrawAdmin(day, frozen.closedAt, chain).catch(
-                () => ({
-                    result: null,
-                }),
-            );
+            const recomputed = await recomputeDayDrawAdmin(
+                day,
+                frozen.closedAt ?? null,
+                chain,
+            ).catch(() => ({
+                result: null,
+            }));
             const live = recomputed.result;
             const cmp = live
                 ? compareDrawResults(live, frozen)
@@ -303,7 +305,7 @@ export async function GET() {
         for (let d = 1; d <= 31; d++) {
             const cutoffMs = Date.parse(dayCutoffIso(d, windowStartIso));
             if (nowMs >= cutoffMs && !results[d]) {
-                nextAction = `Close Day ${d}`;
+                nextAction = `Add the Day ${d} draw result`;
                 break;
             }
         }

@@ -3,8 +3,6 @@
  * and unit tests:
  * - Payout preflight (`prepare`), recording (`confirming` -> `paid` | `needs-review`),
  *   and resolution (`Mark resolved`)
- * - Atomic Close day (lock free entries first via CAS, compute from locked list,
- *   save via HSETNX, unlock via CAS on any error)
  * - Free-entry timestamp validation
  */
 import { NETWORK } from "./config";
@@ -24,6 +22,7 @@ import {
     type CupForfeitRecord,
 } from "./genuary-cup-core.mjs";
 import {
+    GENUARY_DAILY_PRIZE_TEZ,
     dayCutoffIso,
     eventWindowEndIso,
     stateLevelForCutoff,
@@ -127,171 +126,6 @@ export function validateFreeEntryReceivedAt(
         };
     }
     return { ok: true, iso: new Date(ms).toISOString() };
-}
-
-export interface AtomicCloseDeps {
-    checkFinality?: typeof checkCutoffFinality;
-    scanChain?: (force?: boolean) => Promise<ChainScanSnapshot>;
-    recompute?: typeof recomputeDayDrawAdmin;
-    revalidate?: () => Promise<void>;
-    now?: () => Date;
-}
-
-/**
- * Atomically closes Day N:
- * 1. Validates ordering (`Close Day N-1 first.`) and cutoff time.
- * 2. Locks `free-entries[day].closedAt` first via CAS. If already set, refuses
- *    with `"Day N is already closing or closed."`.
- * 3. Checks finality, runs fresh chain scan, computes draw from the exact locked
- *    free entries list, and stores the result via `HSETNX`.
- * 4. If any step after locking fails, removes `closedAt` via CAS so the day can
- *    be closed again.
- */
-export async function executeAtomicCloseDay(
-    day: number,
-    actor: string,
-    deps: AtomicCloseDeps = {},
-): Promise<FrozenDrawResult> {
-    if (!Number.isInteger(day) || day < 1 || day > 31) {
-        throw new OperationError("Day must be 1 to 31.", 400);
-    }
-
-    const existingResults = await getAllDrawResults();
-    if (existingResults[day]) {
-        throw new OperationError(`Day ${day} is already closing or closed.`, 409);
-    }
-    if (day > 1 && !existingResults[day - 1]) {
-        throw new OperationError(`Close Day ${day - 1} first.`, 409);
-    }
-
-    const now = (deps.now ?? getGenuaryNow)();
-    const windowStartIso = getGenuaryWindowStartIso();
-    const cutoff = dayCutoffIso(day, windowStartIso);
-    if (now.getTime() < Date.parse(cutoff)) {
-        throw new OperationError(
-            `Day ${day} cannot be closed before its UTC cutoff (${cutoff}).`,
-            409,
-        );
-    }
-
-    const closedAt = now.toISOString();
-
-    // Step 1: Lock the day's free entries first via atomic CAS.
-    const { after: lockedFree } = await mutateDayFreeEntries(day, (current) => {
-        if (current.closedAt) {
-            throw new OperationError(`Day ${day} is already closing or closed.`, 409);
-        }
-        return {
-            next: { ...current, closedAt },
-            result: true,
-        };
-    });
-
-    const unlockIfOurs = async () => {
-        try {
-            await mutateDayFreeEntries(day, (current) => {
-                if (current.closedAt !== closedAt) {
-                    return { next: current, result: false };
-                }
-                return { next: { entries: current.entries }, result: true };
-            });
-        } catch {
-            // Preserve the original failure if unlock fails.
-        }
-    };
-
-    try {
-        const finality = await (deps.checkFinality ?? checkCutoffFinality)(day);
-        if (!finality.settled) {
-            throw new OperationError(finality.reason, 409);
-        }
-
-        const freshChain = await (deps.scanChain ?? scanChainEntries)(true);
-        const { result, error } = await (deps.recompute ?? recomputeDayDrawAdmin)(
-            day,
-            closedAt,
-            freshChain,
-            finality.seedBlock as DrawSeedBlock,
-            lockedFree.entries,
-        );
-        if (!result) {
-            throw new OperationError(error || `Could not compute draw for Day ${day}.`, 409);
-        }
-
-        // Save result only if no result exists for that day (HSETNX).
-        const saved = await saveDrawResultIfAbsent(day, result);
-        if (!saved) {
-            throw new OperationError(`Day ${day} is already closing or closed.`, 409);
-        }
-
-        await appendAuditLog({
-            actor,
-            action: "day.close",
-            target: `Day ${day}`,
-            before: null,
-            after: {
-                closedAt,
-                freeEntryCount: lockedFree.entries.length,
-                freeEntriesHash: result.freeEntriesHash,
-                winner: result.winner,
-                digest: result.digest,
-                seedBlock: result.seedBlock,
-            },
-        });
-        await (deps.revalidate ?? revalidatePublicGenuary)();
-
-        return result;
-    } catch (err) {
-        await unlockIfOurs();
-        throw err;
-    }
-}
-
-/** Actor recorded in the audit log when the scheduler closes a day. */
-export const AUTO_CLOSE_ACTOR = "auto-close";
-
-/**
- * How long after a day's 00:00 UTC cutoff the scheduler waits before closing
- * it, so free entries emailed before the cutoff can still be logged. Results
- * still land inside the hour.
- */
-export const AUTO_CLOSE_GRACE_MS = 45 * 60 * 1000;
-
-export interface CloseDueDaysResult {
-    /** Days this run closed, in order. */
-    readonly closed: number[];
-    /** First due day still open when the run stopped, and why (e.g. cutoff block settling). */
-    readonly pending: { readonly day: number; readonly reason: string } | null;
-}
-
-/**
- * Closes every day whose UTC cutoff passed at least `AUTO_CLOSE_GRACE_MS` ago
- * and that has no draw yet, in order, through `executeAtomicCloseDay`. Safe to run on a schedule and beside
- * a manual close: a closed day is skipped, and the atomic close refuses a
- * second close of the same day. Stops at the first day that can't close yet
- * (cutoff block still settling, chain scan failure) so the next run retries.
- */
-export async function closeDueDays(
-    actor: string = AUTO_CLOSE_ACTOR,
-    deps: AtomicCloseDeps = {},
-    graceMs: number = AUTO_CLOSE_GRACE_MS,
-): Promise<CloseDueDaysResult> {
-    const now = (deps.now ?? getGenuaryNow)();
-    const windowStartIso = getGenuaryWindowStartIso();
-    const results = await getAllDrawResults();
-    const closed: number[] = [];
-    for (let day = 1; day <= 31; day++) {
-        if (results[day]) continue;
-        if (now.getTime() < Date.parse(dayCutoffIso(day, windowStartIso)) + graceMs) break;
-        try {
-            await executeAtomicCloseDay(day, actor, deps);
-            closed.push(day);
-        } catch (err) {
-            const reason = err instanceof Error ? err.message : String(err);
-            return { closed, pending: { day, reason } };
-        }
-    }
-    return { closed, pending: null };
 }
 
 export interface PayoutOpDeps {
@@ -944,7 +778,8 @@ export async function forfeitDayPrize(input: {
     if (!existing) {
         throw new OperationError(`Day ${day} is not closed yet.`, 409);
     }
-    if (!existing.winner || !existing.prizeTez) {
+    const prizeTez = existing.prizeTez ?? GENUARY_DAILY_PRIZE_TEZ;
+    if (!existing.winner || prizeTez <= 0) {
         throw new OperationError(`Day ${day} has no winning prize to forfeit.`, 409);
     }
     if (existing.forfeit || forfeits[day]) {
@@ -980,7 +815,7 @@ export async function forfeitDayPrize(input: {
     const forfeit: StoredForfeit = {
         day,
         originalWinner: existing.winner,
-        amountTez: existing.prizeTez,
+        amountTez: prizeTez,
         category,
         reason: cleanReason,
         forfeitedAt: now.toISOString(),

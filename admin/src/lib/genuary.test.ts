@@ -21,7 +21,6 @@ import {
     signInMessage,
     verifyStoredBallotSignature,
 } from "./auth";
-import { autoCloseKey, isAutoCloseAuthorized } from "./genuary-auto-close";
 import { findMatchingPayoutOperationOnChain, verifyPayoutOperationOnChain } from "./genuary-chain";
 import { activeCupWinner, computeCollectorsCup, CUP_PRIZE_MUTEZ } from "./genuary-cup-core.mjs";
 import { computeDayDraw } from "./genuary-draw-core.mjs";
@@ -30,8 +29,6 @@ import {
     PAYOUT_PREPARE_TTL_MS,
     buildPayoutExportBatch,
     cancelPreparedPayout,
-    closeDueDays,
-    executeAtomicCloseDay,
     finalizeCollectorsCup,
     forfeitDayPrize,
     passCupWinnerToNext,
@@ -227,7 +224,7 @@ async function run() {
         assert.equal(notReady.ready, false);
         assert.equal(
             notReady.message,
-            "Close Days 4, 5, 6 and 7 and publish the pick to build this payout.",
+            "Add the draw results for Days 4, 5, 6 and 7 and publish the pick to build this payout.",
         );
 
         for (const d of [4, 5, 6, 7]) {
@@ -510,176 +507,6 @@ async function run() {
             );
             assert.equal(resolvedPaid?.status, "paid");
             assert.equal(resolvedPaid?.resolvedReason, "Fixed by manual transfer");
-        } finally {
-            resetAdminStoreForTesting();
-        }
-    });
-
-    await test("auto close: closes due days in order, waits for the cutoff block, never double-closes", async () => {
-        resetAdminStoreForTesting();
-        try {
-            const seedBlock = {
-                level: 6000,
-                hash: "BLAutoClose111111111111111111111111111111111111111",
-                timestamp: "2027-01-03T00:00:05Z",
-            };
-            const emptyChain = async () => ({
-                factories: [],
-                publishedEntries: [],
-                eligibleEntries: [],
-            });
-            const base = { scanChain: emptyChain, revalidate: async () => {} };
-
-            // Before Day 1's cutoff nothing is due.
-            const early = await closeDueDays("auto-close", {
-                ...base,
-                checkFinality: async () => ({ settled: true, seedBlock, headLevel: 6005 }),
-                now: () => new Date("2027-01-01T23:59:00Z"),
-            });
-            assert.deepEqual(early, { closed: [], pending: null });
-
-            // Inside the 45-minute window for logging mailed-in entries, nothing closes.
-            const grace = await closeDueDays("auto-close", {
-                ...base,
-                checkFinality: async () => ({ settled: true, seedBlock, headLevel: 6005 }),
-                now: () => new Date("2027-01-02T00:44:00Z"),
-            });
-            assert.deepEqual(grace, { closed: [], pending: null });
-
-            // Cutoff block still settling: Day 1 stays open and unlocked for the next run.
-            const settling = await closeDueDays("auto-close", {
-                ...base,
-                checkFinality: async () => ({
-                    settled: false,
-                    reason: "Cutoff block not final yet.",
-                }),
-                now: () => new Date("2027-01-02T00:45:30Z"),
-            });
-            assert.deepEqual(settling.closed, []);
-            assert.equal(settling.pending?.day, 1);
-            assert.equal((await getAllFreeEntries())[1]?.closedAt, undefined);
-
-            // Two days overdue: both close, in order.
-            const caughtUp = await closeDueDays("auto-close", {
-                ...base,
-                checkFinality: async () => ({ settled: true, seedBlock, headLevel: 6005 }),
-                now: () => new Date("2027-01-03T00:46:00Z"),
-            });
-            assert.deepEqual(caughtUp, { closed: [1, 2], pending: null });
-            const winnerDay1 = (await getAllDrawResults())[1];
-
-            // A later run, or a manual close, changes nothing.
-            const again = await closeDueDays("auto-close", {
-                ...base,
-                checkFinality: async () => ({ settled: true, seedBlock, headLevel: 6005 }),
-                now: () => new Date("2027-01-03T00:50:00Z"),
-            });
-            assert.deepEqual(again, { closed: [], pending: null });
-            await assert.rejects(
-                () =>
-                    executeAtomicCloseDay(2, W1, {
-                        ...base,
-                        checkFinality: async () => ({ settled: true, seedBlock, headLevel: 6005 }),
-                        now: () => new Date("2027-01-03T00:50:00Z"),
-                    }),
-                /already closing or closed/,
-            );
-            assert.deepEqual((await getAllDrawResults())[1], winnerDay1);
-        } finally {
-            resetAdminStoreForTesting();
-        }
-    });
-
-    await test("auto close key: derived from the session secret, refused without it", () => {
-        const key = autoCloseKey("s3cret");
-        assert.ok(key && key.length === 64);
-        assert.equal(isAutoCloseAuthorized(key, "s3cret"), true);
-        assert.equal(isAutoCloseAuthorized(key, "other"), false);
-        assert.equal(isAutoCloseAuthorized(null, "s3cret"), false);
-        assert.equal(isAutoCloseAuthorized(key, ""), false);
-    });
-
-    await test("atomic Close day: entry added during close rejected, two simultaneous closes yield one winner, failed computation unlocks day", async () => {
-        resetAdminStoreForTesting();
-        const fixedNow = () => new Date("2027-01-02T01:00:00Z");
-        try {
-            const seedBlock = {
-                level: 5000,
-                hash: "BLAtomicClose11111111111111111111111111111111111111",
-                timestamp: "2027-01-02T00:00:05Z",
-            };
-            const emptyChain = async () => ({
-                factories: [],
-                publishedEntries: [],
-                eligibleEntries: [],
-            });
-            const noopReval = async () => {};
-
-            // 1. Failed computation after locking unlocks the day so it can be closed again.
-            await assert.rejects(
-                () =>
-                    executeAtomicCloseDay(1, W1, {
-                        checkFinality: async () => ({ settled: true, seedBlock, headLevel: 5005 }),
-                        scanChain: async () => {
-                            throw new Error("Simulated TzKT outage");
-                        },
-                        revalidate: noopReval,
-                        now: fixedNow,
-                    }),
-                /Simulated TzKT outage/,
-            );
-            const afterFail = await getAllFreeEntries();
-            assert.equal(afterFail[1]?.closedAt, undefined, "failed close must unlock closedAt");
-            assert.equal((await getAllDrawResults())[1], undefined);
-
-            // 2. While a close is in flight, adding a free entry is rejected AND a second simultaneous close is rejected.
-            let releaseFinality!: () => void;
-            const finalityGate = new Promise<void>((r) => {
-                releaseFinality = r;
-            });
-
-            const close1 = executeAtomicCloseDay(1, W1, {
-                checkFinality: async () => {
-                    await finalityGate;
-                    return { settled: true, seedBlock, headLevel: 5005 };
-                },
-                scanChain: emptyChain,
-                revalidate: noopReval,
-                now: fixedNow,
-            });
-
-            await new Promise((r) => setTimeout(r, 15));
-
-            await assert.rejects(
-                () =>
-                    mutateDayFreeEntries(1, (cur) => {
-                        if (cur.closedAt) throw new Error("Day 1 is already closing or closed.");
-                        return { next: cur, result: true };
-                    }),
-                /already closing or closed/,
-            );
-
-            const close2 = executeAtomicCloseDay(1, W1, {
-                checkFinality: async () => ({ settled: true, seedBlock, headLevel: 5005 }),
-                scanChain: emptyChain,
-                revalidate: noopReval,
-                now: fixedNow,
-            });
-
-            releaseFinality();
-            const [r1, r2] = await Promise.allSettled([close1, close2]);
-            const successes = [r1, r2].filter((r) => r.status === "fulfilled");
-            const failuresList = [r1, r2].filter((r) => r.status === "rejected");
-            assert.equal(successes.length, 1);
-            assert.equal(failuresList.length, 1);
-            if (failuresList[0].status === "rejected") {
-                assert.match(String(failuresList[0].reason), /already closing or closed/);
-            }
-            const storedRes = (await getAllDrawResults())[1];
-            assert.ok(
-                typeof storedRes?.freeEntriesHash === "string" &&
-                    storedRes.freeEntriesHash.length === 64,
-            );
         } finally {
             resetAdminStoreForTesting();
         }
@@ -1705,6 +1532,32 @@ async function run() {
             const stateSrc = readFileSync("src/app/api/genuary/state/route.ts", "utf8");
             assert.ok(stateSrc.includes("getThemesPublished"));
             assert.ok(stateSrc.includes("themesPublished"));
+        } finally {
+            resetAdminStoreForTesting();
+        }
+    });
+
+    await test("draw result parser accepts minimal winner and rollover records and rejects rollover without rolledTo", async () => {
+        resetAdminStoreForTesting();
+        try {
+            await saveDrawResult(1, { day: 1, winner: W1 });
+            await saveDrawResult(2, {
+                day: 2,
+                winner: null,
+                rolledTo: { kind: "day", day: 3, amountTez: 31 },
+            });
+            await saveDrawResult(3, { day: 3, winner: null } as unknown as Parameters<
+                typeof saveDrawResult
+            >[1]);
+
+            const all = await getAllDrawResults();
+            assert.deepEqual(all[1], { day: 1, winner: W1 });
+            assert.deepEqual(all[2], {
+                day: 2,
+                winner: null,
+                rolledTo: { kind: "day", day: 3, amountTez: 31 },
+            });
+            assert.equal(all[3], undefined);
         } finally {
             resetAdminStoreForTesting();
         }

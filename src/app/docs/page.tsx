@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BRAND } from "@/lib/config";
+import { GENUARY_DAILY_DRAW_COPY } from "@/lib/genuary";
 
 export const metadata: Metadata = {
     alternates: { canonical: "/docs" },
@@ -63,7 +64,7 @@ const DOCS = [
         href: "/docs/genuary-draw",
         title: "Genuary 2027 draw method",
         who: "For anyone verifying draws",
-        blurb: "The deterministic daily random draw formula, Tezos block hash seeding, rollover rules, and reproducible audit output.",
+        blurb: GENUARY_DAILY_DRAW_COPY,
     },
     {
         href: "/docs/genuary-cup",

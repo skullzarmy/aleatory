@@ -812,7 +812,11 @@ async function run() {
             );
             assert.match(rulesHtml, /grand prize on January 8, 2027/);
             assert.match(rulesHtml, /a reserve of 39 tez for transfer fees/);
-            assert.match(rulesHtml, /The Administrator draws the winner at random/);
+            assert.match(
+                rulesHtml,
+                /Each day(?:&#x27;|')s winner is drawn at random from all valid entries for that UTC day, including free entries received by email\. The winner is posted here once the draw is recorded\./,
+            );
+            assert.doesNotMatch(rulesHtml, /seeded by|block hash/i);
             assert.doesNotMatch(rulesHtml, /reproduce|draw script/);
             for (const heading of [
                 "1. Sponsor and administrator",

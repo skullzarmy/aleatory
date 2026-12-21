@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { GENUARY_DAILY_PRIZE_TEZ } from "@/lib/genuary-draw-core.mjs";
 import type { GenuaryConsoleState } from "./types";
 
 export function TodayScreen({ state }: { state: GenuaryConsoleState }) {
@@ -111,7 +112,11 @@ export function DrawAuditScreen({
             {days.map((day) => {
                 const c = comparisons[day];
                 const forfeit = c.frozen.forfeit ?? state.forfeits?.[day];
-                const canForfeit = Boolean(c.frozen.winner && c.frozen.prizeTez && !forfeit);
+                const canForfeit = Boolean(
+                    c.frozen.winner &&
+                        (c.frozen.prizeTez ?? GENUARY_DAILY_PRIZE_TEZ) > 0 &&
+                        !forfeit,
+                );
                 return (
                     <section key={day} className="card space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -169,15 +174,16 @@ export function DrawAuditScreen({
                                 <p className="mt-1 font-mono text-fg">
                                     Winner: {c.frozen.winner ?? "none (rollover)"}
                                 </p>
+                                {c.frozen.recordedAt && (
+                                    <p className="mt-0.5 font-mono text-dim">
+                                        Recorded: {c.frozen.recordedAt}
+                                    </p>
+                                )}
                                 <p className="mt-0.5 font-mono text-dim">
-                                    Seed block: level {c.frozen.seedBlock.level} (
-                                    {c.frozen.seedBlock.timestamp})
-                                </p>
-                                <p className="mt-0.5 break-all font-mono text-dim">
-                                    Digest: {c.frozen.digest}
-                                </p>
-                                <p className="mt-0.5 font-mono text-dim">
-                                    Eligible: {c.frozen.eligible.length}
+                                    Eligible:{" "}
+                                    {c.frozen.eligible !== undefined
+                                        ? c.frozen.eligible.length
+                                        : "n/a"}
                                 </p>
                             </div>
                             <div className="rounded border border-line/60 p-3">
@@ -186,16 +192,10 @@ export function DrawAuditScreen({
                                     Winner: {c.live ? (c.live.winner ?? "none (rollover)") : "n/a"}
                                 </p>
                                 <p className="mt-0.5 font-mono text-dim">
-                                    Seed block:{" "}
-                                    {c.live
-                                        ? `level ${c.live.seedBlock.level} (${c.live.seedBlock.timestamp})`
+                                    Eligible:{" "}
+                                    {c.live?.eligible !== undefined
+                                        ? c.live.eligible.length
                                         : "n/a"}
-                                </p>
-                                <p className="mt-0.5 break-all font-mono text-dim">
-                                    Digest: {c.live?.digest ?? "n/a"}
-                                </p>
-                                <p className="mt-0.5 font-mono text-dim">
-                                    Eligible: {c.live ? c.live.eligible.length : "n/a"}
                                 </p>
                             </div>
                         </div>

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { RULES_LINK_CLASS, RulesClause, RulesSection } from "@/components/genuary/RulesClause";
 import {
+    GENUARY_DAILY_DRAW_COPY,
     GENUARY_DAILY_PRIZE_TEZ,
     GENUARY_DAYS,
     GENUARY_GRAND_PRIZE_TEZ,
@@ -356,15 +357,7 @@ export default function GenuaryRulesPage() {
                             </a>
                             .
                         </RulesClause>
-                        <RulesClause number="6.3">
-                            The Administrator draws the winner at random from the eligible entrants
-                            for Event Day N, seeded by the hash of the first Tezos block whose
-                            timestamp is at or after the Day N Cutoff, by the method published at{" "}
-                            <Link href="/docs/genuary-draw" className={RULES_LINK_CLASS}>
-                                aleatory.art/docs/genuary-draw
-                            </Link>
-                            .
-                        </RulesClause>
+                        <RulesClause number="6.3">{GENUARY_DAILY_DRAW_COPY}</RulesClause>
                         <RulesClause number="6.4">
                             The odds of winning depend on the number of eligible entrants for that
                             Event Day.
