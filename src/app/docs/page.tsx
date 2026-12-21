@@ -63,7 +63,7 @@ const DOCS = [
     {
         href: "/docs/genuary-draw",
         title: "Genuary 2027 draw method",
-        who: "For anyone verifying draws",
+        who: "For anyone curious how draws work",
         blurb: GENUARY_DAILY_DRAW_COPY,
     },
     {

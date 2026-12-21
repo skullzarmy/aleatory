@@ -24,7 +24,7 @@ function formatRemaining(
  */
 export function GenuaryTodayCard({
     day,
-    weekday,
+    dateLabel,
     promptTitle,
     promptCredit,
     promptInMemoryOf,
@@ -33,7 +33,8 @@ export function GenuaryTodayCard({
     entryCount,
 }: {
     day: number;
-    weekday: string;
+    /** The day's UTC date, like "Friday, January 1", from the event window. */
+    dateLabel: string;
     promptTitle: string | null;
     promptCredit?: string;
     promptInMemoryOf?: string;
@@ -72,7 +73,7 @@ export function GenuaryTodayCard({
         >
             <div className="rounded-2xl border border-genuary/40 bg-card-background p-6 shadow-sm sm:p-8 lg:p-10">
                 <p className="font-mono text-xs font-semibold uppercase tracking-wider text-genuary">
-                    Day {day} · {weekday}, January {day}
+                    Day {day} · {dateLabel}
                 </p>
 
                 {promptInMemoryOf && (

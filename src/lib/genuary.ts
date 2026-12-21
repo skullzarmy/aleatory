@@ -170,13 +170,20 @@ export const GENUARY = {
         prefix: "No purchase necessary.",
         linkLabel: "See the official rules.",
     },
+    /** Marks a generator, and every piece from it, as a Genuary entry wherever it shows. */
+    entryBadge: {
+        label: "Genuary · Day {day}",
+        srLabel: "Genuary {year} entry, Day {day}",
+        cupLine: "Collecting a piece from this generator counts toward the Collector's Cup.",
+        cupLinkLabel: "How the Cup works",
+    },
     /** A day whose theme is carried forward in someone's memory (Day 1: Piero's prompt). */
     tribute: {
         inMemory: "In memory of {name}",
         alsoAccepted: "Also welcome: {title}",
         /** Shown once under Day 1's theme. */
         explainer:
-            "Day 1 is Piero’s prompt, One color, one shape, carried forward in his memory from Genuary 2026. Genuary 2027’s own Day 1 prompt, No AI could do this, is also welcome. Either one counts in full as a Day 1 entry.",
+            "Day 1’s theme is Piero’s One color, one shape, carried forward in his memory from Genuary 2026. Genuary 2027’s own Day 1 theme, No AI could do this, is also welcome, and counts in full as a Day 1 entry.",
     },
 
     /** Studio hints for tags that mention Genuary without the entry tag. */
@@ -347,7 +354,7 @@ export const GENUARY = {
             {
                 id: "every-day",
                 question: "Do I have to do every day?",
-                answer: "No.",
+                answer: "Enter any days you like. Each day you enter counts on its own.",
             },
             {
                 id: "late",
@@ -362,7 +369,7 @@ export const GENUARY = {
             {
                 id: "entry",
                 question: "What counts as an entry?",
-                answer: `Any generator published on ${BRAND.name} in January (UTC) with the tag ${GENUARY_TAG} or genuary2027. You can also add a day tag, like day-07, so entries are easy to browse. Which day a piece counts for is set by when it's published, as recorded on chain. Collaborations credit every confirmed creator. Generators on our blocklist don't count.`,
+                answer: `Any generator published on ${BRAND.name} in January (UTC) with the tag ${GENUARY_TAG} or genuary2027. You can also add a day tag, like day-07, so entries are easy to browse. Which day a piece counts for is set by when it's published, as recorded on chain. Collaborations credit every confirmed creator. Entries come from generators outside our published blocklist.`,
                 link: {
                     label: "Read the entry spec",
                     href: "/docs/genuary-tags",
@@ -379,7 +386,7 @@ export const GENUARY = {
 
     openByDesign: {
         heading: "Open by design",
-        body: "Entries and the daily draw come straight from the blockchain. The rules and the draw script are public, so anyone can check every result.",
+        body: GENUARY_DAILY_DRAW_COPY,
         tagSpecLabel: "Entry spec",
         drawMethodLabel: "Draw method",
     },
@@ -690,6 +697,40 @@ export const UTC_MONTHS = [
     "November",
     "December",
 ] as const;
+
+/** Weekday names for the UTC dates of event days. */
+export const UTC_WEEKDAYS = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+] as const;
+
+/**
+ * The UTC calendar date of an event day, from the event window (January 1 for
+ * the event, the mapped date in a rehearsal), so labels follow the window.
+ */
+export function genuaryDayDate(
+    day: number,
+    windowStartIso: string = GENUARY.startsAtIso,
+): {
+    readonly weekday: string;
+    readonly month: string;
+    readonly monthShort: string;
+    readonly date: number;
+} {
+    const d = new Date(Date.parse(windowStartIso) + (day - 1) * 86_400_000);
+    const month = UTC_MONTHS[d.getUTCMonth()];
+    return {
+        weekday: UTC_WEEKDAYS[d.getUTCDay()],
+        month,
+        monthShort: month.slice(0, 3),
+        date: d.getUTCDate(),
+    };
+}
 
 /** Shifts award voting and announcement windows when running a rehearsal window. */
 export function getGenuaryAwardsForWindow(

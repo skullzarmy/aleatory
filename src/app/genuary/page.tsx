@@ -18,11 +18,12 @@ import { LiveDayGrid, type LiveDayCardData } from "@/components/genuary/LiveDayG
 import { ParticipationTracker } from "@/components/genuary/ParticipationTracker";
 import { BRAND, tzktLink } from "@/lib/config";
 import {
-    GENUARY,
-    GENUARY_DAYS,
     currentGenuaryDayTag,
     dayCutoffIso,
     formatTotalPoolLine,
+    GENUARY,
+    GENUARY_DAYS,
+    genuaryDayDate,
     getGenuaryAwardsForWindow,
     getGenuaryClockState,
     type GenuaryAwardId,
@@ -64,21 +65,6 @@ export const metadata: Metadata = {
         description: GENUARY.meta.description,
     },
 };
-
-const WEEKDAYS = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-] as const;
-
-function utcWeekdayForEventDay(day: number, windowStartIso: string): string {
-    const ms = Date.parse(windowStartIso) + (day - 1) * 86_400_000;
-    return WEEKDAYS[new Date(ms).getUTCDay()];
-}
 
 function awardForDay(day: number): GenuaryAwardId {
     if (day <= 7) return "week-1";
@@ -147,6 +133,7 @@ export default async function GenuaryPage({
                 />
                 <HowToEnter dayTag={dayTag} />
                 <DayGrid
+                    windowStartIso={windowStartIso}
                     revealedThroughDay={0}
                     activeDay={null}
                     prompts={promptsRead.data}
@@ -227,8 +214,11 @@ export default async function GenuaryPage({
         for (const e of dayEntries) {
             for (const c of e.creators) uniqueArtists.add(c);
         }
+        const date = genuaryDayDate(d, windowStartIso);
         return {
             day: d,
+            dateShort: `${date.monthShort} ${date.date}`,
+            dateLong: `${date.month} ${date.date}`,
             revealed,
             promptTitle: revealed || promptsPublished ? revealedPrompts[d]?.title : undefined,
             promptInMemoryOf:
@@ -258,7 +248,10 @@ export default async function GenuaryPage({
             {clock.phase === "live" ? (
                 <GenuaryTodayCard
                     day={clock.day}
-                    weekday={utcWeekdayForEventDay(clock.day, windowStartIso)}
+                    dateLabel={(() => {
+                        const date = genuaryDayDate(clock.day, windowStartIso);
+                        return `${date.weekday}, ${date.month} ${date.date}`;
+                    })()}
                     promptTitle={revealedPrompts[clock.day]?.title ?? null}
                     promptCredit={revealedPrompts[clock.day]?.credit}
                     promptInMemoryOf={revealedPrompts[clock.day]?.inMemoryOf}
@@ -411,7 +404,7 @@ export default async function GenuaryPage({
                     </div>
                 ) : cutoffPassed ? (
                     <div className="mt-5 rounded-xl border border-border bg-card-background p-4 text-sm text-muted-foreground">
-                        Draw result coming soon. We&apos;re adding this day&apos;s free entries.
+                        The winner appears here once the day&apos;s draw is recorded.
                     </div>
                 ) : null}
 
@@ -434,7 +427,10 @@ export default async function GenuaryPage({
                                 };
                                 return (
                                     <li key={entry.address}>
-                                        <GeneratorCard generator={summary} />
+                                        <GeneratorCard
+                                            generator={summary}
+                                            showGenuaryBadge={false}
+                                        />
                                     </li>
                                 );
                             })}
@@ -527,7 +523,10 @@ export default async function GenuaryPage({
                                     ) : pick ? (
                                         <div className="mt-4 space-y-3">
                                             {entry?.generatorSummary ? (
-                                                <GeneratorCard generator={entry.generatorSummary} />
+                                                <GeneratorCard
+                                                    generator={entry.generatorSummary}
+                                                    showGenuaryBadge={false}
+                                                />
                                             ) : (
                                                 <Link
                                                     href={`/generator/${pick.generator}`}

@@ -5,7 +5,8 @@ import {
     RULES_LINK_CLASS as LINK_CLASS,
     RulesClause as Clause,
 } from "@/components/genuary/RulesClause";
-import { isCupVisible } from "@/lib/genuary-cup-visibility";
+import { getCupWindowDates, isCupVisible } from "@/lib/genuary-cup-visibility";
+import { getGenuaryWindowStartIso } from "@/lib/genuary-store";
 
 export const dynamic = "force-dynamic";
 
@@ -16,10 +17,11 @@ export const metadata: Metadata = {
         "Official rules for the Genuary 2027 Collector's Cup on Aleatory: 400 tez to the collector with the highest qualifying spend on Genuary pieces in January 2027, sponsored by FAFOlab and administered by Aleatory.",
 };
 
-const RULES_AS_OF = "December 20, 2026";
+const RULES_AS_OF = "December 21, 2026";
 
 export default function GenuaryCupRulesPage() {
     if (!isCupVisible()) notFound();
+    const dates = getCupWindowDates(getGenuaryWindowStartIso());
 
     return (
         <div className="mx-auto max-w-3xl px-4 py-10 sm:py-12">
@@ -34,9 +36,9 @@ export default function GenuaryCupRulesPage() {
                     <p className="mt-4 text-muted-foreground">
                         The Genuary 2027 Collector&apos;s Cup (the &quot;Cup&quot;) awards 400 tez
                         to the eligible collector with the highest qualifying spend on Genuary 2027
-                        pieces on Aleatory during January 2027. The Cup is sponsored by FAFOlab and
-                        administered by Aleatory. Participation in the Cup is governed by these
-                        Official Rules.
+                        pieces on Aleatory from {dates.startDate} through {dates.lastDayDate}. The
+                        Cup is sponsored by FAFOlab and administered by Aleatory. Participation in
+                        the Cup is governed by these Official Rules.
                     </p>
                 </header>
 
@@ -96,8 +98,8 @@ export default function GenuaryCupRulesPage() {
                         3. Promotion period
                     </h2>
                     <p className="text-muted-foreground">
-                        The Cup covers transactions in Tezos blocks timestamped from 00:00:00 UTC on
-                        January 1, 2027 through 23:59:59 UTC on January 31, 2027 (the
+                        The Cup covers transactions in Tezos blocks timestamped from 00:00:00 UTC on{" "}
+                        {dates.startDate} through 23:59:59 UTC on {dates.lastDayDate} (the
                         &quot;Promotion Period&quot;). Tezos block timestamps are the official
                         clock.
                     </p>
@@ -124,9 +126,10 @@ export default function GenuaryCupRulesPage() {
                     </h2>
                     <ol className="space-y-3 text-muted-foreground">
                         <Clause number="5.1">
-                            A wallet&apos;s &quot;Cup Total&quot; is the sum of the amounts below,
-                            paid by that wallet in qualifying transactions on Aleatory&apos;s smart
-                            contracts during the Promotion Period.
+                            A wallet&apos;s &quot;Cup Total&quot; is all the tez that left that
+                            wallet for its qualifying transactions on Aleatory&apos;s smart
+                            contracts during the Promotion Period: the price paid plus every fee the
+                            transaction cost, as set out below.
                         </Clause>
                         <Clause number="5.2">
                             A &quot;Genuary Piece&quot; is a token minted from a generator entered
@@ -190,7 +193,9 @@ export default function GenuaryCupRulesPage() {
                         </Clause>
                         <Clause number="5.4">
                             &quot;Network fees&quot; means the baker fee and storage burn the wallet
-                            paid for that transaction.
+                            paid for that transaction. Together with the price and the render fee,
+                            they make up every tez the transaction took from the wallet, and all of
+                            it counts.
                         </Clause>
                     </ol>
                 </section>
@@ -219,15 +224,22 @@ export default function GenuaryCupRulesPage() {
                                     linked, and treated as one participant, when they sent tez
                                     directly to each other during the Promotion Period or when the
                                     Administrator reasonably determines that they act together.
+                                    Links carry through, so wallets joined by any run of links form
+                                    one participant.
                                 </li>
                                 <li>
                                     (d) The Genuary Piece moves to a new owner. When a piece returns
                                     to its previous seller during the Promotion Period, both
-                                    purchases are removed from Cup Totals.
+                                    purchases are removed from Cup Totals. A mint counts as a
+                                    purchase from the generator&apos;s artists for this condition.
                                 </li>
                                 <li>
                                     (e) The transaction completes on chain. An offer qualifies when
                                     its owner accepts it.
+                                </li>
+                                <li>
+                                    (f) The buyer is a personal wallet address, one that begins with
+                                    tz.
                                 </li>
                             </ol>
                         </Clause>
@@ -252,8 +264,10 @@ export default function GenuaryCupRulesPage() {
                             &quot;Final Count&quot;).
                         </Clause>
                         <Clause number="7.2">
-                            The eligible wallet with the highest Cup Total in the Final Count wins
-                            the Cup.
+                            The eligible participant with the highest Cup Total in the Final Count
+                            wins the Cup. A participant&apos;s Cup Total is the sum of its linked
+                            wallets&apos; totals, and the prize goes to the one of those wallets
+                            with the highest total of its own.
                         </Clause>
                         <Clause number="7.3">
                             When two or more eligible wallets have the same Cup Total, the wallet
@@ -294,7 +308,7 @@ export default function GenuaryCupRulesPage() {
                     <h2 className="text-lg font-semibold text-foreground sm:text-xl">9. Payout</h2>
                     <ol className="space-y-2.5 text-muted-foreground">
                         <Clause number="9.1">
-                            The Administrator announces the winner on February 8, 2027, alongside
+                            The Administrator announces the winner on {dates.publishDate}, alongside
                             the Genuary 2027 grand prize, and sends the prize to the winning wallet
                             from Aleatory&apos;s wallet on that date, subject to section 9.2.
                         </Clause>

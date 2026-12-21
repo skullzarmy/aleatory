@@ -80,7 +80,7 @@ import {
     safePublicRead,
     seedLegacyMemoryKeyForTesting,
     setBallot,
-    setDrawResult,
+    setDrawResultForTesting,
     setSimulatedStoreFailureForTesting,
     setThemesPublishedForTesting,
     warnIfRedisUnconfigured,
@@ -1788,14 +1788,17 @@ async function run() {
                 digest: "abc",
                 index: 0,
             } as unknown as FrozenDrawResult;
-            await setDrawResult(1, legacy);
+            await setDrawResultForTesting(1, legacy);
             const loaded1 = await getDrawResult(1);
             assert.deepEqual(loaded1, { day: 1, winner: W1 });
             assert.equal("seedBlock" in (loaded1 ?? {}), false);
             assert.equal("digest" in (loaded1 ?? {}), false);
             assert.equal("index" in (loaded1 ?? {}), false);
 
-            await setDrawResult(9, { day: 9, winner: null } as unknown as FrozenDrawResult);
+            await setDrawResultForTesting(9, {
+                day: 9,
+                winner: null,
+            } as unknown as FrozenDrawResult);
             assert.equal(await getDrawResult(9), null);
 
             const minimalHtml = renderToStaticMarkup(
@@ -1811,7 +1814,7 @@ async function run() {
                 /All entrants|Exclusions|Sorted eligible list|Matching entries|Factories/,
             );
 
-            await setDrawResult(2, {
+            await setDrawResultForTesting(2, {
                 day: 2,
                 winner: null,
                 rolledTo: { kind: "day", day: 3, amountTez: 31 },
@@ -1841,7 +1844,7 @@ async function run() {
                 ],
                 freeEntries: [W2],
             });
-            await setDrawResult(3, { ...fullRecord, recordedAt: "2027-01-04T02:00:00Z" });
+            await setDrawResultForTesting(3, { ...fullRecord, recordedAt: "2027-01-04T02:00:00Z" });
             const fullHtml = renderToStaticMarkup(
                 await GenuaryDrawPage({ params: Promise.resolve({ day: "3" }) }),
             );

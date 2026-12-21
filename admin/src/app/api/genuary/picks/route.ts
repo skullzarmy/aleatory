@@ -5,6 +5,7 @@ import { scanChainEntries } from "@/lib/genuary-chain";
 import { filterEligibleAwardEntries, findAwardSchedule } from "@/lib/genuary-rules";
 import {
     appendAuditLog,
+    getAllPayouts,
     getAllPicks,
     getEffectiveBlocklistSet,
     getEffectiveIneligibleSet,
@@ -47,6 +48,18 @@ export async function POST(request: Request) {
             return NextResponse.json(
                 {
                     error: `Voting for ${schedule.label} has not closed yet (closes ${schedule.votingEndIso}).`,
+                },
+                { status: 409 },
+            );
+        }
+
+        // A prepared or sent payout pays the current pick; changing the pick
+        // under it would pay one winner and announce another.
+        const payout = (await getAllPayouts())[schedule.id];
+        if (payout && payout.status !== "cancelled") {
+            return NextResponse.json(
+                {
+                    error: `The ${schedule.label} payout is already ${payout.status}. Cancel it before changing the pick.`,
                 },
                 { status: 409 },
             );

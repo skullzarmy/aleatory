@@ -37,6 +37,28 @@ export function formatTez(mutez: number | string | bigint): string {
     return `${negative ? "-" : ""}${whole}${frac ? `.${frac}` : ""}`;
 }
 
+/**
+ * Tez rounded half-up to a fixed number of decimals, for display only: 1123135
+ * mutez reads "1.12". Stored values, ranking and published data keep mutez.
+ */
+export function formatTezFixed(mutez: number | string | bigint, decimals = 2): string {
+    let n: bigint;
+    try {
+        n = typeof mutez === "bigint" ? mutez : BigInt(Math.trunc(Number(mutez)));
+    } catch {
+        return (0).toFixed(decimals);
+    }
+    const negative = n < 0n;
+    if (negative) n = -n;
+    const places = Math.max(0, Math.min(6, Math.trunc(decimals)));
+    const step = 10n ** BigInt(6 - places);
+    const rounded = (n + step / 2n) / step;
+    const scale = 10n ** BigInt(places);
+    const whole = rounded / scale;
+    const frac = places > 0 ? `.${(rounded % scale).toString().padStart(places, "0")}` : "";
+    return `${negative && rounded > 0n ? "-" : ""}${whole}${frac}`;
+}
+
 export function shortAddress(a: string, lead = 5, tail = 4): string {
     if (!a || a.length <= lead + tail + 1) return a;
     return `${a.slice(0, lead)}…${a.slice(-tail)}`;

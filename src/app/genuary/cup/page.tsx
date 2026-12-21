@@ -8,7 +8,7 @@ import {
     CupLeaderboardClient,
     type CupLeaderboardRowView,
 } from "@/components/genuary/CupLeaderboardClient";
-import { BRAND, tzktLink } from "@/lib/config";
+import { BRAND, NETWORK, tzktLink } from "@/lib/config";
 import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
 import { activeCupWinner } from "@/lib/genuary-cup-core.mjs";
 import { formatUtcLongDate, getCupWindowDates, isCupVisible } from "@/lib/genuary-cup-visibility";
@@ -20,7 +20,7 @@ import {
     safePublicRead,
 } from "@/lib/genuary-store";
 import { resolveNames } from "@/lib/identity";
-import { formatTez, shortAddress } from "@/lib/utils";
+import { formatTezFixed, shortAddress } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -81,15 +81,16 @@ export default async function GenuaryCupPage() {
     } else if (nowMs < windowStartMs) {
         statusLine = `The Cup opens with Genuary on ${dates.startDate} at 00:00 UTC.`;
     } else if (nowMs >= windowEndMs) {
-        statusLine = `January is closed. The official count is made from finalized chain state and published on ${dates.publishDate}.`;
+        statusLine = `Genuary has closed. The official count is made from finalized chain state and published on ${dates.publishDate}.`;
     }
 
     const leaderboardRows: CupLeaderboardRowView[] = data.standings.map((row) => ({
         rank: row.rank,
         wallet: row.wallet,
         name: nameMap.get(row.wallet) ?? null,
-        totalFormatted: formatTez(Number(row.totalMutez)),
+        totalFormatted: formatTezFixed(Number(row.totalMutez)),
         countedCount: row.countedCount,
+        linkedCount: row.linkedWallets?.length ?? 0,
     }));
 
     const effectivePayoutWallet = payoutWallet || finalResult?.payoutWallet || "";
@@ -108,8 +109,9 @@ export default async function GenuaryCupPage() {
                     Collector&apos;s Cup
                 </h1>
                 <p className="max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                    The collector who spends the most tez on Genuary 2027 art on Aleatory in January
-                    wins 400 XTZ. Sponsored by FAFOlab, run by Aleatory.
+                    The collector who spends the most tez on Genuary 2027 art on Aleatory from{" "}
+                    {dates.startDate} through {dates.lastDayDate} wins 400 XTZ. Sponsored by
+                    FAFOlab, run by Aleatory.
                 </p>
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                     <a
@@ -139,7 +141,7 @@ export default async function GenuaryCupPage() {
                                     withAvatar
                                 />
                                 <span className="font-mono text-xs text-muted-foreground">
-                                    {formatTez(Number(winner.totalMutez))} ꜩ counted
+                                    {formatTezFixed(Number(winner.totalMutez))} ꜩ counted
                                 </span>
                                 <a
                                     href="/genuary/cup/result.json"
@@ -310,7 +312,7 @@ export default async function GenuaryCupPage() {
                                                 </Link>
                                             </td>
                                             <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs tabular-nums text-foreground">
-                                                {formatTez(Number(ex.totalMutez))} ꜩ
+                                                {formatTezFixed(Number(ex.totalMutez))} ꜩ
                                             </td>
                                             <td className="px-4 py-3 text-xs text-muted-foreground">
                                                 {ex.reason}
@@ -338,7 +340,7 @@ export default async function GenuaryCupPage() {
                                             <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                                         </a>
                                         <span className="font-mono font-semibold text-foreground">
-                                            {formatTez(Number(ex.totalMutez))} ꜩ
+                                            {formatTezFixed(Number(ex.totalMutez))} ꜩ
                                         </span>
                                     </div>
                                     <div>
@@ -376,7 +378,9 @@ export default async function GenuaryCupPage() {
                     The final count comes from a script anyone can run against the chain. It reads
                     the same rules and should match this page to the mutez.
                 </p>
-                <CopyCommandButton command="node scripts/genuary-cup.mjs" />
+                <CopyCommandButton
+                    command={`node scripts/genuary-cup.mjs${NETWORK === "mainnet" ? "" : ` --network ${NETWORK}`}`}
+                />
                 <p className="text-xs text-muted-foreground">
                     The full counting method is in the{" "}
                     <Link

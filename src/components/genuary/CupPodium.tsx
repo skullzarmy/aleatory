@@ -14,10 +14,15 @@ const RANK_LABELS: Record<1 | 2 | 3, string> = {
     3: "3rd",
 };
 
-const SLOT_LAYOUT: Record<1 | 2 | 3, string> = {
-    1: "sm:order-2 sm:min-h-[168px] border-genuary/45 bg-genuary-soft/35",
-    2: "sm:order-1 sm:min-h-[138px] border-border bg-background/80",
-    3: "sm:order-3 sm:min-h-[122px] border-border bg-background/80",
+/**
+ * Placement inside the podium's own width (a container query), so it lays out
+ * the same in the narrow Cup band and on the wide Cup page. 2nd and 3rd share
+ * one height; 1st stands taller in the middle.
+ */
+const SLOT_ORDER: Record<1 | 2 | 3, string> = {
+    1: "@lg:order-2 @lg:min-h-[168px]",
+    2: "@lg:order-1 @lg:min-h-[132px]",
+    3: "@lg:order-3 @lg:min-h-[132px]",
 };
 
 /**
@@ -44,10 +49,10 @@ export function CupPodium({
     const ranks: readonly (1 | 2 | 3)[] = [1, 2, 3];
 
     return (
-        <div className={className}>
+        <div className={`@container ${className}`}>
             <ol
                 aria-label="Top collectors podium"
-                className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1.18fr_1fr] sm:items-end"
+                className="grid grid-cols-1 gap-3 @lg:grid-cols-[minmax(0,1fr)_minmax(0,1.18fr)_minmax(0,1fr)] @lg:items-end"
             >
                 {ranks.map((rank) => {
                     const entry = byRank.get(rank);
@@ -55,10 +60,15 @@ export function CupPodium({
                     const isWinner = Boolean(
                         entry && winnerWallet && entry.wallet === winnerWallet,
                     );
+                    const surface = !entry
+                        ? "border-dashed border-border bg-background/40"
+                        : isFirst
+                          ? "border-genuary/45 bg-genuary-soft/35"
+                          : "border-border bg-background/80";
                     return (
                         <li
                             key={rank}
-                            className={`flex flex-col justify-between gap-3 rounded-xl border p-4 ${SLOT_LAYOUT[rank]}`}
+                            className={`flex min-w-0 flex-col justify-between gap-3 rounded-xl border p-3 @md:p-4 ${SLOT_ORDER[rank]} ${surface}`}
                         >
                             <div className="flex items-center justify-between gap-2">
                                 <span

@@ -5,7 +5,7 @@ import {
     type CupCountResult,
     type CupFinalResult,
 } from "@/lib/genuary-cup-core.mjs";
-import { formatTez, shortAddress } from "@/lib/utils";
+import { formatTezFixed, shortAddress } from "@/lib/utils";
 
 /**
  * Compact Collector's Cup strip shown directly under the Today and Closing
@@ -29,7 +29,7 @@ export function CollectorsCupStrip({
         statusText = `${winnerLabel} won the Collector's Cup.`;
     } else if (leader) {
         const leaderLabel = nameMap.get(leader.wallet) || shortAddress(leader.wallet);
-        statusText = `Leading: ${leaderLabel} · ${formatTez(Number(leader.totalMutez))} ꜩ`;
+        statusText = `Leading: ${leaderLabel} · ${formatTezFixed(Number(leader.totalMutez))} ꜩ`;
     } else {
         statusText = "The board is wide open. Your first Genuary collect puts you on it.";
     }

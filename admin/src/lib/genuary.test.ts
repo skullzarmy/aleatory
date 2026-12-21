@@ -42,6 +42,7 @@ import {
     checkAwardPayoutReadiness,
     checkCupPayoutReadiness,
     computeServerAwardTransfers,
+    countableBallots,
     findAwardSchedule,
     getPendingGrandCarryoverTez,
 } from "./genuary-rules";
@@ -54,6 +55,7 @@ import {
     getAllForfeits,
     getAllFreeEntries,
     getAllPayouts,
+    getAllPicks,
     getAllPrompts,
     getEffectiveIneligibleEntries,
     getEffectiveIneligibleSet,
@@ -67,6 +69,7 @@ import {
     getPayoutWalletAddress,
     getPayoutWalletConfig,
     getThemesPublished,
+    saveBallot,
     markIneligibleRemoved,
     mutateDayFreeEntries,
     removeJuror,
@@ -239,6 +242,27 @@ async function run() {
             },
         });
         assert.equal(ready.ready, true);
+    });
+
+    await test("countableBallots counts only verified ballots from seated jurors", () => {
+        const ballot = (ranking: string[]) => ({
+            ranking,
+            conflicts: [],
+            signedAt: "2027-01-08T00:00:00Z",
+            publicKey: "edpk",
+            signature: "sig",
+            ballotJson: "{}",
+        });
+        const counted = countableBallots(
+            "week-1",
+            { [W1]: ballot([G1]), [W2]: ballot([G1]), [W3]: ballot([G1]) },
+            new Set([W1, W2]),
+            (_award, juror) => juror !== W2,
+        );
+        assert.deepEqual(
+            counted.map((b) => b.juror),
+            [W1],
+        );
     });
 
     await test("verifyPayoutOperationOnChain distinguishes pending, confirmed, and mismatched operations", async () => {

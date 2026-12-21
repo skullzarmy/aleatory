@@ -8,6 +8,7 @@ import {
     checkCupPayoutReadiness,
     computeCupPayoutTransfers,
     computeServerAwardTransfers,
+    countableBallots,
     filterEligibleAwardEntries,
     getPendingGrandCarryoverTez,
     type AwardPayoutReadiness,
@@ -266,17 +267,17 @@ export async function GET() {
             );
             const awardBallotsMap = ballotsAll[award.id] ?? {};
             const verifiedMap: Record<string, boolean> = {};
-            const awardBallots = Object.entries(awardBallotsMap).map(([juror, b]) => {
+            for (const [juror, b] of Object.entries(awardBallotsMap)) {
                 verifiedMap[juror] = verifyStoredBallotSignature(award.id, juror, b);
-                return {
-                    juror,
-                    ranking: b.ranking,
-                    conflicts: b.conflicts,
-                };
-            });
+            }
             ballotVerifications[award.id] = verifiedMap;
             tallies[award.id] = computeJuryTally({
-                ballots: awardBallots,
+                ballots: countableBallots(
+                    award.id,
+                    awardBallotsMap,
+                    new Set(jurors),
+                    (_award, juror) => verifiedMap[juror] === true,
+                ),
                 entries: awardEntries,
                 ineligibleAddresses: ineligibleSet,
             });

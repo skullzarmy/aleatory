@@ -151,6 +151,8 @@ export interface CupStandingRow {
     readonly countedCount: number;
     readonly reachedAt: string;
     readonly reachedOpId: number;
+    /** Other wallets linked to this one, counted with it as one participant. */
+    readonly linkedWallets?: readonly string[];
 }
 
 export interface CupCountResult {
@@ -177,6 +179,8 @@ export interface CupFinalResult extends CupCountResult {
     readonly finalizedBy?: string;
     readonly forfeits?: readonly CupForfeitRecord[];
     readonly payoutWallet?: string | null;
+    /** The console inputs the Final Count used, frozen with it so the public script reproduces it later. */
+    readonly inputs?: CupConsoleInputs;
 }
 
 export interface CupWalletComparison {

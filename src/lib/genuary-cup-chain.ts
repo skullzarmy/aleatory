@@ -213,7 +213,7 @@ async function fetchCandidateChainTransfers(
                     const from = tx.sender?.address ?? "";
                     const to = tx.target?.address ?? "";
                     if (!from || !to || from === to) continue;
-                    if (!candidatePairs.has(canonicalWalletPairKey(from, to))) continue;
+                    // Every transfer between two field wallets is evidence; the core groups them.
                     out.push({
                         from,
                         to,

@@ -42,6 +42,25 @@ import {
     type FrozenDrawResult,
     type PayoutTransfer,
 } from "./genuary-draw-core.mjs";
+import {
+    GENUARY_AWARD_IDS,
+    createGenuaryStoreKeys,
+    genuaryStorePrefixFor,
+    genuaryStoreScope,
+    isGenuaryAwardId,
+    isGenuaryPayoutKey,
+    parseBallot,
+    parseDayFreeEntries,
+    parseDrawResult,
+    parseForfeit,
+    parsePayout,
+    parsePick,
+    type StoredBallot,
+    type StoredDayFreeEntries,
+    type StoredFreeEntry,
+    type StoredPayout,
+    type StoredPick,
+} from "./genuary-store-records.mjs";
 
 export const STORE_UNAVAILABLE_MESSAGE =
     "The event store is unreachable. Nothing was changed. Try again.";
@@ -56,160 +75,38 @@ export class StoreUnavailableError extends Error {
     }
 }
 
-function sanitizeScopePart(raw: string | undefined, fallback: string): string {
-    const clean = (raw ?? "")
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9-]+/g, "-")
-        .replace(/^-+|-+$/g, "");
-    return clean || fallback;
-}
-
 /**
  * Returns the active network and deploy context for scoping Redis keys so
  * mainnet, shadownet, and each deploy preview isolate their own data even when
- * sharing one Upstash database.
+ * sharing one Upstash database. The layout is shared with the other app.
  */
 export function getGenuaryStoreScope(): { readonly network: string; readonly context: string } {
-    const network = sanitizeScopePart(process.env.NEXT_PUBLIC_TEZOS_NETWORK, "shadownet");
-    const rawCtx = process.env.GENUARY_DEPLOY_CONTEXT?.trim().toLowerCase();
-    const reviewId = process.env.GENUARY_REVIEW_ID?.trim();
-    let context: string;
-    if (rawCtx === "deploy-preview" && reviewId) {
-        context = sanitizeScopePart(`deploy-preview-${reviewId}`, "deploy-preview");
-    } else if (rawCtx) {
-        context = sanitizeScopePart(rawCtx, "local");
-    } else {
-        context = "local";
-    }
-    return { network, context };
+    return genuaryStoreScope({
+        network: process.env.NEXT_PUBLIC_TEZOS_NETWORK,
+        deployContext: process.env.GENUARY_DEPLOY_CONTEXT,
+        reviewId: process.env.GENUARY_REVIEW_ID,
+    });
 }
 
 export function getGenuaryStorePrefix(): string {
-    const { network, context } = getGenuaryStoreScope();
-    return `genuary27:${network}:${context}:`;
+    return genuaryStorePrefixFor(getGenuaryStoreScope());
 }
 
-export const GENUARY_STORE_KEYS = {
-    get freeEntries() {
-        return `${getGenuaryStorePrefix()}free-entries`;
-    },
-    get results() {
-        return `${getGenuaryStorePrefix()}results`;
-    },
-    get forfeits() {
-        return `${getGenuaryStorePrefix()}forfeits`;
-    },
-    get legacyBallots() {
-        return `${getGenuaryStorePrefix()}ballots`;
-    },
-    get ballotsPrefix() {
-        return `${getGenuaryStorePrefix()}ballots:`;
-    },
-    get picks() {
-        return `${getGenuaryStorePrefix()}picks`;
-    },
-    get payouts() {
-        return `${getGenuaryStorePrefix()}payouts`;
-    },
-    get blocklist() {
-        return `${getGenuaryStorePrefix()}blocklist`;
-    },
-    get ineligible() {
-        return `${getGenuaryStorePrefix()}ineligible`;
-    },
-    get jurors() {
-        return `${getGenuaryStorePrefix()}jurors`;
-    },
-    get audit() {
-        return `${getGenuaryStorePrefix()}audit`;
-    },
-    get cupIneligible() {
-        return `${getGenuaryStorePrefix()}cup-ineligible`;
-    },
-    get cupLinks() {
-        return `${getGenuaryStorePrefix()}cup-links`;
-    },
-    get cupDisqualified() {
-        return `${getGenuaryStorePrefix()}cup-disqualified`;
-    },
-    get cupExcluded() {
-        return `${getGenuaryStorePrefix()}cup-excluded`;
-    },
-    get cupResult() {
-        return `${getGenuaryStorePrefix()}cup-result`;
-    },
-};
+export const GENUARY_STORE_KEYS = createGenuaryStoreKeys(getGenuaryStorePrefix);
 
 export function ballotsKeyForAward(award: GenuaryAwardId): string {
     return `${GENUARY_STORE_KEYS.ballotsPrefix}${award}`;
 }
 
-export interface StoredFreeEntry {
-    readonly address: string;
-    readonly workUrl: string;
-    readonly receivedAt: string;
-}
-
-export interface StoredDayFreeEntries {
-    readonly entries: StoredFreeEntry[];
-    readonly closedAt?: string;
-}
-
-export interface StoredBallot {
-    readonly ranking: [string, string, string] | string[];
-    readonly conflicts: string[];
-    readonly signature: string;
-    readonly publicKey?: string;
-    readonly ballotJson?: string;
-    readonly signedMessage?: string;
-    readonly signedAt: string;
-}
-
-export interface StoredPick {
-    readonly generator: string;
-    readonly wallet: string;
-    readonly creators?: string[];
-    readonly announcement: string;
-    readonly publishedAt: string;
-    readonly declined?: boolean;
-    readonly splitWinners?: { readonly generator: string; readonly wallet: string }[];
-}
-
-export type PayoutStatus =
-    "awaiting-signature" | "confirming" | "paid" | "needs-review" | "cancelled";
-
-export interface StoredCancelledPayout {
-    readonly transfers: PayoutTransfer[];
-    readonly payoutWallet?: string;
-    readonly preparedBy?: string;
-    readonly preparedAt?: string;
-    readonly cancelledAt: string;
-    readonly cancelledBy?: string;
-    readonly cancelledReason: string;
-}
-
-export interface StoredPayout {
-    readonly status?: PayoutStatus;
-    readonly transfers: PayoutTransfer[];
-    readonly payoutWallet?: string;
-    readonly externalSigning?: boolean;
-    readonly includesGrandCarryoverTez?: number;
-    readonly preparedBy?: string;
-    readonly preparedAt?: string;
-    readonly expiresAt?: string;
-    readonly opHash?: string;
-    readonly sender?: string;
-    readonly paidAt?: string;
-    readonly confirmedAt?: string;
-    readonly mismatchDetails?: string[];
-    readonly resolvedReason?: string;
-    readonly resolvedAt?: string;
-    readonly cancelledAt?: string;
-    readonly cancelledBy?: string;
-    readonly cancelledReason?: string;
-    readonly history?: readonly StoredCancelledPayout[];
-}
+export type {
+    PayoutStatus,
+    StoredBallot,
+    StoredCancelledPayout,
+    StoredDayFreeEntries,
+    StoredFreeEntry,
+    StoredPayout,
+    StoredPick,
+} from "./genuary-store-records.mjs";
 
 export interface ExclusionPeriod {
     readonly addedAt: string;
@@ -331,10 +228,7 @@ export interface PublicChangeEntry {
     readonly opHash?: string;
 }
 
-const VALID_AWARDS: readonly GenuaryAwardId[] = ["week-1", "week-2", "week-3", "week-4", "grand"];
-const VALID_AWARD_SET = new Set<string>(VALID_AWARDS);
-const VALID_PAYOUT_KEYS: readonly GenuaryPayoutKey[] = [...VALID_AWARDS, "cup"];
-const VALID_PAYOUT_KEY_SET = new Set<string>(VALID_PAYOUT_KEYS);
+const VALID_AWARDS = GENUARY_AWARD_IDS;
 const KT1_RE = /^KT1[1-9A-HJ-NP-Za-km-z]{33}$/;
 
 // Process-local fallback store for offline dev and unit tests when Redis is unset.
@@ -499,7 +393,7 @@ export async function migrateLegacyGenuaryStore(): Promise<void> {
                 const obj = parseMaybeJson(legacy, GENUARY_STORE_KEYS.legacyBallots);
                 if (isRecord(obj)) {
                     for (const [award, byJuror] of Object.entries(obj)) {
-                        if (!VALID_AWARD_SET.has(award) || !isRecord(byJuror)) continue;
+                        if (!isGenuaryAwardId(award) || !isRecord(byJuror)) continue;
                         const fields: Record<string, string> = {};
                         for (const [juror, ballot] of Object.entries(byJuror)) {
                             fields[juror] = JSON.stringify(ballot);
@@ -583,7 +477,7 @@ export async function migrateLegacyGenuaryStore(): Promise<void> {
         const obj = parseMaybeJson(legacyBallots, GENUARY_STORE_KEYS.legacyBallots);
         if (isRecord(obj)) {
             for (const [award, byJuror] of Object.entries(obj)) {
-                if (!VALID_AWARD_SET.has(award) || !isRecord(byJuror)) continue;
+                if (!isGenuaryAwardId(award) || !isRecord(byJuror)) continue;
                 const k = ballotsKeyForAward(award as GenuaryAwardId);
                 const map = memHashes.get(k) ?? new Map<string, string>();
                 for (const [juror, ballot] of Object.entries(byJuror)) {
@@ -924,22 +818,6 @@ export async function getRevealedPrompts(_now?: Date): Promise<Record<number, St
     return readThemesFromFile();
 }
 
-function parseDayFreeEntries(v: unknown): StoredDayFreeEntries {
-    if (!isRecord(v)) return { entries: [] };
-    const list = Array.isArray(v.entries)
-        ? v.entries.filter(
-              (e): e is StoredFreeEntry =>
-                  isRecord(e) &&
-                  typeof e.address === "string" &&
-                  isTezosWalletAddress(e.address) &&
-                  typeof e.workUrl === "string" &&
-                  typeof e.receivedAt === "string",
-          )
-        : [];
-    const closedAt = typeof v.closedAt === "string" && v.closedAt ? v.closedAt : undefined;
-    return closedAt ? { entries: list, closedAt } : { entries: list };
-}
-
 export async function getAllFreeEntries(): Promise<Record<number, StoredDayFreeEntries>> {
     const raw = await hgetAll(GENUARY_STORE_KEYS.freeEntries);
     const out: Record<number, StoredDayFreeEntries> = {};
@@ -954,10 +832,6 @@ export async function getAllFreeEntries(): Promise<Record<number, StoredDayFreeE
 export async function getDayFreeEntries(day: number): Promise<StoredDayFreeEntries> {
     const raw = await hgetField(GENUARY_STORE_KEYS.freeEntries, String(day));
     return parseDayFreeEntries(raw);
-}
-
-export async function setDayFreeEntries(day: number, data: StoredDayFreeEntries): Promise<void> {
-    await hsetField(GENUARY_STORE_KEYS.freeEntries, String(day), data);
 }
 
 /**
@@ -995,40 +869,6 @@ export async function mutateDayFreeEntries<R>(
     throw new StoreUnavailableError(STORE_UNAVAILABLE_MESSAGE);
 }
 
-function isValidRolledTo(v: unknown): boolean {
-    if (!isRecord(v) || typeof v.amountTez !== "number" || !Number.isFinite(v.amountTez)) {
-        return false;
-    }
-    if (v.amountTez < 0) return false;
-    if (v.kind === "grand") return true;
-    return (
-        v.kind === "day" &&
-        typeof v.day === "number" &&
-        Number.isInteger(v.day) &&
-        v.day >= 1 &&
-        v.day <= 31
-    );
-}
-
-function parseDrawResult(v: unknown): FrozenDrawResult | null {
-    if (
-        !isRecord(v) ||
-        typeof v.day !== "number" ||
-        !Number.isInteger(v.day) ||
-        v.day < 1 ||
-        v.day > 31
-    ) {
-        return null;
-    }
-    const hasWinner = typeof v.winner === "string" && isTezosWalletAddress(v.winner);
-    const isRollover = v.winner === null && isValidRolledTo(v.rolledTo);
-    if (!hasWinner && !isRollover) {
-        return null;
-    }
-    const { seedBlock: _seedBlock, digest: _digest, index: _index, ...rest } = v;
-    return rest as unknown as FrozenDrawResult;
-}
-
 export async function getAllDrawResults(): Promise<Record<number, FrozenDrawResult>> {
     const raw = await hgetAll(GENUARY_STORE_KEYS.results);
     const out: Record<number, FrozenDrawResult> = {};
@@ -1045,33 +885,12 @@ export async function getDrawResult(day: number): Promise<FrozenDrawResult | nul
     return parseDrawResult(raw);
 }
 
-export async function setDrawResult(day: number, result: FrozenDrawResult): Promise<void> {
+/** Test hook to write a draw result record into the in-memory store. */
+export async function setDrawResultForTesting(
+    day: number,
+    result: FrozenDrawResult,
+): Promise<void> {
     await hsetField(GENUARY_STORE_KEYS.results, String(day), result);
-}
-
-export async function deleteDrawResult(day: number): Promise<void> {
-    await hdelField(GENUARY_STORE_KEYS.results, String(day));
-}
-
-function parseBallot(b: unknown): StoredBallot | null {
-    if (
-        !isRecord(b) ||
-        !Array.isArray(b.ranking) ||
-        !Array.isArray(b.conflicts) ||
-        typeof b.signature !== "string" ||
-        typeof b.signedAt !== "string"
-    ) {
-        return null;
-    }
-    return {
-        ranking: b.ranking.filter((x): x is string => typeof x === "string").slice(0, 3),
-        conflicts: b.conflicts.filter((x): x is string => typeof x === "string"),
-        signature: b.signature,
-        publicKey: typeof b.publicKey === "string" ? b.publicKey : undefined,
-        ballotJson: typeof b.ballotJson === "string" ? b.ballotJson : undefined,
-        signedMessage: typeof b.signedMessage === "string" ? b.signedMessage : undefined,
-        signedAt: b.signedAt,
-    };
 }
 
 export async function getAwardBallots(
@@ -1113,106 +932,30 @@ export async function getAllForfeits(): Promise<Record<number, StoredForfeit>> {
     const out: Record<number, StoredForfeit> = {};
     for (const [k, v] of Object.entries(raw)) {
         const day = parseDayKey(k);
-        if (
-            !day ||
-            !isRecord(v) ||
-            typeof v.originalWinner !== "string" ||
-            typeof v.amountTez !== "number" ||
-            typeof v.reason !== "string" ||
-            typeof v.forfeitedAt !== "string" ||
-            !isRecord(v.destination)
-        ) {
-            continue;
-        }
-        const category = v.category === "ineligible" ? "ineligible" : "unclaimed";
-        const dest =
-            v.destination.kind === "day" && typeof v.destination.day === "number"
-                ? ({ kind: "day", day: v.destination.day } as const)
-                : ({ kind: "grand" } as const);
-        out[day] = {
-            day,
-            originalWinner: v.originalWinner,
-            amountTez: v.amountTez,
-            category,
-            reason: v.reason,
-            forfeitedAt: v.forfeitedAt,
-            destination: dest,
-        };
+        const parsed = day ? parseForfeit(day, v) : null;
+        if (day && parsed) out[day] = parsed;
     }
     return out;
-}
-
-export async function setForfeit(forfeit: StoredForfeit): Promise<void> {
-    await hsetField(GENUARY_STORE_KEYS.forfeits, String(forfeit.day), forfeit);
 }
 
 export async function getAllPicks(): Promise<Partial<Record<GenuaryAwardId, StoredPick>>> {
     const raw = await hgetAll(GENUARY_STORE_KEYS.picks);
     const out: Partial<Record<GenuaryAwardId, StoredPick>> = {};
     for (const [award, p] of Object.entries(raw)) {
-        if (
-            !VALID_AWARD_SET.has(award) ||
-            !isRecord(p) ||
-            typeof p.announcement !== "string" ||
-            typeof p.publishedAt !== "string"
-        ) {
-            continue;
-        }
-        const declined = p.declined === true;
-        if (!declined && (typeof p.generator !== "string" || typeof p.wallet !== "string")) {
-            continue;
-        }
-        out[award as GenuaryAwardId] = {
-            generator: typeof p.generator === "string" ? p.generator : "",
-            wallet: typeof p.wallet === "string" ? p.wallet : "",
-            creators: Array.isArray(p.creators)
-                ? p.creators.filter((c): c is string => typeof c === "string")
-                : undefined,
-            announcement: p.announcement,
-            publishedAt: p.publishedAt,
-            ...(declined ? { declined: true } : {}),
-            splitWinners: Array.isArray(p.splitWinners)
-                ? p.splitWinners.filter(
-                      (w): w is { generator: string; wallet: string } =>
-                          isRecord(w) &&
-                          typeof w.generator === "string" &&
-                          typeof w.wallet === "string",
-                  )
-                : undefined,
-        };
+        const parsed = isGenuaryAwardId(award) ? parsePick(p) : null;
+        if (parsed) out[award as GenuaryAwardId] = parsed;
     }
     return out;
-}
-
-export async function setPick(award: GenuaryAwardId, pick: StoredPick): Promise<void> {
-    await hsetField(GENUARY_STORE_KEYS.picks, award, pick);
 }
 
 export async function getAllPayouts(): Promise<Partial<Record<GenuaryPayoutKey, StoredPayout>>> {
     const raw = await hgetAll(GENUARY_STORE_KEYS.payouts);
     const out: Partial<Record<GenuaryPayoutKey, StoredPayout>> = {};
     for (const [award, p] of Object.entries(raw)) {
-        if (!VALID_PAYOUT_KEY_SET.has(award) || !isRecord(p) || !Array.isArray(p.transfers)) {
-            continue;
-        }
-        const status: PayoutStatus =
-            p.status === "awaiting-signature" ||
-            p.status === "confirming" ||
-            p.status === "paid" ||
-            p.status === "needs-review" ||
-            p.status === "cancelled"
-                ? p.status
-                : "paid";
-        out[award as GenuaryPayoutKey] = {
-            ...(p as unknown as StoredPayout),
-            status,
-        };
+        const parsed = isGenuaryPayoutKey(award) ? parsePayout(p) : null;
+        if (parsed) out[award as GenuaryPayoutKey] = parsed;
     }
     return out;
-}
-
-export async function setPayout(award: GenuaryPayoutKey, payout: StoredPayout): Promise<void> {
-    await hsetField(GENUARY_STORE_KEYS.payouts, award, payout);
 }
 
 export async function getBlocklistAdditions(): Promise<Record<string, StoredBlocklistEntry>> {
@@ -1583,20 +1326,6 @@ export async function removeJuror(
         removedReason: latest?.removedReason ?? cleanReason,
         periods: prior,
     });
-}
-
-export async function setJurors(jurors: readonly string[]): Promise<string[]> {
-    const clean = [...new Set(jurors.map((j) => j.trim()).filter(isTezosWalletAddress))].sort(
-        compareAddresses,
-    );
-    const current = await getJurors();
-    for (const addr of current) {
-        if (!clean.includes(addr)) await removeJuror(addr);
-    }
-    for (const addr of clean) {
-        if (!current.includes(addr)) await addJuror(addr);
-    }
-    return clean;
 }
 
 export async function getAuditLog(): Promise<AuditLogEntry[]> {
@@ -2161,10 +1890,6 @@ export async function getCupFinalResult(): Promise<StoredCupFinalResult | null> 
     const raw = await hgetField(GENUARY_STORE_KEYS.cupResult, "final");
     if (!isRecord(raw) || raw.finalized !== true || !Array.isArray(raw.standings)) return null;
     return raw as unknown as StoredCupFinalResult;
-}
-
-export async function setCupFinalResult(result: StoredCupFinalResult): Promise<void> {
-    await hsetField(GENUARY_STORE_KEYS.cupResult, "final", result);
 }
 
 export async function deleteCupFinalResult(): Promise<void> {

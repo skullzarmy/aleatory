@@ -1,5 +1,5 @@
 import { Lock } from "lucide-react";
-import { GENUARY, GENUARY_DAYS } from "@/lib/genuary";
+import { GENUARY, GENUARY_DAYS, genuaryDayDate } from "@/lib/genuary";
 import { dayArtSeed, renderGenerativeSvg } from "@/lib/genuary-art";
 import type { StoredPrompt } from "@/lib/genuary-themes";
 import { GenuaryInMemoryBadge, alsoAcceptedLabel } from "./GenuaryTribute";
@@ -23,6 +23,7 @@ export function DayGrid({
     dayMeta,
     prompts,
     themesPublished = false,
+    windowStartIso = GENUARY.startsAtIso,
 }: {
     /** Days <= revealedThroughDay render unlocked. 0 before Jan 1. */
     revealedThroughDay?: number;
@@ -33,8 +34,14 @@ export function DayGrid({
     /** Day themes, shown on each tile once `themesPublished` is true. */
     prompts?: Readonly<Record<number, StoredPrompt>>;
     themesPublished?: boolean;
+    /** The event window's start, so tile dates follow a rehearsal. */
+    windowStartIso?: string;
 }) {
     const days = Array.from({ length: GENUARY_DAYS }, (_, i) => i + 1);
+    const shortDate = (day: number) => {
+        const date = genuaryDayDate(day, windowStartIso);
+        return `${date.monthShort} ${date.date}`;
+    };
 
     return (
         <section
@@ -89,10 +96,10 @@ export function DayGrid({
                                 href={meta?.href ?? "#how-to-enter"}
                                 aria-label={
                                     prompt
-                                        ? `Day ${day}, Jan ${day}: ${prompt.title}`
+                                        ? `Day ${day}, ${shortDate(day)}: ${prompt.title}`
                                         : locked
                                           ? `Day ${day}`
-                                          : `Day ${day}, Jan ${day}`
+                                          : `Day ${day}, ${shortDate(day)}`
                                 }
                                 className={`group relative flex h-full flex-col overflow-hidden rounded-lg border transition-colors ${
                                     isActive || honored
@@ -138,7 +145,7 @@ export function DayGrid({
                                         </span>
                                     ) : (
                                         <span className="font-mono text-[11px] text-genuary">
-                                            Jan {day}
+                                            {shortDate(day)}
                                         </span>
                                     )}
                                 </div>

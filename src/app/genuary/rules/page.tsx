@@ -29,7 +29,7 @@ export const metadata: Metadata = {
     },
 };
 
-const RULES_AS_OF = "December 18, 2026";
+const RULES_AS_OF = "December 21, 2026";
 const PRIZE_POOL_TEZ = 3_000;
 const WEEKLY_PICKS = 4;
 const CONTACT_EMAIL = "genuary27@aleatory.art";
@@ -377,11 +377,11 @@ export default function GenuaryRulesPage() {
                             including entries by invited artists.
                         </RulesClause>
                         <RulesClause number="7.2">
-                            The jury of three is named on the{" "}
+                            The Administrator announces the jury on the{" "}
                             <Link href="/genuary" className={RULES_LINK_CLASS}>
                                 Genuary 2027 page
-                            </Link>{" "}
-                            before the Entry Period begins.
+                            </Link>
+                            .
                         </RulesClause>
                         <RulesClause number="7.3">
                             The jury picks one entry from each of four periods: Event Days 1 to 7, 8
@@ -494,7 +494,8 @@ export default function GenuaryRulesPage() {
                         </RulesClause>
                         <RulesClause number="9.3">
                             A prize withheld for a disqualification after the win is added to the
-                            grand prize.
+                            next daily draw, or to the grand prize after Event Day {GENUARY_DAYS},
+                            as in 8.4.
                         </RulesClause>
                     </ol>
                 </RulesSection>

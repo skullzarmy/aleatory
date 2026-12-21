@@ -478,6 +478,7 @@ test("daily draw copy replaces block-hash seeding across public Genuary pages", 
         "src/app/genuary/rules/page.tsx",
         "src/app/docs/genuary-draw/page.tsx",
         "src/app/docs/page.tsx",
+        "src/lib/genuary.ts",
         "docs/genuary/draw.md",
     ]) {
         const content = readFileSync(relPath, "utf8");

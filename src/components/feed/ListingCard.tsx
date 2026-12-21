@@ -5,6 +5,7 @@ import { CreatorNames } from "@/components/account/CreatorNames";
 import { formatTez, shortAddress } from "@/lib/utils";
 import type { FeedPiece } from "@/lib/feed";
 import type { Listing } from "@/lib/market";
+import { GenuaryCardBadge } from "@/components/genuary/GenuaryEntryBadge";
 import { PieceImage } from "./PieceImage";
 
 /**
@@ -43,6 +44,7 @@ export function ListingCard({
                     missingLabel={piece ? "Awaiting render" : "Loading"}
                     priority={priority}
                 />
+                <GenuaryCardBadge generator={listing.generator} />
 
                 <span className="absolute bottom-2 right-2 rounded-md bg-background/90 px-2 py-1 text-sm font-semibold tabular-nums shadow-sm backdrop-blur">
                     {formatTez(listing.priceMutez)} ꜩ
