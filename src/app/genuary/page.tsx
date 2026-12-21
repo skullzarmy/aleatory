@@ -434,7 +434,7 @@ export default async function GenuaryPage({
                                 };
                                 return (
                                     <li key={entry.address}>
-                                        <GeneratorCard generator={summary} />
+                                        <GeneratorCard generator={summary} showGenuaryBadge={false} />
                                     </li>
                                 );
                             })}
@@ -527,7 +527,10 @@ export default async function GenuaryPage({
                                     ) : pick ? (
                                         <div className="mt-4 space-y-3">
                                             {entry?.generatorSummary ? (
-                                                <GeneratorCard generator={entry.generatorSummary} />
+                                                <GeneratorCard
+                                                    generator={entry.generatorSummary}
+                                                    showGenuaryBadge={false}
+                                                />
                                             ) : (
                                                 <Link
                                                     href={`/generator/${pick.generator}`}

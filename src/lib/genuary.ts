@@ -167,6 +167,13 @@ export const GENUARY = {
         prefix: "No purchase necessary.",
         linkLabel: "See the official rules.",
     },
+    /** Marks a generator, and every piece from it, as a Genuary entry wherever it shows. */
+    entryBadge: {
+        label: "Genuary · Day {day}",
+        srLabel: "Genuary {year} entry, Day {day}",
+        cupLine: "Collecting a piece from this generator counts toward the Collector's Cup.",
+        cupLinkLabel: "How the Cup works",
+    },
     /** A day whose theme is carried forward in someone's memory (Day 1: Piero's prompt). */
     tribute: {
         inMemory: "In memory of {name}",

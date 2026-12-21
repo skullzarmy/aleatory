@@ -7,12 +7,19 @@ import { X } from "lucide-react";
 
 const BANNER_DISMISS_KEY = "aleatory:genuary-2027-banner-dismissed";
 
+const REHEARSAL_CHIP =
+    "shrink-0 rounded bg-amber-900 px-1.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wider text-amber-50 dark:bg-amber-300 dark:text-amber-950";
+
 /**
  * Sitewide Genuary bar rendered on non-home, non-Genuary routes.
  * Server-rendered so pages like `/explore` reserve its height on first paint (0 CLS),
  * and kept self-contained so it adds under 1 KB to the shared layout bundle.
+ *
+ * It is the one bar above the header. During a rehearsal it carries the
+ * rehearsal notice too: as a chip beside the Genuary line, or as the whole bar
+ * where the Genuary line is hidden or dismissed.
  */
-export function GenuaryBanner() {
+export function GenuaryBanner({ rehearsalNotice = null }: { rehearsalNotice?: string | null }) {
     const pathname = usePathname();
     const [dismissed, setDismissed] = useState(false);
 
@@ -26,13 +33,26 @@ export function GenuaryBanner() {
         }
     }, []);
 
-    if (
+    const showGenuary = !(
         dismissed ||
         pathname === "/" ||
         pathname === "/genuary" ||
         pathname?.startsWith("/genuary/")
-    ) {
-        return null;
+    );
+
+    if (!showGenuary) {
+        if (!rehearsalNotice) return null;
+        return (
+            <aside
+                aria-label="Rehearsal mode"
+                className="w-full border-b border-amber-700/40 bg-amber-100 text-amber-950 dark:border-amber-400/40 dark:bg-amber-950 dark:text-amber-100"
+            >
+                <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-4 py-1.5 text-center text-xs font-medium leading-snug sm:text-sm">
+                    <span className={REHEARSAL_CHIP}>Rehearsal</span>
+                    <span>{rehearsalNotice}</span>
+                </div>
+            </aside>
+        );
     }
 
     function dismiss() {
@@ -51,6 +71,12 @@ export function GenuaryBanner() {
         >
             <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2 text-xs leading-relaxed sm:text-sm">
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    {rehearsalNotice && (
+                        <span className={REHEARSAL_CHIP} title={rehearsalNotice}>
+                            Rehearsal
+                            <span className="sr-only">: {rehearsalNotice}</span>
+                        </span>
+                    )}
                     <span
                         aria-hidden="true"
                         className="inline-flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded border border-genuary/40 bg-card-background"

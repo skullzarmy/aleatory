@@ -14,7 +14,13 @@ import {
     stateLevelForCutoff,
     type DrawSeedBlock,
 } from "./genuary-draw-core.mjs";
-import { getEffectiveBlocklist, getGenuaryWindowStartIso, safePublicRead } from "./genuary-store";
+import {
+    getEffectiveBlocklist,
+    getGenuaryNow,
+    getGenuaryWindowStartIso,
+    revealedThroughDay,
+    safePublicRead,
+} from "./genuary-store";
 import { allFactories } from "./router";
 import { creatorsFromStorage, fetchGenerators, indexerFetch, type TzktContract } from "./tzkt";
 import { bytesToString, ipfsImageUrl } from "@/utils/ipfs";
@@ -304,6 +310,22 @@ export async function getCachedGenuaryEntriesNonBlocking(): Promise<GenuaryCatal
         BLOCKED_GENERATORS,
     );
     return buildSnapshotFromCandidates(hit.data, blocked, new Map(), windowStartIso);
+}
+
+/**
+ * Generator address to Genuary day, for the entry badge on every surface a
+ * generator or piece shows. Reads the same non-blocking snapshot as generator
+ * pages, so a cold cache returns an empty map while the scan warms.
+ */
+export async function getGenuaryEntryDays(): Promise<ReadonlyMap<string, number>> {
+    const snap = await getCachedGenuaryEntriesNonBlocking().catch(() => null);
+    const days = new Map<string, number>();
+    if (!snap) return days;
+    const maxRevealed = revealedThroughDay(getGenuaryNow());
+    for (const entry of snap.entries) {
+        if (entry.day <= maxRevealed) days.set(entry.address, entry.day);
+    }
+    return days;
 }
 
 /**

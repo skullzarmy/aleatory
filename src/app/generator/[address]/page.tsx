@@ -17,6 +17,7 @@ import { GeneratorJsonLd } from "@/components/JsonLd";
 import { isAddress } from "@/lib/tzkt";
 import { unconfirmedCount } from "@/lib/collab";
 import { CollektGalleryModal } from "@/components/gallery/CollektGalleryModal";
+import { GenuaryEntryNote } from "@/components/genuary/GenuaryEntryBadge";
 import { getCachedGenuaryEntriesNonBlocking } from "@/lib/genuary-chain";
 import {
     getGenuaryNow,
@@ -136,7 +137,7 @@ export default async function GeneratorPage({ params }: { params: Params }) {
     const shareText = genuaryEntry
         ? `Genuary 2027 · Day ${genuaryEntry.day}${genuaryPromptTitle ? ` · ${genuaryPromptTitle}` : ""}`
         : generator.name || shortAddress(generator.address);
-    const shareHashtags = genuaryEntry ? (["#genuary", "#genuary27"] as const) : undefined;
+    const shareHashtags = genuaryEntry ? (["#genuary", "#genuary2027"] as const) : undefined;
 
     return (
         <LastGood>
@@ -193,6 +194,7 @@ export default async function GeneratorPage({ params }: { params: Params }) {
                             {shortAddress(generator.address)}
                         </a>
                     </div>
+                    {genuaryEntry && <GenuaryEntryNote day={genuaryEntry.day} />}
                 </header>
 
                 <MintView

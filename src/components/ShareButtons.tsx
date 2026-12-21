@@ -27,7 +27,7 @@ export function ShareButtons({
     text: string;
     /** One entry per credited creator, in the order the post should name them. */
     artistHandles?: ArtistHandles[];
-    /** Optional hashtags placed after mentions (e.g. `["#genuary", "#genuary27"]`). */
+    /** Optional hashtags placed after mentions (e.g. `["#genuary", "#genuary2027"]`). */
     hashtags?: readonly string[];
     className?: string;
 }) {

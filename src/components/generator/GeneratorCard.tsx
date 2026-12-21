@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { AutoList } from "@/components/feed/AutoGrid";
 import { CreatorNames } from "@/components/account/CreatorNames";
+import { GenuaryCardBadge } from "@/components/genuary/GenuaryEntryBadge";
 import { TimeAgo } from "@/components/TimeAgo";
 import { formatTez, shortAddress } from "@/lib/utils";
 import type { GeneratorSummary } from "@/lib/generator";
@@ -15,10 +16,13 @@ export const GeneratorCard = memo(function GeneratorCard({
     generator: c,
     priority = false,
     onCoverError,
+    showGenuaryBadge = true,
 }: {
     generator: GeneratorSummary;
     priority?: boolean;
     onCoverError?: (address: string) => void;
+    /** Off on the Genuary page, where each card already sits under its day. */
+    showGenuaryBadge?: boolean;
 }) {
     const soldOut = c.editionSize > 0 && c.minted >= c.editionSize;
 
@@ -38,6 +42,7 @@ export const GeneratorCard = memo(function GeneratorCard({
                         Paused
                     </span>
                 )}
+                {showGenuaryBadge && <GenuaryCardBadge generator={c.address} />}
                 {c.priceMutez !== undefined && (
                     <span className="absolute bottom-2 right-2 z-10 rounded-md bg-background/90 px-2 py-0.5 text-xs font-semibold tabular-nums shadow-sm backdrop-blur">
                         <span className="sr-only">Mint price: </span>

@@ -8,7 +8,8 @@ import { ShareButtons, type ArtistHandles } from "@/components/ShareButtons";
 
 /**
  * The moment after a mint, on the piece's own page. Marked by `?minted` on the
- * way in. Sits as an overlay notification under the header with a dismiss action.
+ * way in. Sits at the top of the page, in its flow, so it never covers the
+ * piece's title, description or actions, and dismisses with one click.
  */
 export function JustMinted({
     contract,
@@ -40,11 +41,11 @@ export function JustMinted({
     if (dismissed || !isMinted) return null;
 
     return (
-        <div className="fixed inset-x-0 top-16 sm:top-20 z-30 pointer-events-none flex justify-center px-4 pt-3 sm:pt-4">
+        <div className="mb-6">
             <aside
                 role="status"
                 aria-label="Mint confirmation"
-                className="pointer-events-auto max-h-[calc(100vh-5rem)] w-full max-w-xl overflow-y-auto rounded-xl border border-alea-600/40 bg-background/95 p-4 shadow-2xl backdrop-blur-md animate-in fade-in-0 slide-in-from-top-2 duration-200"
+                className="w-full rounded-xl border border-alea-600/40 bg-alea-600/5 p-4 animate-in fade-in-0 slide-in-from-top-2 duration-200"
             >
                 <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-2">

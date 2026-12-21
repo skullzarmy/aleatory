@@ -4,6 +4,7 @@ import { TimeAgo } from "@/components/TimeAgo";
 import type { FeedPiece } from "@/lib/feed";
 import { AccountName } from "@/components/account/AccountName";
 import { CreatorNames } from "@/components/account/CreatorNames";
+import { GenuaryCardBadge } from "@/components/genuary/GenuaryEntryBadge";
 import { PieceImage } from "./PieceImage";
 
 // The artists and the minter render as AccountName, not a link: the whole
@@ -32,6 +33,7 @@ export function PieceCard({
         >
             <div className="relative aspect-square bg-muted">
                 <PieceImage src={piece.imageUrl} pending={piece.pending} priority={priority} />
+                <GenuaryCardBadge generator={piece.contract} />
                 {priceMutez !== undefined && (
                     <span className="absolute bottom-2 right-2 rounded-md bg-background/90 px-2 py-1 text-sm font-semibold tabular-nums shadow-sm backdrop-blur">
                         {formatTez(priceMutez)} ꜩ
