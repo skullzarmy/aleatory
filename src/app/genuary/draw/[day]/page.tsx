@@ -102,10 +102,7 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                             This day is still open. The draw closes after the UTC cutoff ({cutoff}).
                         </p>
                     ) : (
-                        <p>
-                            The draw closes on its own after the cutoff, and the result is published
-                            within the hour.
-                        </p>
+                        <p>The winner appears here once the day&apos;s draw is recorded.</p>
                     )}
                 </div>
             ) : (

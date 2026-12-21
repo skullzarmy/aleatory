@@ -33,11 +33,9 @@ import {
     closeDueDays,
     executeAtomicCloseDay,
     finalizeCollectorsCup,
-    finalizeCupWhenDue,
     forfeitDayPrize,
     passCupWinnerToNext,
     prepareAwardPayout,
-    publishDuePicks,
     recordPreparedPayout,
     reopenCollectorsCup,
     resolveNeedsReviewPayout,
@@ -611,92 +609,6 @@ async function run() {
                 /already closing or closed/,
             );
             assert.deepEqual((await getAllDrawResults())[1], winnerDay1);
-        } finally {
-            resetAdminStoreForTesting();
-        }
-    });
-
-    await test("scheduled picks: published from the tally once voting closes, ties wait for the jury", async () => {
-        resetAdminStoreForTesting();
-        try {
-            const G_TWO = "KT1BRudFZEXLYANgmZTka1xCDN5nWTMWY7SZ";
-            const entry = (address: string, creator: string, day: number) => ({
-                address,
-                name: address,
-                sealedAt: `2027-01-0${day}T10:00:00Z`,
-                day,
-                tags: ["genuary27"],
-                creators: [creator],
-            });
-            const scanChain = async () => ({
-                factories: [],
-                publishedEntries: [],
-                eligibleEntries: [entry(G1, W3, 2), entry(G_TWO, W3, 3)],
-            });
-            const ballot = (ranking: string[]) => ({
-                ranking,
-                conflicts: [],
-                signature: "sig",
-                signedAt: "2027-01-08T12:00:00Z",
-            });
-            await addJuror(W1, "2026-12-20T00:00:00Z");
-            await addJuror(W2, "2026-12-20T00:00:00Z");
-            const deps = {
-                scanChain,
-                verifyBallot: () => true,
-                revalidate: async () => {},
-            };
-
-            // Voting still open: nothing published.
-            const early = await publishDuePicks("scheduler", {
-                ...deps,
-                now: () => new Date("2027-01-10T23:59:00Z"),
-            });
-            assert.deepEqual(early, { published: [], waiting: [] });
-
-            // Tied at the top: waits for the jury.
-            await saveBallot("week-1", W1, ballot([G1, G_TWO]));
-            await saveBallot("week-1", W2, ballot([G_TWO, G1]));
-            const tied = await publishDuePicks("scheduler", {
-                ...deps,
-                now: () => new Date("2027-01-11T00:02:00Z"),
-            });
-            assert.deepEqual(tied.published, []);
-            assert.equal(tied.waiting[0]?.award, "week-1");
-
-            // A clear winner publishes once, with its creators.
-            await saveBallot("week-1", W2, ballot([G1, G_TWO]));
-            const clear = await publishDuePicks("scheduler", {
-                ...deps,
-                now: () => new Date("2027-01-11T00:04:00Z"),
-            });
-            assert.deepEqual(clear.published, ["week-1"]);
-            const pick = (await getAllPicks())["week-1"];
-            assert.equal(pick?.generator, G1);
-            assert.equal(pick?.wallet, W3);
-
-            const again = await publishDuePicks("scheduler", {
-                ...deps,
-                now: () => new Date("2027-01-11T00:06:00Z"),
-            });
-            assert.deepEqual(again, { published: [], waiting: [] });
-        } finally {
-            resetAdminStoreForTesting();
-        }
-    });
-
-    await test("scheduled Cup Final Count: waits for January to end, then freezes once", async () => {
-        resetAdminStoreForTesting();
-        try {
-            const before = await finalizeCupWhenDue("scheduler", {
-                now: () => new Date("2027-01-31T23:00:00Z"),
-            });
-            assert.deepEqual(before, { finalized: false, reason: null });
-            const settling = await finalizeCupWhenDue("scheduler", {
-                now: () => new Date("2027-02-01T00:10:00Z"),
-                checkFinality: async () => ({ settled: false, reason: "End block not final yet." }),
-            });
-            assert.deepEqual(settling, { finalized: false, reason: "End block not final yet." });
         } finally {
             resetAdminStoreForTesting();
         }
