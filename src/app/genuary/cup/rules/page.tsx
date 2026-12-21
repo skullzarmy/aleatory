@@ -124,10 +124,10 @@ export default function GenuaryCupRulesPage() {
                     </h2>
                     <ol className="space-y-3 text-muted-foreground">
                         <Clause number="5.1">
-                            A wallet&apos;s &quot;Cup Total&quot; is all the tez that left that wallet
-                            for its qualifying transactions on Aleatory&apos;s smart contracts during
-                            the Promotion Period: the price paid plus every fee the transaction
-                            cost, as set out below.
+                            A wallet&apos;s &quot;Cup Total&quot; is all the tez that left that
+                            wallet for its qualifying transactions on Aleatory&apos;s smart
+                            contracts during the Promotion Period: the price paid plus every fee the
+                            transaction cost, as set out below.
                         </Clause>
                         <Clause number="5.2">
                             A &quot;Genuary Piece&quot; is a token minted from a generator entered

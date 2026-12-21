@@ -7,6 +7,7 @@
  *   save via HSETNX, unlock via CAS on any error)
  * - Free-entry timestamp validation
  */
+import { verifyStoredBallotSignature } from "./auth";
 import { NETWORK } from "./config";
 import {
     checkCutoffFinality,
@@ -25,7 +26,9 @@ import {
     type CupForfeitRecord,
 } from "./genuary-cup-core.mjs";
 import {
+    computeJuryTally,
     dayCutoffIso,
+    GENUARY_YEAR,
     eventWindowEndIso,
     stateLevelForCutoff,
     type DrawSeedBlock,
@@ -39,6 +42,8 @@ import {
     checkCupPayoutReadiness,
     computeCupPayoutTransfers,
     computeServerAwardTransfers,
+    countableBallots,
+    filterEligibleAwardEntries,
     findAwardSchedule,
     getPendingGrandCarryoverTez,
 } from "./genuary-rules";
@@ -50,12 +55,17 @@ import {
     getAllForfeits,
     getAllPayouts,
     getAllPicks,
+    getAwardBallots,
     getCupConsoleInputs,
     getCupFinalResult,
     getCupPayoutWalletAddress,
     getCupPayoutWalletConfig,
+    getEffectiveBlocklistSet,
+    getEffectiveIneligibleSet,
+    getGenuaryAwardsForWindow,
     getGenuaryNow,
     getGenuaryWindowStartIso,
+    getJurors,
     getPayoutWalletAddress,
     getPayoutWalletConfig,
     mutateCupFinalResult,
@@ -67,11 +77,14 @@ import {
     saveDrawResultIfAbsent,
     saveForfeit,
     savePayout,
+    savePick,
+    type GenuaryAwardId,
     type GenuaryAwardSchedule,
     type GenuaryPayoutKey,
     type StoredCancelledPayout,
     type StoredForfeit,
     type StoredPayout,
+    type StoredPick,
 } from "./genuary-store";
 
 export const PAYOUT_PREPARE_TTL_MS = 15 * 60 * 1000;
@@ -1203,4 +1216,141 @@ export async function passCupWinnerToNext(
     });
     await (deps.revalidate ?? revalidatePublicGenuary)();
     return { result: after, forfeited: result.forfeitRecord, nextWinner: result.nextWinner };
+}
+
+/** Actor recorded in the audit log for steps the scheduler takes on its own. */
+export const SCHEDULER_ACTOR = "scheduler";
+
+export interface PublishDuePicksDeps {
+    readonly now?: () => Date;
+    readonly scanChain?: () => Promise<ChainScanSnapshot>;
+    readonly verifyBallot?: typeof verifyStoredBallotSignature;
+    readonly revalidate?: () => Promise<void>;
+}
+
+export interface PublishDuePicksResult {
+    /** Awards whose pick this run published. */
+    readonly published: GenuaryAwardId[];
+    /** Awards past voting with no pick yet, and why each waits on the jury. */
+    readonly waiting: { readonly award: GenuaryAwardId; readonly reason: string }[];
+}
+
+/**
+ * Publishes each award's pick once its voting closes: the tally's top entry,
+ * counted from verified ballots of seated jurors. A tie at the top, or no
+ * counted ballot, waits for the jury and the console. A pick already
+ * published, by the console or an earlier run, is left as it is.
+ */
+export async function publishDuePicks(
+    actor: string = SCHEDULER_ACTOR,
+    deps: PublishDuePicksDeps = {},
+): Promise<PublishDuePicksResult> {
+    const now = (deps.now ?? getGenuaryNow)();
+    const due = getGenuaryAwardsForWindow(getGenuaryWindowStartIso()).filter(
+        (award) => now.getTime() >= Date.parse(award.votingEndIso),
+    );
+    const published: GenuaryAwardId[] = [];
+    const waiting: { award: GenuaryAwardId; reason: string }[] = [];
+    if (due.length === 0) return { published, waiting };
+
+    const picks = await getAllPicks();
+    const open = due.filter((award) => !picks[award.id]);
+    if (open.length === 0) return { published, waiting };
+
+    const [chain, blocked, ineligible, jurors] = await Promise.all([
+        (deps.scanChain ?? (() => scanChainEntries()))(),
+        getEffectiveBlocklistSet(),
+        getEffectiveIneligibleSet(),
+        getJurors(),
+    ]);
+    const seated = new Set(jurors);
+
+    for (const award of open) {
+        const entries = filterEligibleAwardEntries(
+            chain.eligibleEntries,
+            award,
+            blocked,
+            ineligible,
+        );
+        const ballots = countableBallots(
+            award.id,
+            await getAwardBallots(award.id),
+            seated,
+            deps.verifyBallot ?? verifyStoredBallotSignature,
+        );
+        const tally = computeJuryTally({ ballots, entries, ineligibleAddresses: ineligible });
+        const top = tally.rows[0];
+        const entry = top ? entries.find((e) => e.address === top.address) : undefined;
+        if (!top || top.scaledPoints <= 0 || !entry || entry.creators.length === 0) {
+            waiting.push({ award: award.id, reason: "No counted ballot names an eligible entry." });
+            continue;
+        }
+        if (tally.tied) {
+            waiting.push({
+                award: award.id,
+                reason: "The top entries are tied; the jury decides.",
+            });
+            continue;
+        }
+        const pick: StoredPick = {
+            generator: entry.address,
+            wallet: entry.creators[0],
+            creators: [...entry.creators],
+            announcement: `Chosen by the Genuary ${GENUARY_YEAR} jury for ${award.label}.`,
+            publishedAt: now.toISOString(),
+        };
+        await savePick(award.id, pick);
+        await appendAuditLog({
+            actor,
+            action: "pick.publish",
+            target: award.label,
+            before: null,
+            after: pick,
+        });
+        published.push(award.id);
+    }
+    if (published.length > 0) await (deps.revalidate ?? revalidatePublicGenuary)();
+    return { published, waiting };
+}
+
+/**
+ * Freezes the Collector's Cup Final Count once the window's end block is final,
+ * if it isn't frozen yet. Returns why it waits otherwise.
+ */
+export async function finalizeCupWhenDue(
+    actor: string = SCHEDULER_ACTOR,
+    deps: CupFinalizeDeps = {},
+): Promise<{ readonly finalized: boolean; readonly reason: string | null }> {
+    const now = (deps.now ?? getGenuaryNow)();
+    const end = Date.parse(eventWindowEndIso(getGenuaryWindowStartIso()));
+    if (now.getTime() < end) return { finalized: false, reason: null };
+    if (await getCupFinalResult()) return { finalized: false, reason: null };
+    try {
+        await finalizeCollectorsCup(actor, deps);
+        return { finalized: true, reason: null };
+    } catch (err) {
+        return { finalized: false, reason: err instanceof Error ? err.message : String(err) };
+    }
+}
+
+/**
+ * Re-checks every payout waiting at "confirming" against the chain, so a sent
+ * batch turns to paid (or to needs-review on a mismatch) without a console visit.
+ */
+export async function recheckConfirmingPayouts(
+    actor: string = SCHEDULER_ACTOR,
+    deps: PayoutOpDeps = {},
+): Promise<{ readonly checked: GenuaryPayoutKey[] }> {
+    const payouts = await getAllPayouts();
+    const checked: GenuaryPayoutKey[] = [];
+    for (const [key, payout] of Object.entries(payouts) as [GenuaryPayoutKey, StoredPayout][]) {
+        if (payout?.status !== "confirming" || !payout.opHash) continue;
+        try {
+            await verifyAndTransitionConfirmingPayout(key, actor, deps);
+        } catch {
+            // A mismatch is recorded as needs-review inside; anything else retries next run.
+        }
+        checked.push(key);
+    }
+    return { checked };
 }

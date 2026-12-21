@@ -434,7 +434,10 @@ export default async function GenuaryPage({
                                 };
                                 return (
                                     <li key={entry.address}>
-                                        <GeneratorCard generator={summary} showGenuaryBadge={false} />
+                                        <GeneratorCard
+                                            generator={summary}
+                                            showGenuaryBadge={false}
+                                        />
                                     </li>
                                 );
                             })}

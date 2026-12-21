@@ -105,15 +105,16 @@ export default async function PiecePage({ params }: { params: Params }) {
         );
     }
 
-    const [listing, offers, generator, artistProfiles, provenance, genuaryDays] =
-        await Promise.all([
+    const [listing, offers, generator, artistProfiles, provenance, genuaryDays] = await Promise.all(
+        [
             fetchListingFor(contract, tokenId).catch(() => null),
             fetchOffersFor(contract, tokenId).catch(() => []),
             fetchGenerator(contract).catch(() => null),
             Promise.all(piece.artists.map((a) => fetchProfile(a).catch(() => null))),
             fetchProvenance(contract, tokenId).catch(() => []),
             getGenuaryEntryDays().catch(() => new Map<string, number>()),
-        ]);
+        ],
+    );
     const genuaryDay = genuaryDays.get(contract);
     const royaltyTotal = piece.royalties.reduce((n, r) => n + r.bps, 0);
     // One entry per creator, so a share post tags everyone who made it.
