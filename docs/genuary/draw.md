@@ -13,7 +13,7 @@ For entry tag rules, see [entry spec](https://aleatory.art/docs/genuary-tags).
 5. Winner index = `BigInt('0x' + sha256(seed + ':' + N)) % count`.
 6. If there are no eligible entrants, there's no winner, and that day's prize rolls into the next day's draw (Day 31's prize rolls into the grand prize).
 
-## Exact encoding and verification rules
+## Exact encoding
 
 To prevent ambiguity across languages and runtimes:
 
@@ -23,7 +23,7 @@ To prevent ambiguity across languages and runtimes:
 - `count` is `BigInt(eligibleEntrants.length)`, and the winner is `eligibleEntrants[Number(index)]`.
 - Sorting in step 3 uses lexicographic code-unit order (`a < b ? -1 : a > b ? 1 : 0`), matching standard UTF-16/ASCII string comparison for Tezos addresses (`tz1`, `tz2`, `tz3`, `KT1`).
 
-### Worked check
+### Worked example
 
 With `seed = "BLockHashExample11111111111111111111111111111111111"`, `N = 1`, and `count = 4`:
 

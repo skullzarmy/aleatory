@@ -62,8 +62,8 @@ const DOCS = [
     {
         href: "/docs/genuary-draw",
         title: "Genuary 2027 draw method",
-        who: "For anyone verifying draws",
-        blurb: "The deterministic daily random draw formula, Tezos block hash seeding, rollover rules, and reproducible audit output.",
+        who: "For anyone curious how draws work",
+        blurb: "The daily random draw method, Tezos block hash seeding and rollover rules.",
     },
     {
         href: "/docs/genuary-cup",

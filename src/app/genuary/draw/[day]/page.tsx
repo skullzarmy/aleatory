@@ -3,7 +3,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { AccountLink } from "@/components/account/AccountLink";
-import { CopyCommandButton } from "@/components/genuary/CopyCommandButton";
 import { GenuaryInMemoryBadge } from "@/components/genuary/GenuaryTribute";
 import { tzktLink } from "@/lib/config";
 import { GENUARY, GENUARY_DAYS, dayCutoffIso } from "@/lib/genuary";
@@ -32,7 +31,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
     if (!day) return { title: "Draw not found" };
     return {
         title: `Genuary 2027 · Day ${day} Draw`,
-        description: `Verifiable daily random draw record for Genuary 2027 Day ${day} on Aleatory.`,
+        description: `Daily random draw record for Genuary 2027 Day ${day} on Aleatory.`,
         alternates: { canonical: `/genuary/draw/${day}` },
     };
 }
@@ -55,7 +54,6 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
 
     const prompt = day <= maxRevealed ? revealedPrompts[day] : undefined;
     const cutoff = dayCutoffIso(day, windowStartIso);
-    const command = `node scripts/genuary-draw.mjs --day ${day}`;
 
     return (
         <div className="mx-auto max-w-4xl px-4 py-10 sm:py-12">
@@ -105,8 +103,8 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                         </p>
                     ) : (
                         <p>
-                            Draw result coming soon. We&apos;re adding this day&apos;s free entries
-                            and publishing the frozen record.
+                            The draw closes on its own after the cutoff, and the result is
+                            published within the hour.
                         </p>
                     )}
                 </div>
@@ -356,40 +354,16 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                 </div>
             )}
 
-            {/* Verify locally */}
-            <section
-                aria-labelledby="draw-verify-heading"
-                className="mt-8 rounded-xl border border-border bg-card-background p-6"
-            >
-                <h2 id="draw-verify-heading" className="text-sm font-semibold text-foreground">
-                    Check it yourself
-                </h2>
-                <p className="mt-2 text-xs text-muted-foreground">
-                    Run from a clone of{" "}
-                    <a
-                        href="https://github.com/skullzarmy/aleatory"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-medium text-foreground underline underline-offset-4 hover:text-genuary"
-                    >
-                        github.com/skullzarmy/aleatory
-                    </a>{" "}
-                    with Node 20 or later.
-                </p>
-                <div className="mt-3">
-                    <CopyCommandButton command={command} />
-                </div>
-                <p className="mt-3 text-xs text-muted-foreground">
-                    Full draw rules and verification steps are in the{" "}
-                    <Link
-                        href={GENUARY.links.drawSpec}
-                        className="font-medium text-foreground underline underline-offset-4 hover:text-genuary"
-                    >
-                        draw specification
-                    </Link>
-                    .
-                </p>
-            </section>
+            <p className="mt-8 text-xs text-muted-foreground">
+                The full draw method is in the{" "}
+                <Link
+                    href={GENUARY.links.drawSpec}
+                    className="font-medium text-foreground underline underline-offset-4 hover:text-genuary"
+                >
+                    draw specification
+                </Link>
+                .
+            </p>
         </div>
     );
 }

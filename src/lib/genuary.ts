@@ -180,7 +180,7 @@ export const GENUARY = {
         alsoAccepted: "Also welcome: {title}",
         /** Shown once under Day 1's theme. */
         explainer:
-            "Day 1 is Piero’s prompt, One color, one shape, carried forward in his memory from Genuary 2026. Genuary 2027’s own Day 1 prompt, No AI could do this, is also welcome. Either one counts in full as a Day 1 entry.",
+            "Day 1’s theme is Piero’s One color, one shape, carried forward in his memory from Genuary 2026. Genuary 2027’s own Day 1 theme, No AI could do this, is also welcome, and counts in full as a Day 1 entry.",
     },
 
     /** Studio hints for tags that mention Genuary without the entry tag. */
@@ -383,7 +383,7 @@ export const GENUARY = {
 
     openByDesign: {
         heading: "Open by design",
-        body: "Entries and the daily draw come straight from the blockchain. The rules and the draw script are public, so anyone can check every result.",
+        body: "Entries come straight from the blockchain, and each daily draw is seeded by a Tezos block hash. The rules and the draw method are public.",
         tagSpecLabel: "Entry spec",
         drawMethodLabel: "Draw method",
     },

@@ -7,12 +7,12 @@ export const metadata: Metadata = {
     alternates: { canonical: "/docs/genuary-draw" },
     title: "Genuary 2027 Draw Specification",
     description:
-        "Deterministic daily random draw method, block hash seed, and transparency rules for Genuary 2027 on Aleatory.",
+        "Daily random draw method, block hash seed and rollover rules for Genuary 2027 on Aleatory.",
     openGraph: {
         type: "website",
         title: "Genuary 2027 Draw Specification",
         description:
-            "Deterministic daily random draw method, block hash seed, and transparency rules for Genuary 2027 on Aleatory.",
+            "Daily random draw method, block hash seed and rollover rules for Genuary 2027 on Aleatory.",
     },
 };
 

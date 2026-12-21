@@ -411,7 +411,8 @@ export default async function GenuaryPage({
                     </div>
                 ) : cutoffPassed ? (
                     <div className="mt-5 rounded-xl border border-border bg-card-background p-4 text-sm text-muted-foreground">
-                        Draw result coming soon. We&apos;re adding this day&apos;s free entries.
+                        The draw closes on its own after the cutoff, and the result is
+                        published within the hour.
                     </div>
                 ) : null}
 
