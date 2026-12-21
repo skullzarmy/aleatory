@@ -20,9 +20,9 @@ const RANK_LABELS: Record<1 | 2 | 3, string> = {
  * one height; 1st stands taller in the middle.
  */
 const SLOT_ORDER: Record<1 | 2 | 3, string> = {
-    1: "@sm:order-2 @sm:min-h-[168px]",
-    2: "@sm:order-1 @sm:min-h-[132px]",
-    3: "@sm:order-3 @sm:min-h-[132px]",
+    1: "@lg:order-2 @lg:min-h-[168px]",
+    2: "@lg:order-1 @lg:min-h-[132px]",
+    3: "@lg:order-3 @lg:min-h-[132px]",
 };
 
 /**
@@ -52,7 +52,7 @@ export function CupPodium({
         <div className={`@container ${className}`}>
             <ol
                 aria-label="Top collectors podium"
-                className="grid grid-cols-1 gap-3 @sm:grid-cols-[minmax(0,1fr)_minmax(0,1.18fr)_minmax(0,1fr)] @sm:items-end"
+                className="grid grid-cols-1 gap-3 @lg:grid-cols-[minmax(0,1fr)_minmax(0,1.18fr)_minmax(0,1fr)] @lg:items-end"
             >
                 {ranks.map((rank) => {
                     const entry = byRank.get(rank);
