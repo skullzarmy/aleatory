@@ -872,7 +872,7 @@ export function DeployForm({ providers, draft }: { providers: Provider[]; draft?
 
                     <Field
                         label="Tags"
-                        hint="Press comma or Enter to add, e.g. generative, glitch, longform. Read by objkt and other marketplaces for discovery. Changeable later via set_metadata. A change only reaches pieces minted after it; a piece already published keeps what it had."
+                        hint="Press comma or Enter to add, e.g. generative, glitch, longform. Read by objkt and other marketplaces for discovery. You can edit tags later on the generator's manage page."
                     >
                         <TagInput tags={tags} onChange={setTags} />
                     </Field>
