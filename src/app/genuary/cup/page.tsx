@@ -20,7 +20,7 @@ import {
     safePublicRead,
 } from "@/lib/genuary-store";
 import { resolveNames } from "@/lib/identity";
-import { formatTez, shortAddress } from "@/lib/utils";
+import { formatTezFixed, shortAddress } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -88,7 +88,7 @@ export default async function GenuaryCupPage() {
         rank: row.rank,
         wallet: row.wallet,
         name: nameMap.get(row.wallet) ?? null,
-        totalFormatted: formatTez(Number(row.totalMutez)),
+        totalFormatted: formatTezFixed(Number(row.totalMutez)),
         countedCount: row.countedCount,
     }));
 
@@ -139,7 +139,7 @@ export default async function GenuaryCupPage() {
                                     withAvatar
                                 />
                                 <span className="font-mono text-xs text-muted-foreground">
-                                    {formatTez(Number(winner.totalMutez))} ꜩ counted
+                                    {formatTezFixed(Number(winner.totalMutez))} ꜩ counted
                                 </span>
                                 <a
                                     href="/genuary/cup/result.json"
@@ -310,7 +310,7 @@ export default async function GenuaryCupPage() {
                                                 </Link>
                                             </td>
                                             <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs tabular-nums text-foreground">
-                                                {formatTez(Number(ex.totalMutez))} ꜩ
+                                                {formatTezFixed(Number(ex.totalMutez))} ꜩ
                                             </td>
                                             <td className="px-4 py-3 text-xs text-muted-foreground">
                                                 {ex.reason}
@@ -338,7 +338,7 @@ export default async function GenuaryCupPage() {
                                             <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                                         </a>
                                         <span className="font-mono font-semibold text-foreground">
-                                            {formatTez(Number(ex.totalMutez))} ꜩ
+                                            {formatTezFixed(Number(ex.totalMutez))} ꜩ
                                         </span>
                                     </div>
                                     <div>

@@ -6,7 +6,7 @@ import {
     type CupFinalResult,
 } from "@/lib/genuary-cup-core.mjs";
 import { GENUARY } from "@/lib/genuary";
-import { formatTez } from "@/lib/utils";
+import { formatTezFixed } from "@/lib/utils";
 import { CupAddressDisplay } from "./CupAddressDisplay";
 import { CupPodium, type CupPodiumEntry } from "./CupPodium";
 import { PrizeGroupHeading } from "./PrizeGroupHeading";
@@ -35,7 +35,7 @@ export function CollectorsCupBand({
         rank: (idx + 1) as 1 | 2 | 3,
         wallet: row.wallet,
         name: nameMap.get(row.wallet) ?? null,
-        totalFormatted: formatTez(Number(row.totalMutez)),
+        totalFormatted: formatTezFixed(Number(row.totalMutez)),
     }));
 
     return (
