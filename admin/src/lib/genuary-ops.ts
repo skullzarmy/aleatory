@@ -22,6 +22,7 @@ import {
     type CupForfeitRecord,
 } from "./genuary-cup-core.mjs";
 import {
+    GENUARY_DAILY_PRIZE_TEZ,
     dayCutoffIso,
     eventWindowEndIso,
     stateLevelForCutoff,
@@ -777,7 +778,8 @@ export async function forfeitDayPrize(input: {
     if (!existing) {
         throw new OperationError(`Day ${day} is not closed yet.`, 409);
     }
-    if (!existing.winner || !existing.prizeTez) {
+    const prizeTez = existing.prizeTez ?? GENUARY_DAILY_PRIZE_TEZ;
+    if (!existing.winner || prizeTez <= 0) {
         throw new OperationError(`Day ${day} has no winning prize to forfeit.`, 409);
     }
     if (existing.forfeit || forfeits[day]) {
@@ -813,7 +815,7 @@ export async function forfeitDayPrize(input: {
     const forfeit: StoredForfeit = {
         day,
         originalWinner: existing.winner,
-        amountTez: existing.prizeTez,
+        amountTez: prizeTez,
         category,
         reason: cleanReason,
         forfeitedAt: now.toISOString(),

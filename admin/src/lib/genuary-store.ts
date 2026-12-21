@@ -1041,13 +1041,47 @@ export async function mutateDayFreeEntries<R>(
     throw new StoreUnavailableError(STORE_UNAVAILABLE_MESSAGE);
 }
 
+function isValidRolledTo(v: unknown): boolean {
+    if (!isRecord(v) || typeof v.amountTez !== "number" || !Number.isFinite(v.amountTez)) {
+        return false;
+    }
+    if (v.amountTez < 0) return false;
+    if (v.kind === "grand") return true;
+    return (
+        v.kind === "day" &&
+        typeof v.day === "number" &&
+        Number.isInteger(v.day) &&
+        v.day >= 1 &&
+        v.day <= 31
+    );
+}
+
+function parseDrawResult(v: unknown): FrozenDrawResult | null {
+    if (
+        !isRecord(v) ||
+        typeof v.day !== "number" ||
+        !Number.isInteger(v.day) ||
+        v.day < 1 ||
+        v.day > 31
+    ) {
+        return null;
+    }
+    const hasWinner = typeof v.winner === "string" && isTezosWalletAddress(v.winner);
+    const isRollover = v.winner === null && isValidRolledTo(v.rolledTo);
+    if (!hasWinner && !isRollover) {
+        return null;
+    }
+    const { seedBlock: _seedBlock, digest: _digest, index: _index, ...rest } = v;
+    return rest as unknown as FrozenDrawResult;
+}
+
 export async function getAllDrawResults(): Promise<Record<number, FrozenDrawResult>> {
     const raw = await hgetAll(GENUARY_STORE_KEYS.results);
     const out: Record<number, FrozenDrawResult> = {};
     for (const [k, v] of Object.entries(raw)) {
         const day = parseDayKey(k);
-        if (!day || !isRecord(v) || typeof v.digest !== "string") continue;
-        out[day] = v as unknown as FrozenDrawResult;
+        const parsed = day ? parseDrawResult(v) : null;
+        if (day && parsed) out[day] = parsed;
     }
     return out;
 }

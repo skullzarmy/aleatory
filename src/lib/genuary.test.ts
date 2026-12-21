@@ -487,6 +487,11 @@ test("daily draw copy replaces block-hash seeding across public Genuary pages", 
             `${relPath} must not describe block-hash seeding`,
         );
     }
+    assert.ok(
+        readFileSync("docs/genuary/draw.md", "utf8").includes(
+            "The winner is posted on the Genuary page once the draw is recorded.",
+        ),
+    );
 });
 
 console.log(failures === 0 ? "\nAll Genuary checks passed.\n" : `\n${failures} failure(s).\n`);

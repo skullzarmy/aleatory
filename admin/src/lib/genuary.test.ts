@@ -1537,6 +1537,32 @@ async function run() {
         }
     });
 
+    await test("draw result parser accepts minimal winner and rollover records and rejects rollover without rolledTo", async () => {
+        resetAdminStoreForTesting();
+        try {
+            await saveDrawResult(1, { day: 1, winner: W1 });
+            await saveDrawResult(2, {
+                day: 2,
+                winner: null,
+                rolledTo: { kind: "day", day: 3, amountTez: 31 },
+            });
+            await saveDrawResult(3, { day: 3, winner: null } as unknown as Parameters<
+                typeof saveDrawResult
+            >[1]);
+
+            const all = await getAllDrawResults();
+            assert.deepEqual(all[1], { day: 1, winner: W1 });
+            assert.deepEqual(all[2], {
+                day: 2,
+                winner: null,
+                rolledTo: { kind: "day", day: 3, amountTez: 31 },
+            });
+            assert.equal(all[3], undefined);
+        } finally {
+            resetAdminStoreForTesting();
+        }
+    });
+
     console.log(
         failures === 0
             ? "\nAll Admin Genuary 2027 safety checks passed.\n"
