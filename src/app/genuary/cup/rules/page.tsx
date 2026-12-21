@@ -16,7 +16,7 @@ export const metadata: Metadata = {
         "Official rules for the Genuary 2027 Collector's Cup on Aleatory: 400 tez to the collector with the highest qualifying spend on Genuary pieces in January 2027, sponsored by FAFOlab and administered by Aleatory.",
 };
 
-const RULES_AS_OF = "December 20, 2026";
+const RULES_AS_OF = "December 21, 2026";
 
 export default function GenuaryCupRulesPage() {
     if (!isCupVisible()) notFound();
@@ -124,9 +124,10 @@ export default function GenuaryCupRulesPage() {
                     </h2>
                     <ol className="space-y-3 text-muted-foreground">
                         <Clause number="5.1">
-                            A wallet&apos;s &quot;Cup Total&quot; is the sum of the amounts below,
-                            paid by that wallet in qualifying transactions on Aleatory&apos;s smart
-                            contracts during the Promotion Period.
+                            A wallet&apos;s &quot;Cup Total&quot; is all the tez that left that wallet
+                            for its qualifying transactions on Aleatory&apos;s smart contracts during
+                            the Promotion Period: the price paid plus every fee the transaction
+                            cost, as set out below.
                         </Clause>
                         <Clause number="5.2">
                             A &quot;Genuary Piece&quot; is a token minted from a generator entered
@@ -190,7 +191,9 @@ export default function GenuaryCupRulesPage() {
                         </Clause>
                         <Clause number="5.4">
                             &quot;Network fees&quot; means the baker fee and storage burn the wallet
-                            paid for that transaction.
+                            paid for that transaction. Together with the price and the render fee,
+                            they make up every tez the transaction took from the wallet, and all of
+                            it counts.
                         </Clause>
                     </ol>
                 </section>
