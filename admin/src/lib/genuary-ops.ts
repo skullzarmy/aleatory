@@ -955,12 +955,11 @@ export async function forfeitDayPrize(input: {
 
     const awardId = awardForDay(day);
     const existingPayout = payouts[awardId];
-    if (
-        existingPayout &&
-        (existingPayout.status === "paid" || existingPayout.status === "confirming")
-    ) {
+    // A prepared batch still pays this winner, so forfeiting under it would
+    // pay the prize and roll it forward too.
+    if (existingPayout && existingPayout.status !== "cancelled") {
         throw new OperationError(
-            `Cannot forfeit Day ${day}: ${awardId} payout is already ${existingPayout.status}.`,
+            `Cannot forfeit Day ${day}: ${awardId} payout is already ${existingPayout.status}. Cancel it first.`,
             409,
         );
     }

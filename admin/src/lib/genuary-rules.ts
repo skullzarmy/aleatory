@@ -22,6 +22,7 @@ import {
     type GenuaryAwardId,
     type GenuaryAwardSchedule,
     type GenuaryPayoutKey,
+    type StoredBallot,
     type StoredPayout,
     type StoredPick,
 } from "./genuary-store";
@@ -51,6 +52,22 @@ export function filterEligibleAwardEntries(
         if (e.creators.some((c) => ineligible.has(c))) return false;
         return true;
     });
+}
+
+/**
+ * The ballots a tally counts: each one's signature checks out against what it
+ * says, and its juror still sits on the jury. A removed juror's ballot, or one
+ * that no longer verifies, is shown in the console but not counted.
+ */
+export function countableBallots(
+    award: GenuaryAwardId,
+    ballots: Readonly<Record<string, StoredBallot>>,
+    seatedJurors: ReadonlySet<string>,
+    verify: (award: GenuaryAwardId, juror: string, ballot: StoredBallot) => boolean,
+): { juror: string; ranking: string[]; conflicts: string[] }[] {
+    return Object.entries(ballots)
+        .filter(([juror, b]) => seatedJurors.has(juror) && verify(award, juror, b))
+        .map(([juror, b]) => ({ juror, ranking: [...b.ranking], conflicts: [...b.conflicts] }));
 }
 
 export interface AwardPayoutReadiness {
