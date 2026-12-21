@@ -5,6 +5,9 @@
  * 00:45 find nothing due, and later runs retry a close that failed (a TzKT
  * error, the cutoff block settling).
  * A day still open after that is closed by the next night's run, in order.
+ * The same run publishes each pick once its voting closes (00:00 UTC on its
+ * announcement day), freezes the Collector's Cup Final Count once January's
+ * end block is final, and re-checks payouts sent from the payout wallet.
  *
  * The close itself lives in the console's `/api/genuary/auto-close` route
  * (`closeDueDays` -> `executeAtomicCloseDay`), the same code as the Close day
