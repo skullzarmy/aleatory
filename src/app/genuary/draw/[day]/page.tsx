@@ -103,8 +103,8 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                         </p>
                     ) : (
                         <p>
-                            The draw closes on its own after the cutoff, and the result is
-                            published within the hour.
+                            The draw closes on its own after the cutoff, and the result is published
+                            within the hour.
                         </p>
                     )}
                 </div>

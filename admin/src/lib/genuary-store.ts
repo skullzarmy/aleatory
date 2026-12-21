@@ -21,6 +21,25 @@ import {
     type FrozenDrawResult,
     type PayoutTransfer,
 } from "@/lib/genuary-draw-core.mjs";
+import {
+    GENUARY_AWARD_IDS,
+    createGenuaryStoreKeys,
+    genuaryStorePrefixFor,
+    genuaryStoreScope,
+    isGenuaryAwardId,
+    isGenuaryPayoutKey,
+    parseBallot,
+    parseDayFreeEntries,
+    parseDrawResult,
+    parseForfeit,
+    parsePayout,
+    parsePick,
+    type StoredBallot,
+    type StoredDayFreeEntries,
+    type StoredFreeEntry,
+    type StoredPayout,
+    type StoredPick,
+} from "./genuary-store-records.mjs";
 
 export const STORE_UNAVAILABLE_MESSAGE =
     "The event store is unreachable. Nothing was changed. Try again.";
@@ -102,90 +121,24 @@ export const GENUARY_AWARDS: readonly GenuaryAwardSchedule[] = [
     },
 ] as const;
 
-function sanitizeScopePart(raw: string | undefined, fallback: string): string {
-    const clean = (raw ?? "")
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9-]+/g, "-")
-        .replace(/^-+|-+$/g, "");
-    return clean || fallback;
-}
-
 /**
  * Returns the active network and deploy context for scoping Redis keys so
  * mainnet, shadownet, and each deploy preview isolate their own data even when
- * sharing one Upstash database.
+ * sharing one Upstash database. The layout is shared with the other app.
  */
 export function getGenuaryStoreScope(): { readonly network: string; readonly context: string } {
-    const network = sanitizeScopePart(process.env.NEXT_PUBLIC_TEZOS_NETWORK, "shadownet");
-    const rawCtx = process.env.GENUARY_DEPLOY_CONTEXT?.trim().toLowerCase();
-    const reviewId = process.env.GENUARY_REVIEW_ID?.trim();
-    let context: string;
-    if (rawCtx === "deploy-preview" && reviewId) {
-        context = sanitizeScopePart(`deploy-preview-${reviewId}`, "deploy-preview");
-    } else if (rawCtx) {
-        context = sanitizeScopePart(rawCtx, "local");
-    } else {
-        context = "local";
-    }
-    return { network, context };
+    return genuaryStoreScope({
+        network: process.env.NEXT_PUBLIC_TEZOS_NETWORK,
+        deployContext: process.env.GENUARY_DEPLOY_CONTEXT,
+        reviewId: process.env.GENUARY_REVIEW_ID,
+    });
 }
 
 export function getGenuaryStorePrefix(): string {
-    const { network, context } = getGenuaryStoreScope();
-    return `genuary27:${network}:${context}:`;
+    return genuaryStorePrefixFor(getGenuaryStoreScope());
 }
 
-export const GENUARY_STORE_KEYS = {
-    get freeEntries() {
-        return `${getGenuaryStorePrefix()}free-entries`;
-    },
-    get results() {
-        return `${getGenuaryStorePrefix()}results`;
-    },
-    get forfeits() {
-        return `${getGenuaryStorePrefix()}forfeits`;
-    },
-    get legacyBallots() {
-        return `${getGenuaryStorePrefix()}ballots`;
-    },
-    get ballotsPrefix() {
-        return `${getGenuaryStorePrefix()}ballots:`;
-    },
-    get picks() {
-        return `${getGenuaryStorePrefix()}picks`;
-    },
-    get payouts() {
-        return `${getGenuaryStorePrefix()}payouts`;
-    },
-    get blocklist() {
-        return `${getGenuaryStorePrefix()}blocklist`;
-    },
-    get ineligible() {
-        return `${getGenuaryStorePrefix()}ineligible`;
-    },
-    get jurors() {
-        return `${getGenuaryStorePrefix()}jurors`;
-    },
-    get audit() {
-        return `${getGenuaryStorePrefix()}audit`;
-    },
-    get cupIneligible() {
-        return `${getGenuaryStorePrefix()}cup-ineligible`;
-    },
-    get cupLinks() {
-        return `${getGenuaryStorePrefix()}cup-links`;
-    },
-    get cupDisqualified() {
-        return `${getGenuaryStorePrefix()}cup-disqualified`;
-    },
-    get cupExcluded() {
-        return `${getGenuaryStorePrefix()}cup-excluded`;
-    },
-    get cupResult() {
-        return `${getGenuaryStorePrefix()}cup-result`;
-    },
-};
+export const GENUARY_STORE_KEYS = createGenuaryStoreKeys(getGenuaryStorePrefix);
 
 export function ballotsKeyForAward(award: GenuaryAwardId): string {
     return `${GENUARY_STORE_KEYS.ballotsPrefix}${award}`;
@@ -200,71 +153,15 @@ export interface StoredPrompt {
     readonly alsoAccepted?: string;
 }
 
-export interface StoredFreeEntry {
-    readonly address: string;
-    readonly workUrl: string;
-    readonly receivedAt: string;
-}
-
-export interface StoredDayFreeEntries {
-    readonly entries: StoredFreeEntry[];
-    readonly closedAt?: string;
-}
-
-export interface StoredBallot {
-    readonly ranking: string[];
-    readonly conflicts: string[];
-    readonly signature: string;
-    readonly publicKey?: string;
-    readonly ballotJson?: string;
-    readonly signedMessage?: string;
-    readonly signedAt: string;
-}
-
-export interface StoredPick {
-    readonly generator: string;
-    readonly wallet: string;
-    readonly creators?: string[];
-    readonly announcement: string;
-    readonly publishedAt: string;
-    readonly declined?: boolean;
-    readonly splitWinners?: { readonly generator: string; readonly wallet: string }[];
-}
-
-export type PayoutStatus =
-    "awaiting-signature" | "confirming" | "paid" | "needs-review" | "cancelled";
-
-export interface StoredCancelledPayout {
-    readonly transfers: PayoutTransfer[];
-    readonly payoutWallet?: string;
-    readonly preparedBy?: string;
-    readonly preparedAt?: string;
-    readonly cancelledAt: string;
-    readonly cancelledBy?: string;
-    readonly cancelledReason: string;
-}
-
-export interface StoredPayout {
-    readonly status?: PayoutStatus;
-    readonly transfers: PayoutTransfer[];
-    readonly payoutWallet?: string;
-    readonly externalSigning?: boolean;
-    readonly includesGrandCarryoverTez?: number;
-    readonly preparedBy?: string;
-    readonly preparedAt?: string;
-    readonly expiresAt?: string;
-    readonly opHash?: string;
-    readonly sender?: string;
-    readonly paidAt?: string;
-    readonly confirmedAt?: string;
-    readonly mismatchDetails?: string[];
-    readonly resolvedReason?: string;
-    readonly resolvedAt?: string;
-    readonly cancelledAt?: string;
-    readonly cancelledBy?: string;
-    readonly cancelledReason?: string;
-    readonly history?: readonly StoredCancelledPayout[];
-}
+export type {
+    PayoutStatus,
+    StoredBallot,
+    StoredCancelledPayout,
+    StoredDayFreeEntries,
+    StoredFreeEntry,
+    StoredPayout,
+    StoredPick,
+} from "./genuary-store-records.mjs";
 
 export interface ExclusionPeriod {
     readonly addedAt: string;
@@ -353,10 +250,7 @@ export interface StoredCupExclusion {
 
 export type StoredCupFinalResult = CupFinalResult;
 
-const VALID_AWARDS: readonly GenuaryAwardId[] = ["week-1", "week-2", "week-3", "week-4", "grand"];
-const VALID_AWARD_SET = new Set<string>(VALID_AWARDS);
-const VALID_PAYOUT_KEYS: readonly GenuaryPayoutKey[] = [...VALID_AWARDS, "cup"];
-const VALID_PAYOUT_KEY_SET = new Set<string>(VALID_PAYOUT_KEYS);
+const VALID_AWARDS = GENUARY_AWARD_IDS;
 const KT1_RE = /^KT1[1-9A-HJ-NP-Za-km-z]{33}$/;
 
 // Process-local fallback for local dev/testing when Upstash Redis is unset.
@@ -553,7 +447,7 @@ export async function migrateLegacyAdminStore(): Promise<void> {
             const obj = parseJsonSafe(raw);
             if (isRecord(obj)) {
                 for (const [award, byJuror] of Object.entries(obj)) {
-                    if (!VALID_AWARD_SET.has(award) || !isRecord(byJuror)) continue;
+                    if (!isGenuaryAwardId(award) || !isRecord(byJuror)) continue;
                     const key = ballotsKeyForAward(award as GenuaryAwardId);
                     for (const [juror, ballot] of Object.entries(byJuror)) {
                         await redisCmd(["HSET", key, juror, JSON.stringify(ballot)]);
@@ -973,22 +867,6 @@ export async function getAllPrompts(): Promise<Record<number, StoredPrompt>> {
     return readThemesFromFile();
 }
 
-function parseDayFreeEntries(v: unknown): StoredDayFreeEntries {
-    if (!isRecord(v)) return { entries: [] };
-    const list = Array.isArray(v.entries)
-        ? v.entries.filter(
-              (e): e is StoredFreeEntry =>
-                  isRecord(e) &&
-                  typeof e.address === "string" &&
-                  isTezosWalletAddress(e.address) &&
-                  typeof e.workUrl === "string" &&
-                  typeof e.receivedAt === "string",
-          )
-        : [];
-    const closedAt = typeof v.closedAt === "string" && v.closedAt ? v.closedAt : undefined;
-    return closedAt ? { entries: list, closedAt } : { entries: list };
-}
-
 export async function getAllFreeEntries(): Promise<Record<number, StoredDayFreeEntries>> {
     const raw = await hgetAll(GENUARY_STORE_KEYS.freeEntries);
     const out: Record<number, StoredDayFreeEntries> = {};
@@ -1046,8 +924,8 @@ export async function getAllDrawResults(): Promise<Record<number, FrozenDrawResu
     const out: Record<number, FrozenDrawResult> = {};
     for (const [k, v] of Object.entries(raw)) {
         const day = parseDayKey(k);
-        if (!day || !isRecord(v) || typeof v.digest !== "string") continue;
-        out[day] = v as unknown as FrozenDrawResult;
+        const parsed = day ? parseDrawResult(v) : null;
+        if (day && parsed) out[day] = parsed;
     }
     return out;
 }
@@ -1074,8 +952,9 @@ export async function getAwardBallots(
     const raw = await hgetAll(ballotsKeyForAward(award));
     const clean: Record<string, StoredBallot> = {};
     for (const [juror, b] of Object.entries(raw)) {
-        if (!isTezosWalletAddress(juror) || !isRecord(b)) continue;
-        clean[juror] = b as unknown as StoredBallot;
+        if (!isTezosWalletAddress(juror)) continue;
+        const parsed = parseBallot(b);
+        if (parsed) clean[juror] = parsed;
     }
     return clean;
 }
@@ -1106,31 +985,8 @@ export async function getAllForfeits(): Promise<Record<number, StoredForfeit>> {
     const out: Record<number, StoredForfeit> = {};
     for (const [k, v] of Object.entries(raw)) {
         const day = parseDayKey(k);
-        if (
-            !day ||
-            !isRecord(v) ||
-            typeof v.originalWinner !== "string" ||
-            typeof v.amountTez !== "number" ||
-            typeof v.reason !== "string" ||
-            typeof v.forfeitedAt !== "string" ||
-            !isRecord(v.destination)
-        ) {
-            continue;
-        }
-        const category = v.category === "ineligible" ? "ineligible" : "unclaimed";
-        const dest =
-            v.destination.kind === "day" && typeof v.destination.day === "number"
-                ? ({ kind: "day", day: v.destination.day } as const)
-                : ({ kind: "grand" } as const);
-        out[day] = {
-            day,
-            originalWinner: v.originalWinner,
-            amountTez: v.amountTez,
-            category,
-            reason: v.reason,
-            forfeitedAt: v.forfeitedAt,
-            destination: dest,
-        };
+        const parsed = day ? parseForfeit(day, v) : null;
+        if (day && parsed) out[day] = parsed;
     }
     return out;
 }
@@ -1143,8 +999,8 @@ export async function getAllPicks(): Promise<Partial<Record<GenuaryAwardId, Stor
     const raw = await hgetAll(GENUARY_STORE_KEYS.picks);
     const out: Partial<Record<GenuaryAwardId, StoredPick>> = {};
     for (const [award, p] of Object.entries(raw)) {
-        if (!VALID_AWARD_SET.has(award) || !isRecord(p)) continue;
-        out[award as GenuaryAwardId] = p as unknown as StoredPick;
+        const parsed = isGenuaryAwardId(award) ? parsePick(p) : null;
+        if (parsed) out[award as GenuaryAwardId] = parsed;
     }
     return out;
 }
@@ -1157,20 +1013,8 @@ export async function getAllPayouts(): Promise<Partial<Record<GenuaryPayoutKey, 
     const raw = await hgetAll(GENUARY_STORE_KEYS.payouts);
     const out: Partial<Record<GenuaryPayoutKey, StoredPayout>> = {};
     for (const [award, p] of Object.entries(raw)) {
-        if (!VALID_PAYOUT_KEY_SET.has(award) || !isRecord(p) || !Array.isArray(p.transfers))
-            continue;
-        const status: PayoutStatus =
-            p.status === "awaiting-signature" ||
-            p.status === "confirming" ||
-            p.status === "paid" ||
-            p.status === "needs-review" ||
-            p.status === "cancelled"
-                ? p.status
-                : "paid";
-        out[award as GenuaryPayoutKey] = {
-            ...(p as unknown as StoredPayout),
-            status,
-        };
+        const parsed = isGenuaryPayoutKey(award) ? parsePayout(p) : null;
+        if (parsed) out[award as GenuaryPayoutKey] = parsed;
     }
     return out;
 }
