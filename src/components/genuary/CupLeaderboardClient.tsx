@@ -11,6 +11,13 @@ export interface CupLeaderboardRowView {
     readonly name: string | null;
     readonly totalFormatted: string;
     readonly countedCount: number;
+    /** Linked wallets counted with this one as one participant. */
+    readonly linkedCount?: number;
+}
+
+function linkedNote(count: number | undefined): string | null {
+    if (!count) return null;
+    return `with ${count} linked ${count === 1 ? "wallet" : "wallets"}`;
 }
 
 export function CupLeaderboardClient({
@@ -134,6 +141,11 @@ export function CupLeaderboardClient({
                                                         linkTarget="cup-wallet"
                                                         withAvatar
                                                     />
+                                                    {linkedNote(row.linkedCount) && (
+                                                        <p className="mt-0.5 text-xs text-muted-foreground">
+                                                            {linkedNote(row.linkedCount)}
+                                                        </p>
+                                                    )}
                                                 </td>
                                                 <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-foreground">
                                                     {row.totalFormatted} ꜩ

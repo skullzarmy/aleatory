@@ -240,9 +240,9 @@ async function run() {
                 },
             ],
             links: [
-                // Console link between W_BOB and W_CAROL.
+                // Console link between W_DAVE and W_CAROL.
                 {
-                    walletA: W_BOB,
+                    walletA: W_DAVE,
                     walletB: W_CAROL,
                     reason: "Coordinated wallets",
                     addedAt: "2027-01-12T00:00:00Z",
@@ -434,13 +434,13 @@ async function run() {
                 timestamp: "2027-01-08T06:00:00Z",
                 level: 240,
             },
-            // 9c. linked-wallet: console link (W_CAROL buys from W_BOB)
+            // 9c. linked-wallet: console link (W_CAROL buys from W_DAVE)
             {
                 wallet: W_CAROL,
                 generator: G_ONE,
                 tokenId: "10",
                 kind: "buy",
-                seller: W_BOB,
+                seller: W_DAVE,
                 amountMutez: "1000000",
                 feesMutez: "1000",
                 opHash: "ooTxLinkedConsole1111111111111111111111111111111111",
@@ -523,6 +523,80 @@ async function run() {
             "linked-wallet",
         );
         assert.equal(res.chainLinks.length, 2);
+    });
+
+    await test("chained links form one participant: trades inside the group are removed and totals merge", () => {
+        const generators: CupGeneratorInput[] = [
+            { address: G_ONE, name: "GenOne", creators: [W_CREATOR] },
+            { address: G_TWO, name: "GenTwo", creators: [W_EVE] },
+        ];
+        const tx = (
+            wallet: string,
+            generator: string,
+            tokenId: string,
+            kind: "mint" | "buy",
+            amount: string,
+            opId: number,
+            day: number,
+            seller?: string,
+        ): CupRawTransaction => ({
+            wallet,
+            generator,
+            tokenId,
+            kind,
+            ...(seller ? { seller } : {}),
+            amountMutez: amount,
+            feesMutez: "0",
+            opHash: `ooChain${String(opId).padStart(44, "0")}`,
+            opId,
+            timestamp: `2027-01-${String(day).padStart(2, "0")}T06:00:00Z`,
+            level: 100 + opId,
+        });
+        const res = computeCollectorsCup({
+            generators,
+            transactions: [
+                tx(W_ALICE, G_ONE, "1", "mint", "5000000", 1, 2),
+                tx(W_BOB, G_ONE, "2", "mint", "2000000", 2, 3),
+                // Alice -> Bob -> Carol are linked in a chain; Carol buys from Alice.
+                tx(W_CAROL, G_ONE, "1", "buy", "9000000", 3, 4, W_ALICE),
+                // Dave mints from Eve and sells the piece straight back to Eve.
+                tx(W_DAVE, G_TWO, "3", "mint", "7000000", 4, 5),
+                tx(W_EVE, G_TWO, "3", "buy", "7500000", 5, 6, W_DAVE),
+            ],
+            chainTransfers: [
+                {
+                    from: W_ALICE,
+                    to: W_BOB,
+                    amountMutez: "1000000",
+                    opHash: "ooTransferAB1111111111111111111111111111111111111111",
+                    timestamp: "2027-01-01T12:00:00Z",
+                    level: 90,
+                },
+                {
+                    from: W_BOB,
+                    to: W_CAROL,
+                    amountMutez: "1000000",
+                    opHash: "ooTransferBC1111111111111111111111111111111111111111",
+                    timestamp: "2027-01-01T13:00:00Z",
+                    level: 91,
+                },
+            ],
+            consoleInputs: {},
+        });
+
+        const codeByOp = new Map(res.excluded.map((e) => [e.opId, e]));
+        const chained = codeByOp.get(3);
+        assert.equal(chained?.code, "linked-wallet");
+        assert.equal((chained?.evidence as { source?: string }).source, "group");
+        assert.equal(codeByOp.get(4)?.code, "sold-back");
+        assert.equal(codeByOp.get(5)?.code, "own-generator");
+
+        // Alice and Bob stand as one participant under Alice, the bigger spender.
+        assert.equal(res.standings.length, 1);
+        assert.equal(res.standings[0].wallet, W_ALICE);
+        assert.equal(res.standings[0].totalMutez, "7000000");
+        assert.equal(res.standings[0].countedCount, 2);
+        assert.deepEqual(res.standings[0].linkedWallets, [W_BOB]);
     });
 
     await test("tie-break ranks earlier reachedAt first, then lower opId", () => {

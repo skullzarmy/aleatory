@@ -151,6 +151,8 @@ export interface CupStandingRow {
     readonly countedCount: number;
     readonly reachedAt: string;
     readonly reachedOpId: number;
+    /** Other wallets linked to this one, counted with it as one participant. */
+    readonly linkedWallets?: readonly string[];
 }
 
 export interface CupCountResult {

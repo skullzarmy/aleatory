@@ -90,6 +90,7 @@ export default async function GenuaryCupPage() {
         name: nameMap.get(row.wallet) ?? null,
         totalFormatted: formatTezFixed(Number(row.totalMutez)),
         countedCount: row.countedCount,
+        linkedCount: row.linkedWallets?.length ?? 0,
     }));
 
     const effectivePayoutWallet = payoutWallet || finalResult?.payoutWallet || "";

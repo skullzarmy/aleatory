@@ -222,15 +222,22 @@ export default function GenuaryCupRulesPage() {
                                     linked, and treated as one participant, when they sent tez
                                     directly to each other during the Promotion Period or when the
                                     Administrator reasonably determines that they act together.
+                                    Links carry through, so wallets joined by any run of links form
+                                    one participant.
                                 </li>
                                 <li>
                                     (d) The Genuary Piece moves to a new owner. When a piece returns
                                     to its previous seller during the Promotion Period, both
-                                    purchases are removed from Cup Totals.
+                                    purchases are removed from Cup Totals. A mint counts as a
+                                    purchase from the generator&apos;s artists for this condition.
                                 </li>
                                 <li>
                                     (e) The transaction completes on chain. An offer qualifies when
                                     its owner accepts it.
+                                </li>
+                                <li>
+                                    (f) The buyer is a personal wallet address, one that begins with
+                                    tz.
                                 </li>
                             </ol>
                         </Clause>
@@ -255,8 +262,10 @@ export default function GenuaryCupRulesPage() {
                             &quot;Final Count&quot;).
                         </Clause>
                         <Clause number="7.2">
-                            The eligible wallet with the highest Cup Total in the Final Count wins
-                            the Cup.
+                            The eligible participant with the highest Cup Total in the Final Count
+                            wins the Cup. A participant&apos;s Cup Total is the sum of its linked
+                            wallets&apos; totals, and the prize goes to the one of those wallets
+                            with the highest total of its own.
                         </Clause>
                         <Clause number="7.3">
                             When two or more eligible wallets have the same Cup Total, the wallet

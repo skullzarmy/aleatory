@@ -359,19 +359,18 @@ export function computeCollectorsCup({
 
     normalized.sort(txOrderCompare);
 
-    // 6. Pairwise linked wallets: check chain links only between a buyer and the
-    //    seller or creators of a transaction being counted, plus active console links.
-    const candidatePairs = new Set();
+    // 6. Linked wallets. The field is every buyer, seller and creator in the
+    //    transactions above. A direct tez transfer between two field wallets, or an
+    //    active console link, links them, and links chain: wallets joined through
+    //    any run of links form one group and are treated as one participant.
+    const fieldWallets = new Set();
     for (const tx of normalized) {
         const gen = generatorMap.get(tx.generator);
+        if (tx.wallet) fieldWallets.add(tx.wallet);
         if (tx.kind === "mint" && gen) {
-            for (const creator of gen.ownWallets) {
-                if (creator !== tx.wallet) {
-                    candidatePairs.add(canonicalWalletPairKey(tx.wallet, creator));
-                }
-            }
-        } else if (tx.seller && tx.seller !== tx.wallet) {
-            candidatePairs.add(canonicalWalletPairKey(tx.wallet, tx.seller));
+            for (const creator of gen.ownWallets) fieldWallets.add(creator);
+        } else if (tx.seller) {
+            fieldWallets.add(tx.seller);
         }
     }
 
@@ -392,7 +391,7 @@ export function computeCollectorsCup({
             if (stateLevel !== null && typeof t.level === "number" && t.level > stateLevel) {
                 return false;
             }
-            return candidatePairs.has(canonicalWalletPairKey(t.from, t.to));
+            return fieldWallets.has(t.from) && fieldWallets.has(t.to);
         })
         .sort((a, b) => {
             const ta = Date.parse(a.timestamp);
@@ -439,14 +438,88 @@ export function computeCollectorsCup({
         }
     }
 
-    // 7. Detect sold-back pairs across marketplace sales (`buy` and `offer`) of the same token.
-    //    If wallet A sold (generator, tokenId) to wallet B and later in the window B sold
-    //    the same token back to A, BOTH sales carry `sold-back`.
+    // Group linked wallets (union-find over every link above).
+    const groupParent = new Map();
+    const findGroup = (w) => {
+        let root = w;
+        while (groupParent.has(root) && groupParent.get(root) !== root) root = groupParent.get(root);
+        let cur = w;
+        while (groupParent.has(cur) && groupParent.get(cur) !== root) {
+            const next = groupParent.get(cur);
+            groupParent.set(cur, root);
+            cur = next;
+        }
+        return root;
+    };
+    const linkAdjacency = new Map();
+    for (const pairKey of [...linkMap.keys()].sort(canonicalSortString)) {
+        const [a, b] = pairKey.split("|");
+        const ra = findGroup(a);
+        const rb = findGroup(b);
+        if (ra !== rb) {
+            // Deterministic root: the smaller address.
+            if (compareAddresses(ra, rb) <= 0) groupParent.set(rb, ra);
+            else groupParent.set(ra, rb);
+        }
+        for (const [x, y] of [
+            [a, b],
+            [b, a],
+        ]) {
+            const list = linkAdjacency.get(x) ?? [];
+            list.push(y);
+            linkAdjacency.set(x, list);
+        }
+    }
+    for (const list of linkAdjacency.values()) list.sort(compareAddresses);
+
+    /** The run of links joining two wallets in one group, shortest first. */
+    const linkPath = (from, to) => {
+        const prev = new Map([[from, null]]);
+        const queue = [from];
+        while (queue.length > 0) {
+            const cur = queue.shift();
+            if (cur === to) break;
+            for (const next of linkAdjacency.get(cur) ?? []) {
+                if (!prev.has(next)) {
+                    prev.set(next, cur);
+                    queue.push(next);
+                }
+            }
+        }
+        if (!prev.has(to)) return [];
+        const hops = [];
+        for (let cur = to; prev.get(cur) !== null; cur = prev.get(cur)) {
+            hops.unshift(linkMap.get(canonicalWalletPairKey(prev.get(cur), cur)));
+        }
+        return hops;
+    };
+
+    /** Link evidence when two wallets sit in one group, or null. */
+    const linkEvidenceFor = (wallet, other) => {
+        if (wallet === other || findGroup(wallet) !== findGroup(other)) return null;
+        const direct = linkMap.get(canonicalWalletPairKey(wallet, other));
+        if (direct) return { linkedTo: other, ...direct };
+        const path = linkPath(wallet, other);
+        if (path.length === 0) return null;
+        return { linkedTo: other, source: "group", path };
+    };
+
+    // 7. Detect sold-back pairs of the same token. A sale is a marketplace
+    //    `buy` or `offer` from its seller, or a `mint`, which counts as a sale
+    //    from the generator's creators. If wallet A got (generator, tokenId) from
+    //    wallet B and later in the window sold the same token back to B, BOTH
+    //    transactions carry `sold-back`.
     const soldBackEvidence = new Map();
     const salesByToken = new Map();
+    const sellersOf = (tx) => {
+        if (tx.kind === "mint") return generatorMap.get(tx.generator)?.ownWallets ?? new Set();
+        return new Set(tx.seller ? [tx.seller] : []);
+    };
     for (let i = 0; i < normalized.length; i++) {
         const tx = normalized[i];
-        if ((tx.kind !== "buy" && tx.kind !== "offer") || !tx.seller || tx.seller === tx.wallet) {
+        if (tx.kind === "mint") {
+            if (!generatorMap.has(tx.generator) || !tx.tokenId) continue;
+        } else if (!tx.seller || tx.seller === tx.wallet) {
             continue;
         }
         const tokenKey = `${tx.generator}:${tx.tokenId}`;
@@ -460,16 +533,19 @@ export function computeCollectorsCup({
         for (const idx of indices) {
             const cur = normalized[idx];
             // Find the earliest prior sale of this token in the reverse direction (cur.wallet -> cur.seller).
-            const matchPos = unpaired.findIndex((prevIdx) => {
-                const prev = normalized[prevIdx];
-                return prev.seller === cur.wallet && prev.wallet === cur.seller;
-            });
+            const matchPos =
+                cur.kind === "mint"
+                    ? -1
+                    : unpaired.findIndex((prevIdx) => {
+                          const prev = normalized[prevIdx];
+                          return sellersOf(prev).has(cur.wallet) && prev.wallet === cur.seller;
+                      });
             if (matchPos !== -1) {
                 const prevIdx = unpaired.splice(matchPos, 1)[0];
                 const prev = normalized[prevIdx];
                 soldBackEvidence.set(prevIdx, {
                     pairedOpHash: cur.opHash,
-                    counterparty: prev.seller,
+                    counterparty: cur.wallet,
                 });
                 soldBackEvidence.set(idx, {
                     pairedOpHash: prev.opHash,
@@ -554,18 +630,11 @@ export function computeCollectorsCup({
                 if (tx.kind === "mint" && gen) {
                     const creatorsSorted = [...gen.ownWallets].sort(compareAddresses);
                     for (const creator of creatorsSorted) {
-                        if (creator === tx.wallet) continue;
-                        const found = linkMap.get(canonicalWalletPairKey(tx.wallet, creator));
-                        if (found) {
-                            linkEvidence = { linkedTo: creator, ...found };
-                            break;
-                        }
+                        linkEvidence = linkEvidenceFor(tx.wallet, creator);
+                        if (linkEvidence) break;
                     }
                 } else if (tx.seller) {
-                    const found = linkMap.get(canonicalWalletPairKey(tx.wallet, tx.seller));
-                    if (found) {
-                        linkEvidence = { linkedTo: tx.seller, ...found };
-                    }
+                    linkEvidence = linkEvidenceFor(tx.wallet, tx.seller);
                 }
                 if (linkEvidence) {
                     exclusion = {
@@ -589,7 +658,8 @@ export function computeCollectorsCup({
         }
     }
 
-    // 9. Aggregate totals per eligible wallet and rank.
+    // 9. Aggregate totals per wallet, then per participant (a group of linked
+    //    wallets counts as one), and rank.
     const byWallet = new Map();
     for (const tx of counted) {
         const cur = byWallet.get(tx.wallet) ?? {
@@ -610,7 +680,7 @@ export function computeCollectorsCup({
         byWallet.set(tx.wallet, cur);
     }
 
-    const sorted = [...byWallet.values()].sort((a, b) => {
+    const rankRows = (a, b) => {
         if (a.totalMutez !== b.totalMutez) {
             return b.totalMutez > a.totalMutez ? 1 : -1;
         }
@@ -619,7 +689,30 @@ export function computeCollectorsCup({
         if (ta !== tb) return ta - tb;
         if (a.reachedOpId !== b.reachedOpId) return a.reachedOpId - b.reachedOpId;
         return compareAddresses(a.wallet, b.wallet);
-    });
+    };
+
+    // The participant stands under its member with the highest own total, and
+    // that wallet receives the prize.
+    const byGroup = new Map();
+    for (const row of [...byWallet.values()].sort(rankRows)) {
+        const key = findGroup(row.wallet);
+        const cur = byGroup.get(key);
+        if (!cur) {
+            byGroup.set(key, { ...row, linkedWallets: [] });
+            continue;
+        }
+        cur.totalMutez += row.totalMutez;
+        cur.countedCount += row.countedCount;
+        cur.linkedWallets.push(row.wallet);
+        const curMs = Date.parse(cur.reachedAt);
+        const rowMs = Date.parse(row.reachedAt);
+        if (rowMs > curMs || (rowMs === curMs && row.reachedOpId > cur.reachedOpId)) {
+            cur.reachedAt = row.reachedAt;
+            cur.reachedOpId = row.reachedOpId;
+        }
+    }
+
+    const sorted = [...byGroup.values()].sort(rankRows);
 
     const standings = sorted.map((row, idx) => ({
         rank: idx + 1,
@@ -628,6 +721,9 @@ export function computeCollectorsCup({
         countedCount: row.countedCount,
         reachedAt: row.reachedAt,
         reachedOpId: row.reachedOpId,
+        ...(row.linkedWallets.length > 0
+            ? { linkedWallets: [...row.linkedWallets].sort(compareAddresses) }
+            : {}),
     }));
 
     return {

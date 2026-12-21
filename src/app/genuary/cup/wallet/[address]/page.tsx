@@ -48,7 +48,10 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
     const inputs = inputsRead.data;
     const label = name || shortAddress(address);
 
-    const standing = data.standings.find((s) => s.wallet === address) ?? null;
+    // A linked wallet stands with its group, under the group's lead wallet.
+    const standing =
+        data.standings.find((s) => s.wallet === address || s.linkedWallets?.includes(address)) ??
+        null;
     const countedTxs = data.counted.filter((t) => t.wallet === address);
     const excludedTxs = data.excluded.filter((t) => t.wallet === address);
 
@@ -74,7 +77,10 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
     } else if (isIneligible) {
         summaryLine = "Not eligible for the Cup";
     } else if (standing) {
-        summaryLine = `Rank ${standing.rank} of ${data.standings.length} · ${formatTezFixed(Number(standing.totalMutez))} ꜩ counted`;
+        summaryLine =
+            standing.wallet === address
+                ? `Rank ${standing.rank} of ${data.standings.length} · ${formatTezFixed(Number(standing.totalMutez))} ꜩ counted`
+                : `Rank ${standing.rank} of ${data.standings.length} · counted with ${shortAddress(standing.wallet)} as one participant`;
     } else {
         summaryLine = "No counted collecting for this wallet yet.";
     }
