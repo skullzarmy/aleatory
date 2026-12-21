@@ -63,17 +63,20 @@ function bytesToString(hex: string): string {
     return new TextDecoder().decode(bytes);
 }
 
+/**
+ * Reads TzKT. Returns null only when TzKT answers that there is nothing there
+ * (204 or 404). A network error, timeout or any other status throws, so a
+ * close or a Cup finalize fails and is retried instead of treating an outage
+ * as "no entries".
+ */
 async function tzkt<T>(path: string): Promise<T | null> {
-    try {
-        const res = await fetch(`${tzktApi()}${path}`, {
-            cache: "no-store",
-            signal: AbortSignal.timeout(10_000),
-        });
-        if (!res.ok || res.status === 204) return null;
-        return (await res.json()) as T;
-    } catch {
-        return null;
-    }
+    const res = await fetch(`${tzktApi()}${path}`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status === 204 || res.status === 404) return null;
+    if (!res.ok) throw new Error(`TzKT ${res.status} for ${path.split("?")[0]}`);
+    return (await res.json()) as T;
 }
 
 export async function fetchFactories(): Promise<string[]> {

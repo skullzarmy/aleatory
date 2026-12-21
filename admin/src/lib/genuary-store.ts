@@ -1464,11 +1464,18 @@ export async function getEffectiveIneligibleEntries(): Promise<EffectiveIneligib
                           ...(entry.removedReason ? { removedReason: entry.removedReason } : {}),
                       },
                   ];
-        for (const p of periods) {
+        // A juror is out of every daily draw of the event, whenever they were added:
+        // their first period counts from the window start.
+        const windowStartIso = getGenuaryWindowStartIso();
+        for (const [i, p] of periods.entries()) {
+            const addedAt =
+                i === 0 && Date.parse(p.addedAt) > Date.parse(windowStartIso)
+                    ? windowStartIso
+                    : p.addedAt;
             entries.push({
                 address: j,
                 reason: "Juror",
-                addedAt: p.addedAt,
+                addedAt,
                 ...(p.removedAt ? { removedAt: p.removedAt } : {}),
                 ...(p.removedReason ? { removedReason: p.removedReason } : {}),
                 source: "juror",

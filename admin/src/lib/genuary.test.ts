@@ -538,6 +538,14 @@ async function run() {
             });
             assert.deepEqual(early, { closed: [], pending: null });
 
+            // Inside the 45-minute window for logging mailed-in entries, nothing closes.
+            const grace = await closeDueDays("auto-close", {
+                ...base,
+                checkFinality: async () => ({ settled: true, seedBlock, headLevel: 6005 }),
+                now: () => new Date("2027-01-02T00:44:00Z"),
+            });
+            assert.deepEqual(grace, { closed: [], pending: null });
+
             // Cutoff block still settling: Day 1 stays open and unlocked for the next run.
             const settling = await closeDueDays("auto-close", {
                 ...base,
@@ -545,7 +553,7 @@ async function run() {
                     settled: false,
                     reason: "Cutoff block not final yet.",
                 }),
-                now: () => new Date("2027-01-02T00:00:30Z"),
+                now: () => new Date("2027-01-02T00:45:30Z"),
             });
             assert.deepEqual(settling.closed, []);
             assert.equal(settling.pending?.day, 1);
@@ -555,7 +563,7 @@ async function run() {
             const caughtUp = await closeDueDays("auto-close", {
                 ...base,
                 checkFinality: async () => ({ settled: true, seedBlock, headLevel: 6005 }),
-                now: () => new Date("2027-01-03T00:04:00Z"),
+                now: () => new Date("2027-01-03T00:46:00Z"),
             });
             assert.deepEqual(caughtUp, { closed: [1, 2], pending: null });
             const winnerDay1 = (await getAllDrawResults())[1];
@@ -564,7 +572,7 @@ async function run() {
             const again = await closeDueDays("auto-close", {
                 ...base,
                 checkFinality: async () => ({ settled: true, seedBlock, headLevel: 6005 }),
-                now: () => new Date("2027-01-03T00:06:00Z"),
+                now: () => new Date("2027-01-03T00:50:00Z"),
             });
             assert.deepEqual(again, { closed: [], pending: null });
             await assert.rejects(
@@ -572,7 +580,7 @@ async function run() {
                     executeAtomicCloseDay(2, W1, {
                         ...base,
                         checkFinality: async () => ({ settled: true, seedBlock, headLevel: 6005 }),
-                        now: () => new Date("2027-01-03T00:06:00Z"),
+                        now: () => new Date("2027-01-03T00:50:00Z"),
                     }),
                 /already closing or closed/,
             );
@@ -1254,14 +1262,15 @@ async function run() {
         }
     });
 
-    await test("dated juror exclusions keep full multi-period history and preserve console entries for the same wallet", async () => {
+    await test("juror exclusions cover the event from its start, keep full multi-period history and preserve console entries for the same wallet", async () => {
         resetAdminStoreForTesting();
         try {
             await addJuror(W2, "2027-01-03T12:00:00Z");
             assert.deepEqual(await getJurors(), [W2]);
             assert.equal((await getJurorEntries())[W2]?.addedAt, "2027-01-03T12:00:00Z");
 
-            assert.equal((await getEffectiveIneligibleSet("2027-01-02T01:00:00Z")).has(W2), false);
+            // A juror added mid-event is out of every daily draw, including days before they joined.
+            assert.equal((await getEffectiveIneligibleSet("2027-01-02T01:00:00Z")).has(W2), true);
             assert.equal((await getEffectiveIneligibleSet("2027-01-04T01:00:00Z")).has(W2), true);
 
             await removeJuror(W2, "Finished term", "2027-01-10T00:00:00Z");

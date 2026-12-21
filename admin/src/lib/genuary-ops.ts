@@ -250,6 +250,13 @@ export async function executeAtomicCloseDay(
 /** Actor recorded in the audit log when the scheduler closes a day. */
 export const AUTO_CLOSE_ACTOR = "auto-close";
 
+/**
+ * How long after a day's 00:00 UTC cutoff the scheduler waits before closing
+ * it, so free entries emailed before the cutoff can still be logged. Results
+ * still land inside the hour.
+ */
+export const AUTO_CLOSE_GRACE_MS = 45 * 60 * 1000;
+
 export interface CloseDueDaysResult {
     /** Days this run closed, in order. */
     readonly closed: number[];
@@ -258,8 +265,8 @@ export interface CloseDueDaysResult {
 }
 
 /**
- * Closes every day whose UTC cutoff has passed and that has no draw yet, in
- * order, through `executeAtomicCloseDay`. Safe to run on a schedule and beside
+ * Closes every day whose UTC cutoff passed at least `AUTO_CLOSE_GRACE_MS` ago
+ * and that has no draw yet, in order, through `executeAtomicCloseDay`. Safe to run on a schedule and beside
  * a manual close: a closed day is skipped, and the atomic close refuses a
  * second close of the same day. Stops at the first day that can't close yet
  * (cutoff block still settling, chain scan failure) so the next run retries.
@@ -267,6 +274,7 @@ export interface CloseDueDaysResult {
 export async function closeDueDays(
     actor: string = AUTO_CLOSE_ACTOR,
     deps: AtomicCloseDeps = {},
+    graceMs: number = AUTO_CLOSE_GRACE_MS,
 ): Promise<CloseDueDaysResult> {
     const now = (deps.now ?? getGenuaryNow)();
     const windowStartIso = getGenuaryWindowStartIso();
@@ -274,7 +282,7 @@ export async function closeDueDays(
     const closed: number[] = [];
     for (let day = 1; day <= 31; day++) {
         if (results[day]) continue;
-        if (now.getTime() < Date.parse(dayCutoffIso(day, windowStartIso))) break;
+        if (now.getTime() < Date.parse(dayCutoffIso(day, windowStartIso)) + graceMs) break;
         try {
             await executeAtomicCloseDay(day, actor, deps);
             closed.push(day);

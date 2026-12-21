@@ -1,7 +1,9 @@
 /**
  * Closes each Genuary day on its own. Every day's cutoff is 00:00 UTC (4 PM
- * PT), so this runs every 2 minutes from 00:00 to 03:58 UTC: the first runs
- * wait out the cutoff block settling, the rest retry anything that failed.
+ * PT). The close waits 45 minutes so free entries emailed before the cutoff
+ * can be logged. This runs every 2 minutes from 00:00 to 03:58 UTC; runs before
+ * 00:45 find nothing due, and later runs retry a close that failed (a TzKT
+ * error, the cutoff block settling).
  * A day still open after that is closed by the next night's run, in order.
  *
  * The close itself lives in the console's `/api/genuary/auto-close` route
