@@ -29,7 +29,6 @@ import {
     PAYOUT_PREPARE_TTL_MS,
     buildPayoutExportBatch,
     cancelPreparedPayout,
-    executeAtomicCloseDay,
     finalizeCollectorsCup,
     forfeitDayPrize,
     passCupWinnerToNext,
@@ -225,7 +224,7 @@ async function run() {
         assert.equal(notReady.ready, false);
         assert.equal(
             notReady.message,
-            "Close Days 4, 5, 6 and 7 and publish the pick to build this payout.",
+            "Add the draw results for Days 4, 5, 6 and 7 and publish the pick to build this payout.",
         );
 
         for (const d of [4, 5, 6, 7]) {
@@ -508,92 +507,6 @@ async function run() {
             );
             assert.equal(resolvedPaid?.status, "paid");
             assert.equal(resolvedPaid?.resolvedReason, "Fixed by manual transfer");
-        } finally {
-            resetAdminStoreForTesting();
-        }
-    });
-
-    await test("atomic Close day: entry added during close rejected, two simultaneous closes yield one winner, failed computation unlocks day", async () => {
-        resetAdminStoreForTesting();
-        const fixedNow = () => new Date("2027-01-02T01:00:00Z");
-        try {
-            const seedBlock = {
-                level: 5000,
-                hash: "BLAtomicClose11111111111111111111111111111111111111",
-                timestamp: "2027-01-02T00:00:05Z",
-            };
-            const emptyChain = async () => ({
-                factories: [],
-                publishedEntries: [],
-                eligibleEntries: [],
-            });
-            const noopReval = async () => {};
-
-            // 1. Failed computation after locking unlocks the day so it can be closed again.
-            await assert.rejects(
-                () =>
-                    executeAtomicCloseDay(1, W1, {
-                        checkFinality: async () => ({ settled: true, seedBlock, headLevel: 5005 }),
-                        scanChain: async () => {
-                            throw new Error("Simulated TzKT outage");
-                        },
-                        revalidate: noopReval,
-                        now: fixedNow,
-                    }),
-                /Simulated TzKT outage/,
-            );
-            const afterFail = await getAllFreeEntries();
-            assert.equal(afterFail[1]?.closedAt, undefined, "failed close must unlock closedAt");
-            assert.equal((await getAllDrawResults())[1], undefined);
-
-            // 2. While a close is in flight, adding a free entry is rejected AND a second simultaneous close is rejected.
-            let releaseFinality!: () => void;
-            const finalityGate = new Promise<void>((r) => {
-                releaseFinality = r;
-            });
-
-            const close1 = executeAtomicCloseDay(1, W1, {
-                checkFinality: async () => {
-                    await finalityGate;
-                    return { settled: true, seedBlock, headLevel: 5005 };
-                },
-                scanChain: emptyChain,
-                revalidate: noopReval,
-                now: fixedNow,
-            });
-
-            await new Promise((r) => setTimeout(r, 15));
-
-            await assert.rejects(
-                () =>
-                    mutateDayFreeEntries(1, (cur) => {
-                        if (cur.closedAt) throw new Error("Day 1 is already closing or closed.");
-                        return { next: cur, result: true };
-                    }),
-                /already closing or closed/,
-            );
-
-            const close2 = executeAtomicCloseDay(1, W1, {
-                checkFinality: async () => ({ settled: true, seedBlock, headLevel: 5005 }),
-                scanChain: emptyChain,
-                revalidate: noopReval,
-                now: fixedNow,
-            });
-
-            releaseFinality();
-            const [r1, r2] = await Promise.allSettled([close1, close2]);
-            const successes = [r1, r2].filter((r) => r.status === "fulfilled");
-            const failuresList = [r1, r2].filter((r) => r.status === "rejected");
-            assert.equal(successes.length, 1);
-            assert.equal(failuresList.length, 1);
-            if (failuresList[0].status === "rejected") {
-                assert.match(String(failuresList[0].reason), /already closing or closed/);
-            }
-            const storedRes = (await getAllDrawResults())[1];
-            assert.ok(
-                typeof storedRes?.freeEntriesHash === "string" &&
-                    storedRes.freeEntriesHash.length === 64,
-            );
         } finally {
             resetAdminStoreForTesting();
         }
