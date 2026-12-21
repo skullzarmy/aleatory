@@ -119,7 +119,7 @@ export function checkAwardPayoutReadiness(
             missingDays: [],
             missingPick: false,
             message:
-                "Grand prize declined by the jury. Any Day 31 rollover carries to the next payout.",
+                "Grand prize declined by the jury. Its prize, and any Day 31 rollover not carried into a later payout, stays in the payout wallet.",
         };
     }
 

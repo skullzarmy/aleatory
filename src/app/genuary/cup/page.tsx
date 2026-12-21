@@ -81,7 +81,7 @@ export default async function GenuaryCupPage() {
     } else if (nowMs < windowStartMs) {
         statusLine = `The Cup opens with Genuary on ${dates.startDate} at 00:00 UTC.`;
     } else if (nowMs >= windowEndMs) {
-        statusLine = `January is closed. The official count is made from finalized chain state and published on ${dates.publishDate}.`;
+        statusLine = `Genuary has closed. The official count is made from finalized chain state and published on ${dates.publishDate}.`;
     }
 
     const leaderboardRows: CupLeaderboardRowView[] = data.standings.map((row) => ({
@@ -109,8 +109,9 @@ export default async function GenuaryCupPage() {
                     Collector&apos;s Cup
                 </h1>
                 <p className="max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                    The collector who spends the most tez on Genuary 2027 art on Aleatory in January
-                    wins 400 XTZ. Sponsored by FAFOlab, run by Aleatory.
+                    The collector who spends the most tez on Genuary 2027 art on Aleatory from{" "}
+                    {dates.startDate} through {dates.lastDayDate} wins 400 XTZ. Sponsored by
+                    FAFOlab, run by Aleatory.
                 </p>
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                     <a

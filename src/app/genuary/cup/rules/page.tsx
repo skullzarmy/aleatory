@@ -5,7 +5,8 @@ import {
     RULES_LINK_CLASS as LINK_CLASS,
     RulesClause as Clause,
 } from "@/components/genuary/RulesClause";
-import { isCupVisible } from "@/lib/genuary-cup-visibility";
+import { getCupWindowDates, isCupVisible } from "@/lib/genuary-cup-visibility";
+import { getGenuaryWindowStartIso } from "@/lib/genuary-store";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ const RULES_AS_OF = "December 21, 2026";
 
 export default function GenuaryCupRulesPage() {
     if (!isCupVisible()) notFound();
+    const dates = getCupWindowDates(getGenuaryWindowStartIso());
 
     return (
         <div className="mx-auto max-w-3xl px-4 py-10 sm:py-12">
@@ -34,9 +36,9 @@ export default function GenuaryCupRulesPage() {
                     <p className="mt-4 text-muted-foreground">
                         The Genuary 2027 Collector&apos;s Cup (the &quot;Cup&quot;) awards 400 tez
                         to the eligible collector with the highest qualifying spend on Genuary 2027
-                        pieces on Aleatory during January 2027. The Cup is sponsored by FAFOlab and
-                        administered by Aleatory. Participation in the Cup is governed by these
-                        Official Rules.
+                        pieces on Aleatory from {dates.startDate} through {dates.lastDayDate}. The
+                        Cup is sponsored by FAFOlab and administered by Aleatory. Participation in
+                        the Cup is governed by these Official Rules.
                     </p>
                 </header>
 
@@ -96,8 +98,8 @@ export default function GenuaryCupRulesPage() {
                         3. Promotion period
                     </h2>
                     <p className="text-muted-foreground">
-                        The Cup covers transactions in Tezos blocks timestamped from 00:00:00 UTC on
-                        January 1, 2027 through 23:59:59 UTC on January 31, 2027 (the
+                        The Cup covers transactions in Tezos blocks timestamped from 00:00:00 UTC on{" "}
+                        {dates.startDate} through 23:59:59 UTC on {dates.lastDayDate} (the
                         &quot;Promotion Period&quot;). Tezos block timestamps are the official
                         clock.
                     </p>
@@ -306,7 +308,7 @@ export default function GenuaryCupRulesPage() {
                     <h2 className="text-lg font-semibold text-foreground sm:text-xl">9. Payout</h2>
                     <ol className="space-y-2.5 text-muted-foreground">
                         <Clause number="9.1">
-                            The Administrator announces the winner on February 8, 2027, alongside
+                            The Administrator announces the winner on {dates.publishDate}, alongside
                             the Genuary 2027 grand prize, and sends the prize to the winning wallet
                             from Aleatory&apos;s wallet on that date, subject to section 9.2.
                         </Clause>

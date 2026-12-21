@@ -351,7 +351,7 @@ export const GENUARY = {
             {
                 id: "every-day",
                 question: "Do I have to do every day?",
-                answer: "No.",
+                answer: "Enter any days you like. Each day you enter counts on its own.",
             },
             {
                 id: "late",
@@ -366,7 +366,7 @@ export const GENUARY = {
             {
                 id: "entry",
                 question: "What counts as an entry?",
-                answer: `Any generator published on ${BRAND.name} in January (UTC) with the tag ${GENUARY_TAG} or genuary2027. You can also add a day tag, like day-07, so entries are easy to browse. Which day a piece counts for is set by when it's published, as recorded on chain. Collaborations credit every confirmed creator. Generators on our blocklist don't count.`,
+                answer: `Any generator published on ${BRAND.name} in January (UTC) with the tag ${GENUARY_TAG} or genuary2027. You can also add a day tag, like day-07, so entries are easy to browse. Which day a piece counts for is set by when it's published, as recorded on chain. Collaborations credit every confirmed creator. Entries come from generators outside our published blocklist.`,
                 link: {
                     label: "Read the entry spec",
                     href: "/docs/genuary-tags",
@@ -694,6 +694,40 @@ export const UTC_MONTHS = [
     "November",
     "December",
 ] as const;
+
+/** Weekday names for the UTC dates of event days. */
+export const UTC_WEEKDAYS = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+] as const;
+
+/**
+ * The UTC calendar date of an event day, from the event window (January 1 for
+ * the event, the mapped date in a rehearsal), so labels follow the window.
+ */
+export function genuaryDayDate(
+    day: number,
+    windowStartIso: string = GENUARY.startsAtIso,
+): {
+    readonly weekday: string;
+    readonly month: string;
+    readonly monthShort: string;
+    readonly date: number;
+} {
+    const d = new Date(Date.parse(windowStartIso) + (day - 1) * 86_400_000);
+    const month = UTC_MONTHS[d.getUTCMonth()];
+    return {
+        weekday: UTC_WEEKDAYS[d.getUTCDay()],
+        month,
+        monthShort: month.slice(0, 3),
+        date: d.getUTCDate(),
+    };
+}
 
 /** Shifts award voting and announcement windows when running a rehearsal window. */
 export function getGenuaryAwardsForWindow(

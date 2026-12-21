@@ -4,6 +4,9 @@ import { GenuaryInMemoryBadge, alsoAcceptedLabel } from "./GenuaryTribute";
 
 export interface LiveDayCardData {
     readonly day: number;
+    /** "Jan 4" and "January 4", from the event window. */
+    readonly dateShort: string;
+    readonly dateLong: string;
     readonly revealed: boolean;
     readonly promptTitle?: string;
     readonly promptInMemoryOf?: string;
@@ -103,7 +106,7 @@ export function LiveDayGrid({
                                             </span>
                                         ) : !d.revealed ? (
                                             <span className="font-mono text-[10px] text-muted-foreground">
-                                                Jan {d.day}
+                                                {d.dateShort}
                                             </span>
                                         ) : null}
                                     </div>
@@ -138,12 +141,12 @@ export function LiveDayGrid({
                                         </>
                                     ) : d.revealed ? (
                                         <p className="mt-1.5 line-clamp-2 text-xs font-medium leading-snug text-foreground">
-                                            January {d.day}
+                                            {d.dateLong}
                                             <span className="sr-only">, </span>
                                         </p>
                                     ) : (
                                         <p className="mt-2 text-xs text-muted-foreground">
-                                            Jan {d.day}
+                                            {d.dateShort}
                                         </p>
                                     )}
                                 </div>
