@@ -25,9 +25,11 @@
  * Options:
  *   --context <ctx>   Store scope context (default: "production")
  *   --write           Write free entries, result, and audit log to Upstash Redis
- *                     via one /multi-exec transaction. Requires clean prior days
- *                     (Days 1..N-1 matching published result.json), zero skipped
- *                     CSV rows, and valid UTC receivedAt times before the cutoff.
+ *                     via one /multi-exec transaction. Reads Days 1..N-1 from
+ *                     keys.results (and forfeits from keys.forfeits) without
+ *                     redrawing earlier days, stopping if any earlier day has
+ *                     no stored result. Requires zero skipped CSV rows and
+ *                     valid UTC receivedAt times before the cutoff.
  *   --overwrite       Replace an existing day result using HSET (otherwise HSETNX)
  *   --note "<text>"   Attach a note field to the result (for rehearsal or test draws)
  *   --json            Print JSON output (stored records when used with --write)
@@ -67,6 +69,7 @@ import {
     genuaryStoreScope,
     parseDayFreeEntries,
     parseDrawResult,
+    parseForfeit,
 } from "../src/lib/genuary-store-records.mjs";
 
 const TZKT = {
@@ -205,6 +208,23 @@ async function redisCmd(cfg, cmd, fetchImpl) {
         throw new Error(body.error);
     }
     return body?.result;
+}
+
+async function redisHgetAll(cfg, key, fetchImpl) {
+    const res = await redisCmd(cfg, ["HGETALL", key], fetchImpl);
+    const out = {};
+    if (Array.isArray(res)) {
+        for (let i = 0; i + 1 < res.length; i += 2) {
+            out[String(res[i])] = parseJsonSafe(res[i + 1]);
+        }
+        return out;
+    }
+    if (isRecord(res)) {
+        for (const [f, v] of Object.entries(res)) {
+            out[f] = parseJsonSafe(v);
+        }
+    }
+    return out;
 }
 
 async function redisMultiExec(cfg, commands, fetchImpl) {
@@ -1129,185 +1149,19 @@ export async function runDraw(argv, runtime = {}) {
     const windowStartMs = Date.parse(windowStartIso);
     const windowEndMs = Date.parse(eventWindowEndIso(windowStartIso));
 
-    // Verify cutoff blocks for Days 1..N exist before scanning.
-    const seedBlocks = new Map();
-    for (let d = 1; d <= args.day; d++) {
-        const cutoff = dayCutoffIso(d, windowStartIso);
-        const blocks = await fetchJson(
-            `${api}/v1/blocks?timestamp.ge=${encodeURIComponent(cutoff)}&sort.asc=level&limit=1&select=level,hash,timestamp`,
-            { fetchImpl },
-        );
-        const seedBlock = Array.isArray(blocks) ? blocks[0] : null;
-        if (!seedBlock?.hash) {
-            stderr(
-                `Error: Cutoff block for Day ${d} (${cutoff}) does not exist on ${args.network} yet.`,
-            );
-            return { exitCode: 1 };
-        }
-        seedBlocks.set(d, seedBlock);
-    }
-
-    // Load published blocklist and ineligible list (no repo source file dependency).
-    const [blocklistRaw, ineligibleRaw] = await Promise.all([
-        loadJsonSource(args.blocklist || `${siteBase}/genuary/blocklist.json`, {
-            optional: true,
-            fetchImpl,
-        }),
-        loadJsonSource(args.ineligible || `${siteBase}/genuary/ineligible.json`, {
-            optional: true,
-            fetchImpl,
-        }),
-    ]);
-    const blocklistHistory = extractHistoryList(blocklistRaw);
-    const ineligibleHistory = extractHistoryList(ineligibleRaw);
-
-    // Scan router factories once and group sealed generators by event day.
-    const factories = await fetchFactories(api, args.router, fetchImpl);
-    const contractMap = new Map();
-    for (const f of factories) {
-        const rows = await fetchAllFactoryGenerators(api, f, fetchImpl);
-        for (const c of rows) {
-            if (!c.address || contractMap.has(c.address)) continue;
-            const firstMs = c.firstActivityTime ? Date.parse(c.firstActivityTime) : 0;
-            const lastMs = c.lastActivityTime ? Date.parse(c.lastActivityTime) : 0;
-            if (firstMs >= windowEndMs) continue;
-            if (lastMs > 0 && lastMs < windowStartMs) continue;
-            contractMap.set(c.address, c);
-        }
-    }
-
-    const sealedByDay = new Map();
-    for (const contract of contractMap.values()) {
-        const sealedAt = await fetchSealTime(api, contract, fetchImpl);
-        const entryDay = genuaryEntryDayCore(sealedAt, windowStartIso);
-        if (entryDay !== null && entryDay <= args.day) {
-            const list = sealedByDay.get(entryDay) ?? [];
-            list.push({ contract, sealedAt });
-            sealedByDay.set(entryDay, list);
-        }
-    }
-
-    const results = [];
-    const comparisons = [];
-    let anyDiff = false;
-    let csvSummary = null;
-    let finalFreeEntries = [];
-    let finalFreeEntryLines = null;
-
-    for (let d = 1; d <= args.day; d++) {
-        const seedBlock = seedBlocks.get(d);
-        const dayContracts = sealedByDay.get(d) ?? [];
-        const publishedEntries = [];
-        for (const { contract, sealedAt } of dayContracts) {
-            publishedEntries.push(
-                await fetchEntryAtCutoff(api, contract, sealedAt, seedBlock.level, fetchImpl),
-            );
-        }
-
-        const isWriteDay = args.write && d === args.day;
-        const freeTarget =
-            args.freeEntries && d === args.day
-                ? args.freeEntries
-                : isWriteDay
-                  ? null
-                  : `${siteBase}/genuary/draw/${d}/free-entries.json`;
-
-        const [freeLoaded, publishedResult] = await Promise.all([
-            freeTarget
-                ? loadFreeEntriesSource(freeTarget, {
-                      optional: !(args.freeEntries && d === args.day),
-                      fetchImpl,
-                  })
-                : Promise.resolve({ entries: [], entryLines: null, csvSummary: null }),
-            loadJsonSource(`${siteBase}/genuary/draw/${d}/result.json`, {
-                optional: true,
-                fetchImpl,
-            }),
-        ]);
-        const freeEntries = freeLoaded.entries;
-        if (freeLoaded.csvSummary) csvSummary = freeLoaded.csvSummary;
-        if (d === args.day) {
-            finalFreeEntries = freeEntries;
-            finalFreeEntryLines = freeLoaded.entryLines ?? null;
-        }
-
-        const closedAt = isWriteDay ? writeClosedAt : (publishedResult?.closedAt ?? null);
-        const blockedAddresses = new Set(filterActiveEntriesAt(blocklistHistory, closedAt));
-        const ineligibleAddresses = new Set(
-            filterActiveEntriesAt(ineligibleHistory, closedAt).filter(isTezosWalletAddress),
-        );
-
-        const computed = computeDayDraw({
-            day: d,
-            seedBlock,
-            factories,
-            publishedEntries,
-            freeEntries,
-            blockedAddresses,
-            ineligibleAddresses,
-            priorResults: results,
-            closedAt,
-            windowStartIso,
-        });
-        const finalComputed =
-            d === args.day && args.note ? { ...computed, note: args.note } : computed;
-        results.push(
-            !isWriteDay && publishedResult?.forfeit
-                ? { ...finalComputed, forfeit: publishedResult.forfeit }
-                : finalComputed,
-        );
-
-        if (!isWriteDay) {
-            if (!publishedResult) {
-                comparisons.push({
-                    day: d,
-                    status: "missing",
-                    diffs: [],
-                    freeEntriesMismatch: false,
-                });
-            } else {
-                const freeHash = computeFreeEntriesHash(freeEntries);
-                const freeEntriesMismatch =
-                    typeof publishedResult.freeEntriesHash === "string" &&
-                    freeHash !== publishedResult.freeEntriesHash;
-                const cmp = compareDrawResults(finalComputed, publishedResult);
-                if (!cmp.matches || freeEntriesMismatch) anyDiff = true;
-                comparisons.push({
-                    day: d,
-                    status: cmp.matches && !freeEntriesMismatch ? "matches" : "differs",
-                    diffs: cmp.diffs,
-                    freeEntriesMismatch,
-                });
-            }
-        }
-    }
-
-    const finalResult = results[results.length - 1];
-    const receivedTimeErrors = validateFreeEntryReceivedTimes(
-        finalFreeEntries,
-        args.day,
-        windowStartIso,
-        finalFreeEntryLines,
-    );
-
     if (args.write) {
-        const priorIssues = comparisons.filter((c) => c.day < args.day && c.status !== "matches");
-        if (priorIssues.length > 0) {
-            stderr(`Error: Cannot write Day ${args.day}; prior day history is not clean:`);
-            for (const c of priorIssues) {
-                const detail =
-                    c.status === "missing"
-                        ? "missing published result.json"
-                        : `differs (${[
-                              ...(c.freeEntriesMismatch
-                                  ? ["free-entry list differs from the one drawn"]
-                                  : []),
-                              ...c.diffs,
-                          ].join("; ")})`;
-                stderr(`  Day ${c.day}: ${detail}`);
-            }
-            return { exitCode: 1 };
-        }
+        const freeLoaded = args.freeEntries
+            ? await loadFreeEntriesSource(args.freeEntries, { fetchImpl })
+            : { entries: [], entryLines: null, csvSummary: null };
+        const finalFreeEntries = freeLoaded.entries;
+        const finalFreeEntryLines = freeLoaded.entryLines ?? null;
+        const csvSummary = freeLoaded.csvSummary;
+        const receivedTimeErrors = validateFreeEntryReceivedTimes(
+            finalFreeEntries,
+            args.day,
+            windowStartIso,
+            finalFreeEntryLines,
+        );
 
         if ((csvSummary && csvSummary.skipped > 0) || receivedTimeErrors.length > 0) {
             if (csvSummary && csvSummary.skipped > 0) {
@@ -1326,6 +1180,109 @@ export async function runDraw(argv, runtime = {}) {
             }
             return { exitCode: 1 };
         }
+
+        // Read Days 1..N-1 from the stored results hash and forfeits from keys.forfeits.
+        // Earlier days are not redrawn or compared against published results.
+        const priorResults = [];
+        const forfeits = [];
+        if (args.day > 1) {
+            const [storedResults, storedForfeits] = await Promise.all([
+                redisHgetAll(redisCfg, keys.results, fetchImpl),
+                redisHgetAll(redisCfg, keys.forfeits, fetchImpl),
+            ]);
+            const missingDays = [];
+            for (let d = 1; d < args.day; d++) {
+                const parsed = parseDrawResult(storedResults[String(d)]);
+                if (!parsed) {
+                    missingDays.push(d);
+                } else {
+                    priorResults.push(parsed);
+                }
+            }
+            if (missingDays.length > 0) {
+                stderr(
+                    `Error: Cannot write Day ${args.day}; missing stored result for ${missingDays.map((d) => `Day ${d}`).join(", ")} in ${keys.results}.`,
+                );
+                return { exitCode: 1 };
+            }
+            for (const [k, v] of Object.entries(storedForfeits)) {
+                if (!/^\d{1,2}$/.test(k)) continue;
+                const dayNum = Number.parseInt(k, 10);
+                if (dayNum < 1 || dayNum > GENUARY_DAYS) continue;
+                const parsed = parseForfeit(dayNum, v);
+                if (parsed) forfeits.push(parsed);
+            }
+        }
+
+        const cutoff = dayCutoffIso(args.day, windowStartIso);
+        const blocks = await fetchJson(
+            `${api}/v1/blocks?timestamp.ge=${encodeURIComponent(cutoff)}&sort.asc=level&limit=1&select=level,hash,timestamp`,
+            { fetchImpl },
+        );
+        const seedBlock = Array.isArray(blocks) ? blocks[0] : null;
+        if (!seedBlock?.hash) {
+            stderr(
+                `Error: Cutoff block for Day ${args.day} (${cutoff}) does not exist on ${args.network} yet.`,
+            );
+            return { exitCode: 1 };
+        }
+
+        const [blocklistRaw, ineligibleRaw] = await Promise.all([
+            loadJsonSource(args.blocklist || `${siteBase}/genuary/blocklist.json`, {
+                optional: true,
+                fetchImpl,
+            }),
+            loadJsonSource(args.ineligible || `${siteBase}/genuary/ineligible.json`, {
+                optional: true,
+                fetchImpl,
+            }),
+        ]);
+        const blocklistHistory = extractHistoryList(blocklistRaw);
+        const ineligibleHistory = extractHistoryList(ineligibleRaw);
+
+        const factories = await fetchFactories(api, args.router, fetchImpl);
+        const contractMap = new Map();
+        for (const f of factories) {
+            const rows = await fetchAllFactoryGenerators(api, f, fetchImpl);
+            for (const c of rows) {
+                if (!c.address || contractMap.has(c.address)) continue;
+                const firstMs = c.firstActivityTime ? Date.parse(c.firstActivityTime) : 0;
+                const lastMs = c.lastActivityTime ? Date.parse(c.lastActivityTime) : 0;
+                if (firstMs >= windowEndMs) continue;
+                if (lastMs > 0 && lastMs < windowStartMs) continue;
+                contractMap.set(c.address, c);
+            }
+        }
+
+        const publishedEntries = [];
+        for (const contract of contractMap.values()) {
+            const sealedAt = await fetchSealTime(api, contract, fetchImpl);
+            if (genuaryEntryDayCore(sealedAt, windowStartIso) === args.day) {
+                publishedEntries.push(
+                    await fetchEntryAtCutoff(api, contract, sealedAt, seedBlock.level, fetchImpl),
+                );
+            }
+        }
+
+        const blockedAddresses = new Set(filterActiveEntriesAt(blocklistHistory, writeClosedAt));
+        const ineligibleAddresses = new Set(
+            filterActiveEntriesAt(ineligibleHistory, writeClosedAt).filter(isTezosWalletAddress),
+        );
+
+        const computed = computeDayDraw({
+            day: args.day,
+            seedBlock,
+            factories,
+            publishedEntries,
+            freeEntries: finalFreeEntries,
+            blockedAddresses,
+            ineligibleAddresses,
+            priorResults,
+            forfeits,
+            closedAt: writeClosedAt,
+            windowStartIso,
+        });
+        const finalResult = args.note ? { ...computed, note: args.note } : computed;
 
         const freeEntriesRecord = {
             entries: finalFreeEntries,
@@ -1459,6 +1416,160 @@ export async function runDraw(argv, runtime = {}) {
             revalidate,
         };
     }
+
+    // Verify cutoff blocks for Days 1..N exist before scanning.
+    const seedBlocks = new Map();
+    for (let d = 1; d <= args.day; d++) {
+        const cutoff = dayCutoffIso(d, windowStartIso);
+        const blocks = await fetchJson(
+            `${api}/v1/blocks?timestamp.ge=${encodeURIComponent(cutoff)}&sort.asc=level&limit=1&select=level,hash,timestamp`,
+            { fetchImpl },
+        );
+        const seedBlock = Array.isArray(blocks) ? blocks[0] : null;
+        if (!seedBlock?.hash) {
+            stderr(
+                `Error: Cutoff block for Day ${d} (${cutoff}) does not exist on ${args.network} yet.`,
+            );
+            return { exitCode: 1 };
+        }
+        seedBlocks.set(d, seedBlock);
+    }
+
+    // Load published blocklist and ineligible list (no repo source file dependency).
+    const [blocklistRaw, ineligibleRaw] = await Promise.all([
+        loadJsonSource(args.blocklist || `${siteBase}/genuary/blocklist.json`, {
+            optional: true,
+            fetchImpl,
+        }),
+        loadJsonSource(args.ineligible || `${siteBase}/genuary/ineligible.json`, {
+            optional: true,
+            fetchImpl,
+        }),
+    ]);
+    const blocklistHistory = extractHistoryList(blocklistRaw);
+    const ineligibleHistory = extractHistoryList(ineligibleRaw);
+
+    // Scan router factories once and group sealed generators by event day.
+    const factories = await fetchFactories(api, args.router, fetchImpl);
+    const contractMap = new Map();
+    for (const f of factories) {
+        const rows = await fetchAllFactoryGenerators(api, f, fetchImpl);
+        for (const c of rows) {
+            if (!c.address || contractMap.has(c.address)) continue;
+            const firstMs = c.firstActivityTime ? Date.parse(c.firstActivityTime) : 0;
+            const lastMs = c.lastActivityTime ? Date.parse(c.lastActivityTime) : 0;
+            if (firstMs >= windowEndMs) continue;
+            if (lastMs > 0 && lastMs < windowStartMs) continue;
+            contractMap.set(c.address, c);
+        }
+    }
+
+    const sealedByDay = new Map();
+    for (const contract of contractMap.values()) {
+        const sealedAt = await fetchSealTime(api, contract, fetchImpl);
+        const entryDay = genuaryEntryDayCore(sealedAt, windowStartIso);
+        if (entryDay !== null && entryDay <= args.day) {
+            const list = sealedByDay.get(entryDay) ?? [];
+            list.push({ contract, sealedAt });
+            sealedByDay.set(entryDay, list);
+        }
+    }
+
+    const results = [];
+    const comparisons = [];
+    let anyDiff = false;
+    let csvSummary = null;
+    let finalFreeEntries = [];
+    let finalFreeEntryLines = null;
+
+    for (let d = 1; d <= args.day; d++) {
+        const seedBlock = seedBlocks.get(d);
+        const dayContracts = sealedByDay.get(d) ?? [];
+        const publishedEntries = [];
+        for (const { contract, sealedAt } of dayContracts) {
+            publishedEntries.push(
+                await fetchEntryAtCutoff(api, contract, sealedAt, seedBlock.level, fetchImpl),
+            );
+        }
+
+        const freeTarget =
+            args.freeEntries && d === args.day
+                ? args.freeEntries
+                : `${siteBase}/genuary/draw/${d}/free-entries.json`;
+
+        const [freeLoaded, publishedResult] = await Promise.all([
+            loadFreeEntriesSource(freeTarget, {
+                optional: !(args.freeEntries && d === args.day),
+                fetchImpl,
+            }),
+            loadJsonSource(`${siteBase}/genuary/draw/${d}/result.json`, {
+                optional: true,
+                fetchImpl,
+            }),
+        ]);
+        const freeEntries = freeLoaded.entries;
+        if (freeLoaded.csvSummary) csvSummary = freeLoaded.csvSummary;
+        if (d === args.day) {
+            finalFreeEntries = freeEntries;
+            finalFreeEntryLines = freeLoaded.entryLines ?? null;
+        }
+
+        const closedAt = publishedResult?.closedAt ?? null;
+        const blockedAddresses = new Set(filterActiveEntriesAt(blocklistHistory, closedAt));
+        const ineligibleAddresses = new Set(
+            filterActiveEntriesAt(ineligibleHistory, closedAt).filter(isTezosWalletAddress),
+        );
+
+        const computed = computeDayDraw({
+            day: d,
+            seedBlock,
+            factories,
+            publishedEntries,
+            freeEntries,
+            blockedAddresses,
+            ineligibleAddresses,
+            priorResults: results,
+            closedAt,
+            windowStartIso,
+        });
+        const finalComputed =
+            d === args.day && args.note ? { ...computed, note: args.note } : computed;
+        results.push(
+            publishedResult?.forfeit
+                ? { ...finalComputed, forfeit: publishedResult.forfeit }
+                : finalComputed,
+        );
+
+        if (!publishedResult) {
+            comparisons.push({
+                day: d,
+                status: "missing",
+                diffs: [],
+                freeEntriesMismatch: false,
+            });
+        } else {
+            const freeHash = computeFreeEntriesHash(freeEntries);
+            const freeEntriesMismatch =
+                typeof publishedResult.freeEntriesHash === "string" &&
+                freeHash !== publishedResult.freeEntriesHash;
+            const cmp = compareDrawResults(finalComputed, publishedResult);
+            if (!cmp.matches || freeEntriesMismatch) anyDiff = true;
+            comparisons.push({
+                day: d,
+                status: cmp.matches && !freeEntriesMismatch ? "matches" : "differs",
+                diffs: cmp.diffs,
+                freeEntriesMismatch,
+            });
+        }
+    }
+
+    const finalResult = results[results.length - 1];
+    const receivedTimeErrors = validateFreeEntryReceivedTimes(
+        finalFreeEntries,
+        args.day,
+        windowStartIso,
+        finalFreeEntryLines,
+    );
 
     // Dry run: inspect existing store state without writing anything.
     let existing = null;

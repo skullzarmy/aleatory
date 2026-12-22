@@ -1499,7 +1499,7 @@ async function run() {
             process.env.GENUARY_REHEARSAL_START = "2026-12-20";
             const html = renderToStaticMarkup(createElement(GenuaryCupRulesPage));
             assert.ok(html.includes("Collector&#x27;s Cup Official Rules"));
-            assert.ok(html.includes("Last updated December 21, 2026"));
+            assert.ok(html.includes("Last updated December 22, 2026"));
 
             const expectedHeadings = [
                 "1. Sponsor and administrator",
@@ -1529,6 +1529,22 @@ async function run() {
                 ),
                 "section 9.2 next-wallet clause must match official wording",
             );
+            assert.ok(
+                html.includes(
+                    "A wallet&#x27;s Cup page lists any of its transactions left out of its Cup Total, with the reason.",
+                ),
+                "section 6.3 must point to wallet Cup page",
+            );
+            assert.ok(
+                html.includes("The Final Count is published on the Cup page."),
+                "section 7.4 must match updated wording",
+            );
+            assert.ok(
+                html.includes(
+                    "Each removal and disqualification is shown on the affected wallet&#x27;s Cup page with its reason.",
+                ),
+                "section 10 must point to affected wallet Cup page",
+            );
             assert.ok(html.includes('href="mailto:genuary27@aleatory.art"'));
             // The shared Genuary bar links the other rule documents.
             assert.ok(!html.includes("Back to the Collector"));
@@ -1540,12 +1556,18 @@ async function run() {
                     "Your Cup total covers pieces by other artists, bought from independent wallets.",
                 ),
             );
-            assert.ok(cupSrc.includes("Removed transactions"));
-            assert.ok(cupSrc.includes("The list is empty so far."));
+            assert.ok(!cupSrc.includes("Removed transactions"));
+            assert.ok(!cupSrc.includes("The list is empty so far."));
             assert.ok(cupSrc.includes("Collector&apos;s Cup counting method"));
             assert.ok(cupSrc.includes("Prize payouts require only the winning wallet address."));
             assert.ok(
                 cupSrc.includes("The live leaderboard updates as new transactions are indexed."),
+            );
+            const changesSrc = readFileSync("src/app/genuary/changes/page.tsx", "utf8");
+            assert.ok(
+                changesSrc.includes(
+                    "Collector's Cup rules 6.3, 7.4 and 10 updated: removed transactions are shown on each wallet's Cup page.",
+                ),
             );
         } finally {
             if (prevNet === undefined) delete process.env.NEXT_PUBLIC_TEZOS_NETWORK;

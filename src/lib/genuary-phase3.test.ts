@@ -2173,9 +2173,11 @@ async function run() {
 
             let failTx = false;
             let multiExecCalls: string[][][] = [];
+            let fetchedUrls: string[] = [];
 
             const mockFetch: typeof fetch = async (input, init) => {
                 const url = typeof input === "string" ? input : input.toString();
+                fetchedUrls.push(url);
 
                 // Upstash REST multi-exec endpoint
                 if (url === `${redisUrl}/multi-exec`) {
@@ -2221,6 +2223,16 @@ async function run() {
                     );
                     redisCommands.push(cmd);
                     const [op, key, field, val] = cmd;
+                    if (op === "HGETALL") {
+                        const map = hashes.get(key);
+                        const flat: string[] = [];
+                        if (map) {
+                            for (const [f, v] of map.entries()) {
+                                flat.push(f, v);
+                            }
+                        }
+                        return jsonResp({ result: flat });
+                    }
                     if (op === "HGET") {
                         const raw = hashes.get(key)?.get(field) ?? null;
                         if (raw && tamperReadBack === "result" && key === keys.results) {
@@ -2457,9 +2469,10 @@ async function run() {
             };
             assert.equal(dryJsonPayload.store.wouldWrite.freeEntries.closedAt, "set at write time");
 
-            // 1b. --write refuses when prior day (Day 1) is missing, with zero Redis calls.
+            // 1b. --write refuses when a stored prior day (Day 1) is missing, naming Day 1 with zero writes.
             redisCommands = [];
             multiExecCalls = [];
+            revalidateCalls = [];
             const missingPriorIo = capture();
             const missingPriorRes = await mod.runDraw(
                 [
@@ -2482,11 +2495,11 @@ async function run() {
                 },
             );
             assert.equal(missingPriorRes.exitCode, 1);
-            assert.match(missingPriorIo.err.join("\n"), /Day 1: missing published result\.json/);
-            assert.equal(redisCommands.length, 0);
+            assert.match(missingPriorIo.err.join("\n"), /missing stored result for Day 1/);
             assert.equal(multiExecCalls.length, 0);
+            assert.equal(revalidateCalls.length, 0);
 
-            // Seed Day 1 cleanly via --write so Day 2 has a clean history.
+            // Seed Day 1 in keys.results with a winner different from a redraw, plus a forfeit routing 31 tez to Day 2.
             const day1WriteIo = capture();
             const day1WriteRes = await mod.runDraw(
                 ["--day", "1", "--network", "mainnet", "--site", siteUrl, "--write"],
@@ -2500,14 +2513,36 @@ async function run() {
             );
             assert.equal(day1WriteRes.exitCode, 0, day1WriteIo.err.join("\n"));
 
-            // 1c. --write refuses when prior day (Day 1) differs from chain recomputation, with zero Redis calls.
             const savedDay1Raw = hashes.get(keys.results)!.get("1")!;
             const savedDay1 = JSON.parse(savedDay1Raw) as Record<string, unknown>;
-            hashes.get(keys.results)!.set("1", JSON.stringify({ ...savedDay1, winner: W4 }));
+            hashes
+                .get(keys.results)!
+                .set(
+                    "1",
+                    JSON.stringify({ ...savedDay1, winner: W4, rolledTo: null, prizeTez: 31 }),
+                );
+            const forfeitMap = new Map<string, string>();
+            forfeitMap.set(
+                "1",
+                JSON.stringify({
+                    day: 1,
+                    originalWinner: W4,
+                    amountTez: 31,
+                    category: "unclaimed",
+                    reason: "Unclaimed after 14 days",
+                    forfeitedAt: "2027-01-03T01:00:00.000Z",
+                    destination: { kind: "day", day: 2 },
+                }),
+            );
+            hashes.set(keys.forfeits, forfeitMap);
+
+            // 1c. --write reads stored Day 1 from keys.results and forfeits from keys.forfeits
+            //     without redrawing Day 1 or fetching Day 1 cutoff/result.
             redisCommands = [];
             multiExecCalls = [];
-            const differsPriorIo = capture();
-            const differsPriorRes = await mod.runDraw(
+            fetchedUrls = [];
+            const storedPriorIo = capture();
+            const storedPriorRes = await mod.runDraw(
                 [
                     "--day",
                     "2",
@@ -2523,15 +2558,36 @@ async function run() {
                     fetch: mockFetch,
                     env,
                     now: () => new Date("2027-01-03T02:00:00.000Z"),
-                    stdout: differsPriorIo.stdout,
-                    stderr: differsPriorIo.stderr,
+                    stdout: storedPriorIo.stdout,
+                    stderr: storedPriorIo.stderr,
                 },
             );
-            assert.equal(differsPriorRes.exitCode, 1);
-            assert.match(differsPriorIo.err.join("\n"), /Day 1: differs/);
-            assert.equal(redisCommands.length, 0);
-            assert.equal(multiExecCalls.length, 0);
+            assert.equal(storedPriorRes.exitCode, 0, storedPriorIo.err.join("\n"));
+            assert.equal(storedPriorRes.result?.rolloverInTez, 31);
+            assert.equal(storedPriorRes.result?.prizeTez, 62);
+            assert.ok(
+                !fetchedUrls.some((u) => u.includes("/genuary/draw/1/result.json")),
+                "must not fetch Day 1 result.json in --write mode",
+            );
+            assert.ok(
+                !fetchedUrls.some((u) => u.includes("/v1/blocks?") && u.includes("2027-01-02")),
+                "must not fetch Day 1 cutoff block in --write mode",
+            );
+            assert.ok(
+                redisCommands.some((c) => c[0] === "HGETALL" && c[1] === keys.results),
+                "must read keys.results via HGETALL",
+            );
+            assert.ok(
+                redisCommands.some((c) => c[0] === "HGETALL" && c[1] === keys.forfeits),
+                "must read keys.forfeits via HGETALL",
+            );
+
+            // Reset Day 1, Day 2, forfeits, and audit so subsequent tests start cleanly.
             hashes.get(keys.results)!.set("1", savedDay1Raw);
+            hashes.get(keys.results)!.delete("2");
+            hashes.get(keys.freeEntries)!.delete("2");
+            hashes.delete(keys.forfeits);
+            lists.delete(keys.audit);
 
             // 1d. Skipped CSV rows (bad wallet, missing workUrl, missing receivedAt, unknown header):
             //     dry run lists lines and reasons; --write refuses with zero Redis calls.

@@ -33,7 +33,7 @@ node scripts/genuary-draw.mjs --day 2 --network mainnet --free-entries ./day-02.
 
 Flags and environment:
 
-- `--write` checks that prior days (Days 1..N-1) match their published `result.json`, refuses on skipped CSV rows or invalid/late `receivedAt` timestamps, and writes free entries and result together in one Upstash `/multi-exec` transaction.
+- `--write` reads Days 1..N-1 from the stored `results` hash (and forfeits from the `forfeits` hash) without redrawing earlier days, stopping if any earlier day has no stored result. It refuses on skipped CSV rows or invalid/late `receivedAt` timestamps, and writes free entries and result together in one Upstash `/multi-exec` transaction.
 
 - `--context <ctx>` scopes the store key prefix (default `production`).
 - `--overwrite` replaces an existing result for the day with `HSET` and prints the old winner next to the new one. Without `--overwrite`, `--write` uses `HSETNX` and exits non-zero when a result already exists.
