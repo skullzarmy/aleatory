@@ -90,6 +90,7 @@ export interface FrozenDrawResultBase {
     readonly freeEntriesHash?: string;
     readonly appliedBlocklist?: string[];
     readonly appliedIneligible?: string[];
+    readonly note?: string;
     readonly forfeit?: Omit<DrawForfeitRecord, "day">;
 }
 

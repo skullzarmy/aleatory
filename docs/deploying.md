@@ -94,6 +94,14 @@ production or deploy-preview context. Rehearsal settings take effect only when
 (production, deploy previews and branch deploys) run the real January 2027
 calendar.
 
+To draw a day locally and record it in the Genuary Upstash store:
+
+```sh
+node scripts/genuary-draw.mjs --day 2 --network mainnet --free-entries ./day-02.csv --write
+```
+
+The CSV needs a wallet column (`address`, `wallet`, `tezos_address`, or `tezos address`), a work link column (`workUrl`, `work_url`, `work`, or `link`), and a received time column (`receivedAt`, `received_at`, or `received`). Without `--write`, the script runs a dry run and prints what it would write alongside anything already stored for that day. Optional flags: `--context <ctx>` (default `production`), `--overwrite` (replaces an existing result with `HSET`), `--note "<text>"` (adds a note to the result), and `--json` (prints the stored records). Set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` for `--write`; set `ALEATORY_SITE_URL` and `REVALIDATE_TOKEN` to purge the `genuary` cache tag after writing.
+
 Security headers live in `next.config.ts`, not in `netlify.toml`, because they
 name hosts that are environment variables. A browser enforces the intersection
 of two policies, so a second copy in `netlify.toml` would silently win wherever

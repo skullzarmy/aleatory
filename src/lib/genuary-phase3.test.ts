@@ -34,6 +34,7 @@ import {
     computeAwardPayoutTransfers,
     computeDayDraw,
     computeDigestAndIndex,
+    computeFreeEntriesHash,
     computeJuryTally,
     genuaryEntryDayCore,
     splitMutezEqually,
@@ -41,6 +42,13 @@ import {
     type DrawSeedBlock,
     type FrozenDrawResult,
 } from "./genuary-draw-core.mjs";
+import {
+    createGenuaryStoreKeys,
+    genuaryStorePrefixFor,
+    genuaryStoreScope,
+    parseDayFreeEntries,
+    parseDrawResult,
+} from "./genuary-store-records.mjs";
 import {
     GENUARY_STORE_KEYS,
     StoreUnavailableError,
@@ -1866,42 +1874,112 @@ async function run() {
         }
     });
 
-    await test("scripts/genuary-draw.mjs parses CSV free entries (wallet header, fallback header, quoted fields, dedupe, invalid rows)", async () => {
+    await test("scripts/genuary-draw.mjs parses CSV free entries (wallet, workUrl, receivedAt aliases, quoted fields, dedupe, invalid/missing rows)", async () => {
         const mod = (await import("../../scripts/genuary-draw.mjs")) as {
             parseFreeEntriesCsv: (text: string) => {
-                entries: string[];
+                entries: Array<{ address: string; workUrl: string; receivedAt: string }>;
                 csvSummary: { loaded: number; skipped: number; skippedLines: number[] };
             };
         };
         const dir = mkdtempSync(join(tmpdir(), "genuary-csv-"));
         try {
             const walletCsv = [
-                "name,wallet,note",
-                `"Alice, ""A""",${W1},"first, entry"`,
-                `"Dup Alice", ${W1} ,"duplicate should dedupe"`,
-                `"Bob",${W2},"valid second"`,
-                `"Bad Row",not-a-wallet,"missing tz"`,
+                "name,wallet,work_url,received_at,note",
+                `"Alice, ""A""",${W1},https://example.com/a,2027-01-01T10:00:00Z,"first, entry"`,
+                `"Dup Alice", ${W1} ,https://example.com/a2,2027-01-01T10:05:00Z,"duplicate should dedupe"`,
+                `"Bob",${W2},https://example.com/b,2027-01-01T11:00:00Z,"valid second"`,
+                `"Bad Row",not-a-wallet,https://example.com/bad,2027-01-01T12:00:00Z,"missing tz"`,
+                `"Missing Link",${W3},   ,2027-01-01T12:30:00Z,"no link"`,
+                `"Missing Time",${W4},https://example.com/d,,"no time"`,
             ].join("\n");
             const parsedWallet = mod.parseFreeEntriesCsv(walletCsv);
-            assert.deepEqual(parsedWallet.entries, [W1, W2]);
+            assert.deepEqual(parsedWallet.entries, [
+                {
+                    address: W1,
+                    workUrl: "https://example.com/a",
+                    receivedAt: "2027-01-01T10:00:00Z",
+                },
+                {
+                    address: W2,
+                    workUrl: "https://example.com/b",
+                    receivedAt: "2027-01-01T11:00:00Z",
+                },
+            ]);
             assert.deepEqual(parsedWallet.csvSummary, {
                 loaded: 2,
-                skipped: 1,
-                skippedLines: [5],
+                skipped: 3,
+                skippedLines: [5, 6, 7],
+            });
+            const validated = parseDayFreeEntries({
+                entries: parsedWallet.entries,
+                closedAt: "2027-01-02T00:05:00Z",
+            });
+            assert.equal(validated.entries.length, 2);
+            assert.equal(validated.closedAt, "2027-01-02T00:05:00Z");
+
+            // Alternate header aliases: address + work + received, workUrl + receivedAt, link + received
+            const aliasWorkCsv = [
+                "address,work,received",
+                `${W1},https://example.com/w1,2027-01-01T08:00:00Z`,
+                `${W2},https://example.com/w2,`,
+            ].join("\n");
+            assert.deepEqual(mod.parseFreeEntriesCsv(aliasWorkCsv), {
+                entries: [
+                    {
+                        address: W1,
+                        workUrl: "https://example.com/w1",
+                        receivedAt: "2027-01-01T08:00:00Z",
+                    },
+                ],
+                csvSummary: { loaded: 1, skipped: 1, skippedLines: [3] },
             });
 
+            const aliasCamelCsv = [
+                "tezos_address,workUrl,receivedAt",
+                `${W3},https://example.com/c1,2027-01-01T09:00:00Z`,
+            ].join("\n");
+            assert.deepEqual(mod.parseFreeEntriesCsv(aliasCamelCsv).entries, [
+                {
+                    address: W3,
+                    workUrl: "https://example.com/c1",
+                    receivedAt: "2027-01-01T09:00:00Z",
+                },
+            ]);
+
             const fallbackCsv = [
-                "sender,handle,link",
-                `alice@example.com,${W3},https://example.com/1`,
-                `bob@example.com,invalid-addr,https://example.com/2`,
-                `carol@example.com,${W4},https://example.com/3`,
+                "sender,handle,link,received",
+                `alice@example.com,${W3},https://example.com/1,2027-01-01T14:00:00Z`,
+                `bob@example.com,invalid-addr,https://example.com/2,2027-01-01T15:00:00Z`,
+                `carol@example.com,${W4},https://example.com/3,2027-01-01T16:00:00Z`,
             ].join("\n");
             const parsedFallback = mod.parseFreeEntriesCsv(fallbackCsv);
-            assert.deepEqual(parsedFallback.entries, [W3, W4]);
+            assert.deepEqual(parsedFallback.entries, [
+                {
+                    address: W3,
+                    workUrl: "https://example.com/1",
+                    receivedAt: "2027-01-01T14:00:00Z",
+                },
+                {
+                    address: W4,
+                    workUrl: "https://example.com/3",
+                    receivedAt: "2027-01-01T16:00:00Z",
+                },
+            ]);
             assert.deepEqual(parsedFallback.csvSummary, {
                 loaded: 2,
                 skipped: 1,
                 skippedLines: [3],
+            });
+
+            // Fallback rows without workUrl/receivedAt headers report missing fields by line.
+            const missingColsCsv = [
+                "sender,handle",
+                `alice@example.com,${W3}`,
+                `bob@example.com,${W4}`,
+            ].join("\n");
+            assert.deepEqual(mod.parseFreeEntriesCsv(missingColsCsv), {
+                entries: [],
+                csvSummary: { loaded: 0, skipped: 2, skippedLines: [2, 3] },
             });
 
             const fixturePath = join(dir, "fixture.json");
@@ -1931,7 +2009,7 @@ async function run() {
                 ],
                 { encoding: "utf8" },
             );
-            assert.match(humanOut, /Free CSV:\s+2 loaded, 1 skipped \(line 5\)/);
+            assert.match(humanOut, /Free CSV:\s+2 loaded, 3 skipped \(lines 5, 6, 7\)/);
             assert.match(humanOut, /Entrants:\s+2/);
             assert.doesNotMatch(humanOut, /Seed block:|Seed hash:|Digest:|Index:/);
 
@@ -1955,10 +2033,523 @@ async function run() {
             };
             assert.deepEqual(parsedJson.csvFreeEntries, {
                 loaded: 2,
-                skipped: 1,
-                skippedLines: [5],
+                skipped: 3,
+                skippedLines: [5, 6, 7],
             });
             assert.equal(parsedJson.result.entrants?.length, 2);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    await test("scripts/genuary-draw.mjs --write records free entries, result, and audit log; dry run writes nothing; overwrite, mismatch, and verify work", async () => {
+        const mod = (await import("../../scripts/genuary-draw.mjs")) as {
+            runDraw: (
+                argv: string[],
+                runtime?: {
+                    fetch?: typeof fetch;
+                    env?: Record<string, string | undefined>;
+                    now?: () => Date;
+                    stdout?: (line: string) => void;
+                    stderr?: (line: string) => void;
+                },
+            ) => Promise<{
+                exitCode: number;
+                result?: FrozenDrawResult;
+                freeEntries?: { entries: unknown[]; closedAt?: string };
+                audit?: Record<string, unknown>;
+                revalidate?: { attempted: boolean; ok: boolean; status: number | null };
+            }>;
+        };
+
+        const dir = mkdtempSync(join(tmpdir(), "genuary-write-"));
+        try {
+            const factory = "KT1FactoryWriteTest111111111111111111";
+            const router = "KT1RouterWriteTest1111111111111111111";
+            const siteUrl = "https://aleatory.test";
+            const redisUrl = "https://upstash.test";
+            const redisToken = "test-redis-token";
+            const revalidateToken = "test-revalidate-token";
+            const scope = genuaryStoreScope({ network: "mainnet", deployContext: "production" });
+            const keys = createGenuaryStoreKeys(() => genuaryStorePrefixFor(scope));
+
+            const csvPath = join(dir, "day-02.csv");
+            writeFileSync(
+                csvPath,
+                [
+                    "wallet,workUrl,receivedAt",
+                    `${W2},https://example.com/free-1,2027-01-02T10:00:00Z`,
+                    `${W4},https://example.com/free-2,2027-01-02T11:00:00Z`,
+                ].join("\n"),
+                "utf8",
+            );
+
+            const csvOnePath = join(dir, "day-02-one.csv");
+            writeFileSync(
+                csvOnePath,
+                [
+                    "wallet,workUrl,receivedAt",
+                    `${W3},https://example.com/free-3,2027-01-02T12:00:00Z`,
+                ].join("\n"),
+                "utf8",
+            );
+
+            const hexContent = Buffer.from(
+                JSON.stringify({ name: "Day Two Sketch", tags: ["genuary27"] }),
+                "utf8",
+            ).toString("hex");
+
+            const hashes = new Map<string, Map<string, string>>();
+            const lists = new Map<string, string[]>();
+            let redisCommands: string[][] = [];
+            let revalidateCalls: Array<{
+                url: string;
+                auth: string | null;
+                body: unknown;
+            }> = [];
+            let tamperReadBack: "none" | "result" | "free" = "none";
+
+            const blocklistHistory = [
+                {
+                    address: G2,
+                    reason: "Spam",
+                    addedAt: "2027-01-03T01:30:00Z",
+                    source: "console",
+                },
+            ];
+            const ineligibleHistory = [
+                {
+                    address: W4,
+                    reason: "Staff",
+                    addedAt: "2027-01-03T01:30:00Z",
+                    source: "console",
+                },
+            ];
+
+            const jsonResp = (data: unknown, status = 200) =>
+                new Response(JSON.stringify(data), {
+                    status,
+                    headers: { "Content-Type": "application/json" },
+                });
+
+            const mockFetch: typeof fetch = async (input, init) => {
+                const url = typeof input === "string" ? input : input.toString();
+
+                // Upstash REST endpoint
+                if (url === redisUrl) {
+                    const cmd = JSON.parse(String(init?.body ?? "[]")) as string[];
+                    assert.equal(
+                        new Headers(init?.headers).get("Authorization"),
+                        `Bearer ${redisToken}`,
+                    );
+                    redisCommands.push(cmd);
+                    const [op, key, field, val] = cmd;
+                    if (op === "HGET") {
+                        const raw = hashes.get(key)?.get(field) ?? null;
+                        if (raw && tamperReadBack === "result" && key === keys.results) {
+                            const parsed = JSON.parse(raw) as Record<string, unknown>;
+                            const wrongWinner = parsed.winner === W1 ? W2 : W1;
+                            return jsonResp({
+                                result: JSON.stringify({ ...parsed, winner: wrongWinner }),
+                            });
+                        }
+                        if (raw && tamperReadBack === "free" && key === keys.freeEntries) {
+                            const parsed = JSON.parse(raw) as {
+                                entries: unknown[];
+                                closedAt: string;
+                            };
+                            return jsonResp({
+                                result: JSON.stringify({
+                                    ...parsed,
+                                    entries: parsed.entries.slice(0, 1),
+                                }),
+                            });
+                        }
+                        return jsonResp({ result: raw });
+                    }
+                    if (op === "HSET") {
+                        const map = hashes.get(key) ?? new Map<string, string>();
+                        map.set(field, val);
+                        hashes.set(key, map);
+                        return jsonResp({ result: 1 });
+                    }
+                    if (op === "HSETNX") {
+                        const map = hashes.get(key) ?? new Map<string, string>();
+                        if (map.has(field)) return jsonResp({ result: 0 });
+                        map.set(field, val);
+                        hashes.set(key, map);
+                        return jsonResp({ result: 1 });
+                    }
+                    if (op === "LPUSH") {
+                        const list = lists.get(key) ?? [];
+                        list.unshift(field);
+                        lists.set(key, list);
+                        return jsonResp({ result: list.length });
+                    }
+                    return jsonResp({ error: `Unexpected Redis command: ${op}` }, 400);
+                }
+
+                // Site revalidate endpoint
+                if (url === `${siteUrl}/api/revalidate`) {
+                    revalidateCalls.push({
+                        url,
+                        auth: new Headers(init?.headers).get("Authorization"),
+                        body: JSON.parse(String(init?.body ?? "{}")),
+                    });
+                    return jsonResp({ ok: true });
+                }
+
+                // Site public Genuary JSON endpoints backed by the mock Upstash store
+                if (url === `${siteUrl}/genuary/blocklist.json`) return jsonResp(blocklistHistory);
+                if (url === `${siteUrl}/genuary/ineligible.json`)
+                    return jsonResp(ineligibleHistory);
+                const resultMatch = url.match(/\/genuary\/draw\/(\d+)\/result\.json$/);
+                if (resultMatch) {
+                    const raw = hashes.get(keys.results)?.get(resultMatch[1]);
+                    return raw ? jsonResp(JSON.parse(raw)) : jsonResp({ error: "Not found" }, 404);
+                }
+                const freeMatch = url.match(/\/genuary\/draw\/(\d+)\/free-entries\.json$/);
+                if (freeMatch) {
+                    const raw = hashes.get(keys.freeEntries)?.get(freeMatch[1]);
+                    if (!raw) return jsonResp({ error: "Not found" }, 404);
+                    const parsed = JSON.parse(raw) as {
+                        entries: Array<{ address: string }>;
+                        closedAt?: string;
+                    };
+                    return jsonResp({
+                        day: Number(freeMatch[1]),
+                        closedAt: parsed.closedAt,
+                        addresses: [...new Set(parsed.entries.map((e) => e.address))].sort(),
+                    });
+                }
+
+                // TzKT API mocks
+                if (url.includes("/v1/blocks?")) {
+                    if (url.includes("2027-01-02")) {
+                        return jsonResp([
+                            {
+                                level: 1001,
+                                hash: "BLDayOneSeedHash111111111111111111111111111111111111",
+                                timestamp: "2027-01-02T00:00:05Z",
+                            },
+                        ]);
+                    }
+                    return jsonResp([
+                        {
+                            level: 2001,
+                            hash: "BLDayTwoSeedHash222222222222222222222222222222222222",
+                            timestamp: "2027-01-03T00:00:05Z",
+                        },
+                    ]);
+                }
+                if (url.endsWith(`/v1/contracts/${router}/storage`)) {
+                    return jsonResp({ factories: [factory] });
+                }
+                if (url.includes(`/v1/contracts?creator=${factory}`)) {
+                    return jsonResp([
+                        {
+                            address: G1,
+                            alias: "Day Two Sketch",
+                            firstActivityTime: "2027-01-02T03:00:00Z",
+                            lastActivityTime: "2027-01-02T03:05:00Z",
+                        },
+                        {
+                            address: G2,
+                            alias: "Day Two Blocked",
+                            firstActivityTime: "2027-01-02T04:00:00Z",
+                            lastActivityTime: "2027-01-02T04:05:00Z",
+                        },
+                    ]);
+                }
+                if (url.includes(`target=${G1}&entrypoint=seal_code`)) {
+                    return jsonResp([{ timestamp: "2027-01-02T03:05:00Z" }]);
+                }
+                if (url.includes(`target=${G2}&entrypoint=seal_code`)) {
+                    return jsonResp([{ timestamp: "2027-01-02T04:05:00Z" }]);
+                }
+                if (url.includes(`/contracts/${G1}/bigmaps/metadata/keys/content/updates`)) {
+                    return jsonResp([{ value: hexContent }]);
+                }
+                if (url.includes(`/contracts/${G2}/bigmaps/metadata/keys/content/updates`)) {
+                    return jsonResp([{ value: hexContent }]);
+                }
+                if (url.includes(`/contracts/${G1}/storage?`) && url.includes("path=collab")) {
+                    return jsonResp({ confirmed: [W1] });
+                }
+                if (url.includes(`/contracts/${G2}/storage?`) && url.includes("path=collab")) {
+                    return jsonResp({ confirmed: [W3] });
+                }
+                if (
+                    url.includes(`/contracts/${G1}/storage?`) &&
+                    url.includes("path=administrator")
+                ) {
+                    return jsonResp(W1);
+                }
+                if (
+                    url.includes(`/contracts/${G2}/storage?`) &&
+                    url.includes("path=administrator")
+                ) {
+                    return jsonResp(W3);
+                }
+
+                throw new Error(`Unexpected fetch URL: ${url}`);
+            };
+
+            const env = {
+                UPSTASH_REDIS_REST_URL: redisUrl,
+                UPSTASH_REDIS_REST_TOKEN: redisToken,
+                ALEATORY_SITE_URL: siteUrl,
+                REVALIDATE_TOKEN: revalidateToken,
+                NEXT_PUBLIC_ROUTER_ADDRESS: router,
+            };
+
+            const capture = () => {
+                const out: string[] = [];
+                const err: string[] = [];
+                return {
+                    out,
+                    err,
+                    stdout: (line: string) => out.push(line),
+                    stderr: (line: string) => err.push(line),
+                };
+            };
+
+            // 1. Dry run: writes nothing and prints keys, free entries, and existing state.
+            const dryIo = capture();
+            const dryRun = await mod.runDraw(
+                [
+                    "--day",
+                    "2",
+                    "--network",
+                    "mainnet",
+                    "--site",
+                    siteUrl,
+                    "--free-entries",
+                    csvPath,
+                ],
+                {
+                    fetch: mockFetch,
+                    env,
+                    now: () => new Date("2027-01-03T02:00:00.000Z"),
+                    stdout: dryIo.stdout,
+                    stderr: dryIo.stderr,
+                },
+            );
+            assert.equal(dryRun.exitCode, 0, dryIo.err.join("\n"));
+            assert.ok(
+                redisCommands.every((c) => c[0] === "HGET"),
+                `dry run sent write command: ${JSON.stringify(redisCommands)}`,
+            );
+            assert.equal(revalidateCalls.length, 0);
+            const dryText = dryIo.out.join("\n");
+            assert.ok(dryText.includes(keys.freeEntries), dryText);
+            assert.ok(dryText.includes(keys.results), dryText);
+            assert.ok(
+                dryText.includes(W2) && dryText.includes("https://example.com/free-1"),
+                dryText,
+            );
+            assert.ok(dryText.includes("Existing result:          (none)"), dryText);
+
+            // 2. --write: applies closedAt (2027-01-03T02:00:00.000Z > 01:30:00Z so G2 & W4 excluded),
+            //    stores valid free entries + result (with --note) + audit log, revalidates site.
+            redisCommands = [];
+            revalidateCalls = [];
+            const writeIo = capture();
+            const writeAt = new Date("2027-01-03T02:00:00.000Z");
+            const writeRes = await mod.runDraw(
+                [
+                    "--day",
+                    "2",
+                    "--network",
+                    "mainnet",
+                    "--site",
+                    siteUrl,
+                    "--free-entries",
+                    csvPath,
+                    "--write",
+                    "--note",
+                    "Rehearsal test draw",
+                    "--json",
+                ],
+                {
+                    fetch: mockFetch,
+                    env,
+                    now: () => writeAt,
+                    stdout: writeIo.stdout,
+                    stderr: writeIo.stderr,
+                },
+            );
+            assert.equal(writeRes.exitCode, 0, writeIo.err.join("\n"));
+            assert.ok(
+                redisCommands.some(
+                    (c) => c[0] === "HSETNX" && c[1] === keys.results && c[2] === "2",
+                ),
+            );
+            assert.ok(
+                redisCommands.some(
+                    (c) => c[0] === "HSET" && c[1] === keys.freeEntries && c[2] === "2",
+                ),
+            );
+            assert.ok(redisCommands.some((c) => c[0] === "LPUSH" && c[1] === keys.audit));
+            assert.equal(revalidateCalls.length, 1);
+            assert.equal(revalidateCalls[0].auth, `Bearer ${revalidateToken}`);
+            assert.deepEqual(revalidateCalls[0].body, { tags: ["genuary"] });
+
+            const storedFree = parseDayFreeEntries(
+                JSON.parse(hashes.get(keys.freeEntries)!.get("2")!),
+            );
+            const storedResult = parseDrawResult(JSON.parse(hashes.get(keys.results)!.get("2")!));
+            assert.ok(storedResult, "stored result passes parseDrawResult");
+            assert.equal(storedFree.entries.length, 2);
+            assert.equal(storedFree.closedAt, "2027-01-03T02:00:00.000Z");
+            assert.equal(storedResult.closedAt, "2027-01-03T02:00:00.000Z");
+            assert.equal(storedResult.note, "Rehearsal test draw");
+            assert.ok(
+                storedResult.exclusions?.some(
+                    (e) => e.address === G2 && e.reason === "Blocklisted",
+                ),
+            );
+            assert.ok(
+                storedResult.exclusions?.some((e) => e.address === W4 && e.reason === "Ineligible"),
+            );
+            assert.equal(storedResult.freeEntriesHash, computeFreeEntriesHash([W2, W4]));
+
+            const writeJson = JSON.parse(writeIo.out.join("\n")) as {
+                mode: string;
+                stored: {
+                    freeEntries: typeof storedFree;
+                    result: FrozenDrawResult;
+                    audit: Record<string, unknown>;
+                };
+            };
+            assert.equal(writeJson.mode, "write");
+            assert.deepEqual(writeJson.stored.freeEntries, storedFree);
+            assert.equal(writeJson.stored.result.note, "Rehearsal test draw");
+            assert.equal(writeJson.stored.audit.actor, "draw-script");
+            assert.equal(writeJson.stored.audit.action, "draw.record");
+            assert.equal(writeJson.stored.audit.target, "day-2");
+            assert.equal(writeJson.stored.audit.before, null);
+
+            // 3. Existing result without --overwrite fails cleanly and leaves free entries + audit unchanged.
+            const firstWinner = storedResult.winner;
+            const auditCountBefore = lists.get(keys.audit)?.length ?? 0;
+            const freeBefore = hashes.get(keys.freeEntries)?.get("2");
+            redisCommands = [];
+            revalidateCalls = [];
+            const conflictIo = capture();
+            const conflictRes = await mod.runDraw(
+                [
+                    "--day",
+                    "2",
+                    "--network",
+                    "mainnet",
+                    "--site",
+                    siteUrl,
+                    "--free-entries",
+                    csvOnePath,
+                    "--write",
+                ],
+                {
+                    fetch: mockFetch,
+                    env,
+                    now: () => new Date("2027-01-03T03:00:00.000Z"),
+                    stdout: conflictIo.stdout,
+                    stderr: conflictIo.stderr,
+                },
+            );
+            assert.equal(conflictRes.exitCode, 1);
+            assert.match(conflictIo.err.join("\n"), /--overwrite/);
+            assert.equal(hashes.get(keys.freeEntries)?.get("2"), freeBefore);
+            assert.equal(lists.get(keys.audit)?.length ?? 0, auditCountBefore);
+            assert.equal(revalidateCalls.length, 0);
+
+            // 4. --overwrite uses HSET, prints old winner next to new winner, and records `before` in audit.
+            redisCommands = [];
+            revalidateCalls = [];
+            const overwriteIo = capture();
+            const overwriteRes = await mod.runDraw(
+                [
+                    "--day",
+                    "2",
+                    "--network",
+                    "mainnet",
+                    "--site",
+                    siteUrl,
+                    "--free-entries",
+                    csvOnePath,
+                    "--write",
+                    "--overwrite",
+                ],
+                {
+                    fetch: mockFetch,
+                    env,
+                    now: () => new Date("2027-01-03T03:00:00.000Z"),
+                    stdout: overwriteIo.stdout,
+                    stderr: overwriteIo.stderr,
+                },
+            );
+            assert.equal(overwriteRes.exitCode, 0, overwriteIo.err.join("\n"));
+            assert.ok(
+                redisCommands.some((c) => c[0] === "HSET" && c[1] === keys.results && c[2] === "2"),
+            );
+            const overwriteText = overwriteIo.out.join("\n");
+            assert.ok(
+                overwriteText.includes(`${firstWinner} -> ${overwriteRes.result?.winner}`),
+                overwriteText,
+            );
+            assert.equal(lists.get(keys.audit)?.length, auditCountBefore + 1);
+            const latestAudit = JSON.parse(lists.get(keys.audit)![0]) as {
+                before: { result: FrozenDrawResult } | null;
+            };
+            assert.equal(latestAudit.before?.result.winner, firstWinner);
+
+            // 5. Verification run over the written day matches, including freeEntriesHash.
+            redisCommands = [];
+            const verifyIo = capture();
+            const verifyRes = await mod.runDraw(
+                ["--day", "2", "--network", "mainnet", "--site", siteUrl],
+                {
+                    fetch: mockFetch,
+                    env: { ...env, UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "" },
+                    stdout: verifyIo.stdout,
+                    stderr: verifyIo.stderr,
+                },
+            );
+            assert.equal(verifyRes.exitCode, 0, verifyIo.out.join("\n") + verifyIo.err.join("\n"));
+            assert.match(verifyIo.out.join("\n"), /Day 2: matches/);
+            assert.doesNotMatch(verifyIo.out.join("\n"), /free-entry list differs/);
+
+            // 6. Read-back mismatch exits non-zero for both result and free entries.
+            for (const mode of ["result", "free"] as const) {
+                tamperReadBack = mode;
+                revalidateCalls = [];
+                const mismatchIo = capture();
+                const mismatchRes = await mod.runDraw(
+                    [
+                        "--day",
+                        "2",
+                        "--network",
+                        "mainnet",
+                        "--site",
+                        siteUrl,
+                        "--free-entries",
+                        csvPath,
+                        "--write",
+                        "--overwrite",
+                    ],
+                    {
+                        fetch: mockFetch,
+                        env,
+                        now: () => new Date("2027-01-03T04:00:00.000Z"),
+                        stdout: mismatchIo.stdout,
+                        stderr: mismatchIo.stderr,
+                    },
+                );
+                assert.equal(mismatchRes.exitCode, 1, `expected mismatch exit 1 for ${mode}`);
+                assert.match(mismatchIo.err.join("\n"), /Read-back mismatch/);
+                assert.equal(revalidateCalls.length, 0);
+            }
+            tamperReadBack = "none";
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
