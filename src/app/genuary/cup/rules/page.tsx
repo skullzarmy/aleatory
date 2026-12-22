@@ -17,7 +17,7 @@ export const metadata: Metadata = {
         "Official rules for the Genuary 2027 Collector's Cup on Aleatory: 400 tez to the collector with the highest qualifying spend on Genuary pieces in January 2027, sponsored by FAFOlab and administered by Aleatory.",
 };
 
-const RULES_AS_OF = "December 21, 2026";
+const RULES_AS_OF = "December 22, 2026";
 
 export default function GenuaryCupRulesPage() {
     if (!isCupVisible()) notFound();
@@ -247,8 +247,8 @@ export default function GenuaryCupRulesPage() {
                             Cup Totals consist solely of the amounts listed in section 5.
                         </Clause>
                         <Clause number="6.3">
-                            The Cup page lists every transaction removed from a Cup Total, with its
-                            reason.
+                            A wallet&apos;s Cup page lists any of its transactions left out of its
+                            Cup Total, with the reason.
                         </Clause>
                     </ol>
                 </section>
@@ -273,10 +273,7 @@ export default function GenuaryCupRulesPage() {
                             When two or more eligible wallets have the same Cup Total, the wallet
                             that reached that total first, by block timestamp, ranks higher.
                         </Clause>
-                        <Clause number="7.4">
-                            The Final Count is published with every counted and removed transaction,
-                            together with a script that anyone can run to reproduce it.
-                        </Clause>
+                        <Clause number="7.4">The Final Count is published on the Cup page.</Clause>
                         <Clause number="7.5">
                             The live leaderboard on the Cup page is a courtesy view that updates as
                             transactions are indexed. The Final Count is the official result.
@@ -339,7 +336,7 @@ export default function GenuaryCupRulesPage() {
                         wallet, for wash trading, coordinated buying between linked wallets, any
                         attempt to inflate a Cup Total, tampering with the Cup or the Aleatory
                         website, or any breach of these rules. Each removal and disqualification is
-                        published on the Cup page with its reason.
+                        shown on the affected wallet&apos;s Cup page with its reason.
                     </p>
                 </section>
 

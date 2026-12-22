@@ -17,8 +17,29 @@ For entry tag rules, see [entry spec](https://aleatory.art/docs/genuary-tags).
 
 - Comma-separated rows with optional double-quoted fields (escaped quotes `""` supported).
 - The wallet column is the first header matching `address`, `wallet`, `tezos_address`, or `tezos address` (case-insensitive).
-- With no matching header, the script selects the first column containing Tezos wallet addresses.
-- Addresses are trimmed, validated, and deduplicated. Invalid rows are skipped, with the skipped count and line numbers printed next to the loaded free-entry count in both human and `--json` output.
+- The work link column is the first header matching `workUrl`, `work_url`, `work`, or `link` (case-insensitive).
+- The received time column is the first header matching `receivedAt`, `received_at`, or `received` (case-insensitive).
+- With no matching wallet header, the script selects the first column containing Tezos wallet addresses.
+- Each entry is stored as `{ address, workUrl, receivedAt }`. Addresses are trimmed, validated, and deduplicated. Rows with an invalid wallet or missing `workUrl` or `receivedAt` are skipped, with the skipped count, line numbers, and reasons printed next to the loaded free-entry count in both human and `--json` output. Each `receivedAt` must be a valid UTC timestamp before the day's cutoff (00:00 UTC the next day).
+- A dry run lists skipped rows and invalid or late `receivedAt` values. `--write` refuses to write when any row is skipped or has an invalid, non-UTC, or late `receivedAt`.
+
+## Recording a draw
+
+`scripts/genuary-draw.mjs` runs as a dry run by default, printing the computed result, the Upstash Redis keys and fields it would write, the free entries it would store, and any record already stored for that day. Pass `--write` to record the day in Upstash Redis and revalidate the public site:
+
+```sh
+node scripts/genuary-draw.mjs --day 2 --network mainnet --free-entries ./day-02.csv --write
+```
+
+Flags and environment:
+
+- `--write` reads Days 1..N-1 from the stored `results` hash (and forfeits from the `forfeits` hash) without redrawing earlier days, stopping if any earlier day has no stored result. It refuses on skipped CSV rows or invalid/late `receivedAt` timestamps, and writes free entries and result together in one Upstash `/multi-exec` transaction.
+
+- `--context <ctx>` scopes the store key prefix (default `production`).
+- `--overwrite` replaces an existing result for the day with `HSET` and prints the old winner next to the new one. Without `--overwrite`, `--write` uses `HSETNX` and exits non-zero when a result already exists.
+- `--note "<text>"` attaches a `note` field to the stored draw result (for rehearsal or test draws).
+- `--json` prints the stored records on `--write`, or the computed result and dry-run store preview without `--write`.
+- Environment variables: `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (required for `--write`, optional for dry-run store inspection), plus `ALEATORY_SITE_URL` and `REVALIDATE_TOKEN` to refresh the `genuary` cache tag after writing.
 
 ## Published record
 

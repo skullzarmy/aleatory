@@ -38,10 +38,6 @@ export const metadata: Metadata = {
     },
 };
 
-function formatUtcTimestamp(iso: string): string {
-    return iso.replace("T", " ").slice(0, 16);
-}
-
 export default async function GenuaryCupPage() {
     if (!isCupVisible()) notFound();
 
@@ -59,13 +55,12 @@ export default async function GenuaryCupPage() {
     const cupPayout = payoutsRead.data.cup;
     const winner = finalResult ? activeCupWinner(finalResult) : null;
 
-    // Resolve .tez names for top collectors, winner, and excluded-row collectors.
+    // Resolve .tez names for top collectors and winner.
     const addressesToResolve = [
         ...new Set(
             [
                 ...(winner ? [winner.wallet] : []),
                 ...data.standings.slice(0, 50).map((s) => s.wallet),
-                ...data.excluded.slice(0, 50).map((e) => e.wallet),
             ].filter(Boolean),
         ),
     ];
@@ -239,132 +234,6 @@ export default async function GenuaryCupPage() {
                 winnerWallet={winner?.wallet ?? null}
                 finalized={Boolean(finalResult)}
             />
-
-            {/* Removed transactions */}
-            <section aria-labelledby="cup-excluded-heading" className="space-y-3">
-                <h2
-                    id="cup-excluded-heading"
-                    className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
-                >
-                    Removed transactions
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                    Every transaction removed from a Cup total, with its reason.
-                </p>
-
-                {data.excluded.length === 0 ? (
-                    <p className="rounded-xl border border-border bg-card-background p-6 text-sm text-muted-foreground">
-                        The list is empty so far.
-                    </p>
-                ) : (
-                    <>
-                        <div className="hidden overflow-x-auto rounded-xl border border-border bg-card-background md:block">
-                            <table className="w-full text-left text-sm">
-                                <thead>
-                                    <tr className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
-                                        <th scope="col" className="px-4 py-3">
-                                            When (UTC)
-                                        </th>
-                                        <th scope="col" className="px-4 py-3">
-                                            Collector
-                                        </th>
-                                        <th scope="col" className="px-4 py-3">
-                                            Piece
-                                        </th>
-                                        <th scope="col" className="px-4 py-3 text-right">
-                                            Amount
-                                        </th>
-                                        <th scope="col" className="px-4 py-3">
-                                            Reason
-                                        </th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-border/70">
-                                    {data.excluded.map((ex, i) => (
-                                        <tr key={`${ex.opHash}-${ex.contentIndex}-${i}`}>
-                                            <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-muted-foreground">
-                                                <a
-                                                    href={tzktLink(ex.opHash)}
-                                                    target="_blank"
-                                                    rel="noreferrer"
-                                                    className="inline-flex items-center gap-1 underline underline-offset-4 hover:text-genuary"
-                                                >
-                                                    {formatUtcTimestamp(ex.timestamp)}
-                                                    <ArrowUpRight
-                                                        className="h-3 w-3"
-                                                        aria-hidden="true"
-                                                    />
-                                                </a>
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <CupAddressDisplay
-                                                    address={ex.wallet}
-                                                    name={nameMap.get(ex.wallet) ?? null}
-                                                    linkTarget="cup-wallet"
-                                                />
-                                            </td>
-                                            <td className="px-4 py-3 text-xs text-foreground">
-                                                <Link
-                                                    href={`/generator/${encodeURIComponent(ex.generator)}`}
-                                                    className="underline underline-offset-4 hover:text-genuary"
-                                                >
-                                                    {ex.generatorName} #{ex.tokenId}
-                                                </Link>
-                                            </td>
-                                            <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs tabular-nums text-foreground">
-                                                {formatTezFixed(Number(ex.totalMutez))} ꜩ
-                                            </td>
-                                            <td className="px-4 py-3 text-xs text-muted-foreground">
-                                                {ex.reason}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <ul className="space-y-2.5 md:hidden">
-                            {data.excluded.map((ex, i) => (
-                                <li
-                                    key={`${ex.opHash}-${ex.contentIndex}-${i}`}
-                                    className="space-y-1.5 rounded-xl border border-border bg-card-background p-4 text-xs"
-                                >
-                                    <div className="flex items-center justify-between gap-2">
-                                        <a
-                                            href={tzktLink(ex.opHash)}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="inline-flex items-center gap-1 font-mono text-muted-foreground underline underline-offset-4 hover:text-genuary"
-                                        >
-                                            {formatUtcTimestamp(ex.timestamp)} UTC
-                                            <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-                                        </a>
-                                        <span className="font-mono font-semibold text-foreground">
-                                            {formatTezFixed(Number(ex.totalMutez))} ꜩ
-                                        </span>
-                                    </div>
-                                    <div>
-                                        <CupAddressDisplay
-                                            address={ex.wallet}
-                                            name={nameMap.get(ex.wallet) ?? null}
-                                            linkTarget="cup-wallet"
-                                        />
-                                    </div>
-                                    <p className="text-foreground">
-                                        <Link
-                                            href={`/generator/${encodeURIComponent(ex.generator)}`}
-                                            className="underline underline-offset-4 hover:text-genuary"
-                                        >
-                                            {ex.generatorName} #{ex.tokenId}
-                                        </Link>
-                                    </p>
-                                    <p className="text-muted-foreground">{ex.reason}</p>
-                                </li>
-                            ))}
-                        </ul>
-                    </>
-                )}
-            </section>
 
             {/* Check it yourself */}
             <section

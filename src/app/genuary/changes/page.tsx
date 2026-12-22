@@ -35,13 +35,36 @@ const ACTION_LABEL: Record<string, string> = {
     "cup.finalize": "Collector's Cup finalized",
     "cup.reopen": "Collector's Cup reopened",
     "cup.forfeit": "Collector's Cup passed",
+    "rules.update": "Rules updated",
 };
 
+interface StaticChangeEntry {
+    readonly at: string;
+    readonly action: string;
+    readonly target: string;
+    readonly summary: string;
+    readonly detail?: string;
+    readonly opHash?: string;
+}
+
+const STATIC_RULES_CHANGES: readonly StaticChangeEntry[] = [
+    {
+        at: "2026-12-22",
+        action: "rules.update",
+        target: "cup-rules",
+        summary:
+            "Collector's Cup rules 6.3, 7.4 and 10 updated: removed transactions are shown on each wallet's Cup page.",
+    },
+];
+
 export default async function GenuaryChangesPage() {
-    const { data: changes, degraded } = await safePublicRead(
+    const { data: dynamicChanges, degraded } = await safePublicRead(
         "changes:log",
         () => getPublicChangesLog(),
         [],
+    );
+    const changes: StaticChangeEntry[] = [...dynamicChanges, ...STATIC_RULES_CHANGES].sort(
+        (a, b) => Date.parse(b.at) - Date.parse(a.at),
     );
 
     return (
