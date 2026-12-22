@@ -87,8 +87,8 @@ export function GenuaryCountdown({
             className="inline-flex min-h-[48px] flex-wrap items-center gap-3 rounded-lg border border-border bg-background/85 px-4 py-2.5 backdrop-blur-sm"
             aria-label={
                 finalHour
-                    ? `${GENUARY.countdown.startsInLabel} ${clock.minutes} minutes, ${clock.seconds} seconds`
-                    : `${GENUARY.countdown.startsInLabel} ${clock.days} days, ${clock.hours} hours, ${clock.minutes} minutes`
+                    ? `${GENUARY.countdown.startsInLabel} ${clock.minutes} ${clock.minutes === 1 ? "minute" : "minutes"}, ${clock.seconds} ${clock.seconds === 1 ? "second" : "seconds"}`
+                    : `${GENUARY.countdown.startsInLabel} ${clock.days} ${clock.days === 1 ? "day" : "days"}, ${clock.hours} ${clock.hours === 1 ? "hour" : "hours"}, ${clock.minutes} ${clock.minutes === 1 ? "minute" : "minutes"}`
             }
         >
             <span className="font-mono text-xs font-medium uppercase tracking-wider text-muted-foreground">
