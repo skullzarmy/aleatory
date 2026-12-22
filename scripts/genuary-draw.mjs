@@ -25,6 +25,9 @@
  * Options:
  *   --context <ctx>   Store scope context (default: "production")
  *   --write           Write free entries, result, and audit log to Upstash Redis
+ *                     via one /multi-exec transaction. Requires clean prior days
+ *                     (Days 1..N-1 matching published result.json), zero skipped
+ *                     CSV rows, and valid UTC receivedAt times before the cutoff.
  *   --overwrite       Replace an existing day result using HSET (otherwise HSETNX)
  *   --note "<text>"   Attach a note field to the result (for rehearsal or test draws)
  *   --json            Print JSON output (stored records when used with --write)
@@ -34,12 +37,12 @@
  *   wallet:        address, wallet, tezos_address, or tezos address
  *                  (falls back to the first column containing Tezos addresses)
  *   work link:     workUrl, work_url, work, or link
- *   received time: receivedAt, received_at, or received
+ *   received time: receivedAt, received_at, or received (UTC before day cutoff)
  *
  * Entries keep `{ address, workUrl, receivedAt }` so they pass
  * `parseDayFreeEntries`. Rows with an invalid wallet or missing work link or
- * received time are skipped and reported with line numbers in `csvSummary`,
- * and duplicate addresses are removed.
+ * received time are skipped and reported with line numbers and reasons in
+ * `csvSummary` (blocking `--write`), and duplicate addresses are removed.
  */
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -202,6 +205,141 @@ async function redisCmd(cfg, cmd, fetchImpl) {
         throw new Error(body.error);
     }
     return body?.result;
+}
+
+async function redisMultiExec(cfg, commands, fetchImpl) {
+    const res = await fetchImpl(`${cfg.url}/multi-exec`, {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${cfg.token}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify(commands),
+        cache: "no-store",
+        signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) {
+        throw new Error(`Redis HTTP ${res.status} on multi-exec`);
+    }
+    const body = await res.json();
+    if (!Array.isArray(body)) {
+        if (typeof body?.error === "string" && body.error) {
+            throw new Error(body.error);
+        }
+        throw new Error("Redis multi-exec returned an unexpected response.");
+    }
+    if (body.length !== commands.length) {
+        throw new Error(
+            `Redis multi-exec returned ${body.length} results for ${commands.length} commands.`,
+        );
+    }
+    const results = [];
+    for (let i = 0; i < body.length; i++) {
+        const item = body[i];
+        if (typeof item?.error === "string" && item.error) {
+            throw new Error(`Redis multi-exec error on ${commands[i][0]}: ${item.error}`);
+        }
+        results.push(item?.result);
+    }
+    return results;
+}
+
+const UTC_TIMESTAMP_RE =
+    /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(?:\s*(Z|UTC|GMT)|([+-])(\d{2}):?(\d{2}))$/i;
+
+/**
+ * Parses a timestamp with an explicit UTC or offset timezone designator.
+ * Rejects ambiguous local times, unparseable strings, and rolled-over dates.
+ */
+export function parseUtcTimestamp(raw) {
+    if (typeof raw !== "string") {
+        return { ok: false, error: "receivedAt must be a UTC timestamp string" };
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+        return { ok: false, error: "missing receivedAt" };
+    }
+    const m = UTC_TIMESTAMP_RE.exec(trimmed);
+    if (!m) {
+        return {
+            ok: false,
+            error: `invalid or non-UTC receivedAt "${trimmed}" (expected ISO UTC timestamp like 2027-01-02T10:00:00Z)`,
+        };
+    }
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    const hour = Number(m[4]);
+    const minute = Number(m[5]);
+    const second = m[6] ? Number(m[6]) : 0;
+    const msFrac = m[7] ? Number(m[7].padEnd(3, "0")) : 0;
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
+        return { ok: false, error: `invalid calendar date/time in receivedAt "${trimmed}"` };
+    }
+    const localAsUtcMs = Date.UTC(year, month - 1, day, hour, minute, second, msFrac);
+    const check = new Date(localAsUtcMs);
+    if (
+        check.getUTCFullYear() !== year ||
+        check.getUTCMonth() !== month - 1 ||
+        check.getUTCDate() !== day ||
+        check.getUTCHours() !== hour ||
+        check.getUTCMinutes() !== minute ||
+        check.getUTCSeconds() !== second
+    ) {
+        return { ok: false, error: `invalid calendar date/time in receivedAt "${trimmed}"` };
+    }
+    let offsetMs = 0;
+    if (m[9]) {
+        const offHours = Number(m[10]);
+        const offMins = Number(m[11]);
+        if (offHours > 23 || offMins > 59) {
+            return { ok: false, error: `invalid timezone offset in receivedAt "${trimmed}"` };
+        }
+        const sign = m[9] === "+" ? 1 : -1;
+        offsetMs = sign * (offHours * 60 + offMins) * 60_000;
+    }
+    const utcMs = localAsUtcMs - offsetMs;
+    return { ok: true, ms: utcMs, iso: new Date(utcMs).toISOString() };
+}
+
+/**
+ * Checks each free entry's `receivedAt` is a parseable UTC timestamp strictly
+ * before Day N's cutoff (`dayCutoffIso(day, windowStartIso)`).
+ */
+export function validateFreeEntryReceivedTimes(
+    entries,
+    day,
+    windowStartIso = GENUARY_START_ISO,
+    entryLines = null,
+) {
+    const cutoffIso = dayCutoffIso(day, windowStartIso);
+    const cutoffMs = Date.parse(cutoffIso);
+    const errors = [];
+    for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        if (!isRecord(entry)) continue;
+        const line =
+            Array.isArray(entryLines) && typeof entryLines[i] === "number" ? entryLines[i] : i + 1;
+        const parsed = parseUtcTimestamp(entry.receivedAt);
+        if (!parsed.ok) {
+            errors.push({
+                line,
+                address: entry.address,
+                receivedAt: entry.receivedAt,
+                reason: parsed.error,
+            });
+            continue;
+        }
+        if (parsed.ms >= cutoffMs) {
+            errors.push({
+                line,
+                address: entry.address,
+                receivedAt: entry.receivedAt,
+                reason: `received at or after Day ${day} cutoff (${cutoffIso})`,
+            });
+        }
+    }
+    return errors;
 }
 
 async function revalidatePublicGenuarySite(env, fetchImpl) {
@@ -447,7 +585,11 @@ export function parseCsvRows(text) {
 export function parseFreeEntriesCsv(text) {
     const rows = parseCsvRows(text);
     if (rows.length === 0) {
-        return { entries: [], csvSummary: { loaded: 0, skipped: 0, skippedLines: [] } };
+        return {
+            entries: [],
+            entryLines: [],
+            csvSummary: { loaded: 0, skipped: 0, skippedLines: [], skippedDetails: [] },
+        };
     }
 
     const headerFields = rows[0].fields.map((h) => h.trim().toLowerCase());
@@ -465,10 +607,19 @@ export function parseFreeEntriesCsv(text) {
             }
         }
         if (walletCol === -1) {
-            const skippedLines = rows.map((r) => r.line);
+            const skippedDetails = rows.map((r) => ({
+                line: r.line,
+                reason: "no valid Tezos wallet column found",
+            }));
             return {
                 entries: [],
-                csvSummary: { loaded: 0, skipped: skippedLines.length, skippedLines },
+                entryLines: [],
+                csvSummary: {
+                    loaded: 0,
+                    skipped: skippedDetails.length,
+                    skippedLines: skippedDetails.map((d) => d.line),
+                    skippedDetails,
+                },
             };
         }
         dataStart = isTezosWalletAddress((rows[0].fields[walletCol] ?? "").trim()) ? 0 : 1;
@@ -481,27 +632,49 @@ export function parseFreeEntriesCsv(text) {
 
     const seen = new Set();
     const entries = [];
-    const skippedLines = [];
+    const entryLines = [];
+    const skippedDetails = [];
 
     for (const r of rows.slice(dataStart)) {
         const address = (r.fields[walletCol] ?? "").trim();
         const workUrl = workCol >= 0 ? (r.fields[workCol] ?? "").trim() : "";
         const receivedAt = receivedCol >= 0 ? (r.fields[receivedCol] ?? "").trim() : "";
-        if (!isTezosWalletAddress(address) || !workUrl || !receivedAt) {
-            skippedLines.push(r.line);
+        const reasons = [];
+        if (!isTezosWalletAddress(address)) {
+            reasons.push(address ? "invalid wallet address" : "missing wallet address");
+        }
+        if (!workUrl) {
+            reasons.push(
+                workCol === -1
+                    ? "missing work link column (expected workUrl, work_url, work, or link)"
+                    : "missing workUrl",
+            );
+        }
+        if (!receivedAt) {
+            reasons.push(
+                receivedCol === -1
+                    ? "missing received time column (expected receivedAt, received_at, or received)"
+                    : "missing receivedAt",
+            );
+        }
+        if (reasons.length > 0) {
+            skippedDetails.push({ line: r.line, reason: reasons.join("; ") });
             continue;
         }
         if (seen.has(address)) continue;
         seen.add(address);
         entries.push({ address, workUrl, receivedAt });
+        entryLines.push(r.line);
     }
 
     return {
         entries,
+        entryLines,
         csvSummary: {
             loaded: entries.length,
-            skipped: skippedLines.length,
-            skippedLines,
+            skipped: skippedDetails.length,
+            skippedLines: skippedDetails.map((d) => d.line),
+            skippedDetails,
         },
     };
 }
@@ -510,16 +683,17 @@ async function loadFreeEntriesSource(
     target,
     { optional = false, fetchImpl = globalThis.fetch } = {},
 ) {
-    if (!target) return { entries: [], csvSummary: null };
+    if (!target) return { entries: [], entryLines: null, csvSummary: null };
     if (/\.csv$/i.test(target) && !/^https?:\/\//i.test(target)) {
         if (!existsSync(target)) {
-            if (optional) return { entries: [], csvSummary: null };
+            if (optional) return { entries: [], entryLines: null, csvSummary: null };
             throw new Error(`File not found: ${target}`);
         }
         return parseFreeEntriesCsv(readFileSync(target, "utf8"));
     }
     const raw = await loadJsonSource(target, { optional, fetchImpl });
-    return { entries: extractFreeEntriesForStore(raw), csvSummary: null };
+    const entries = extractFreeEntriesForStore(raw);
+    return { entries, entryLines: null, csvSummary: null };
 }
 
 async function fetchFactories(api, router, fetchImpl) {
@@ -669,17 +843,37 @@ function formatHuman(result, comparisons, csvSummary = null) {
     return lines.join("\n");
 }
 
-function formatDryRunStore(keys, dayField, wouldFree, existing, existingError) {
+function formatDryRunStore(
+    keys,
+    dayField,
+    wouldFree,
+    existing,
+    existingError,
+    csvSummary = null,
+    receivedTimeErrors = [],
+) {
     const lines = [
         "",
         "Dry run (pass --write to record):",
-        `Would write free entries: ${keys.freeEntries} [${dayField}] (${wouldFree.entries.length} entries)`,
+        `Would write free entries: ${keys.freeEntries} [${dayField}] (${wouldFree.entries.length} entries, closedAt: ${wouldFree.closedAt})`,
     ];
     for (const e of wouldFree.entries) {
         if (typeof e === "string") {
             lines.push(`  - ${e}`);
         } else {
             lines.push(`  - ${e.address} | ${e.workUrl} | ${e.receivedAt}`);
+        }
+    }
+    if (csvSummary && csvSummary.skipped > 0) {
+        lines.push(`Skipped CSV rows (${csvSummary.skipped}):`);
+        for (const d of csvSummary.skippedDetails ?? []) {
+            lines.push(`  line ${d.line}: ${d.reason}`);
+        }
+    }
+    if (receivedTimeErrors.length > 0) {
+        lines.push(`Invalid or late receivedAt (${receivedTimeErrors.length}):`);
+        for (const e of receivedTimeErrors) {
+            lines.push(`  line ${e.line}: ${e.reason}`);
         }
     }
     lines.push(`Would write result:       ${keys.results} [${dayField}]`);
@@ -998,6 +1192,7 @@ export async function runDraw(argv, runtime = {}) {
     let anyDiff = false;
     let csvSummary = null;
     let finalFreeEntries = [];
+    let finalFreeEntryLines = null;
 
     for (let d = 1; d <= args.day; d++) {
         const seedBlock = seedBlocks.get(d);
@@ -1023,7 +1218,7 @@ export async function runDraw(argv, runtime = {}) {
                       optional: !(args.freeEntries && d === args.day),
                       fetchImpl,
                   })
-                : Promise.resolve({ entries: [], csvSummary: null }),
+                : Promise.resolve({ entries: [], entryLines: null, csvSummary: null }),
             loadJsonSource(`${siteBase}/genuary/draw/${d}/result.json`, {
                 optional: true,
                 fetchImpl,
@@ -1031,7 +1226,10 @@ export async function runDraw(argv, runtime = {}) {
         ]);
         const freeEntries = freeLoaded.entries;
         if (freeLoaded.csvSummary) csvSummary = freeLoaded.csvSummary;
-        if (d === args.day) finalFreeEntries = freeEntries;
+        if (d === args.day) {
+            finalFreeEntries = freeEntries;
+            finalFreeEntryLines = freeLoaded.entryLines ?? null;
+        }
 
         const closedAt = isWriteDay ? writeClosedAt : (publishedResult?.closedAt ?? null);
         const blockedAddresses = new Set(filterActiveEntriesAt(blocklistHistory, closedAt));
@@ -1085,8 +1283,50 @@ export async function runDraw(argv, runtime = {}) {
     }
 
     const finalResult = results[results.length - 1];
+    const receivedTimeErrors = validateFreeEntryReceivedTimes(
+        finalFreeEntries,
+        args.day,
+        windowStartIso,
+        finalFreeEntryLines,
+    );
 
     if (args.write) {
+        const priorIssues = comparisons.filter((c) => c.day < args.day && c.status !== "matches");
+        if (priorIssues.length > 0) {
+            stderr(`Error: Cannot write Day ${args.day}; prior day history is not clean:`);
+            for (const c of priorIssues) {
+                const detail =
+                    c.status === "missing"
+                        ? "missing published result.json"
+                        : `differs (${[
+                              ...(c.freeEntriesMismatch
+                                  ? ["free-entry list differs from the one drawn"]
+                                  : []),
+                              ...c.diffs,
+                          ].join("; ")})`;
+                stderr(`  Day ${c.day}: ${detail}`);
+            }
+            return { exitCode: 1 };
+        }
+
+        if ((csvSummary && csvSummary.skipped > 0) || receivedTimeErrors.length > 0) {
+            if (csvSummary && csvSummary.skipped > 0) {
+                stderr(`Error: Free-entry CSV has ${csvSummary.skipped} skipped row(s):`);
+                for (const d of csvSummary.skippedDetails ?? []) {
+                    stderr(`  line ${d.line}: ${d.reason}`);
+                }
+            }
+            if (receivedTimeErrors.length > 0) {
+                stderr(
+                    `Error: Free-entry CSV has ${receivedTimeErrors.length} invalid or late receivedAt timestamp(s):`,
+                );
+                for (const e of receivedTimeErrors) {
+                    stderr(`  line ${e.line}: ${e.reason}`);
+                }
+            }
+            return { exitCode: 1 };
+        }
+
         const freeEntriesRecord = {
             entries: finalFreeEntries,
             closedAt: writeClosedAt,
@@ -1110,35 +1350,38 @@ export async function runDraw(argv, runtime = {}) {
                 ? { result: existing.result, freeEntries: existing.freeEntries }
                 : null;
 
-        if (!args.overwrite) {
-            const inserted = await redisCmd(
-                redisCfg,
-                ["HSETNX", keys.results, dayField, JSON.stringify(validatedResult)],
-                fetchImpl,
+        if (!args.overwrite && existing.rawResult !== null) {
+            const curWinner = existing.result?.winner ?? "existing record";
+            stderr(
+                `Error: Day ${args.day} already has a stored result in ${keys.results} [${dayField}] (${curWinner}). Pass --overwrite to replace it.`,
             );
-            if (Number(inserted) !== 1) {
-                const curWinner = existing.result?.winner ?? "existing record";
-                stderr(
-                    `Error: Day ${args.day} already has a stored result in ${keys.results} [${dayField}] (${curWinner}). Pass --overwrite to replace it.`,
-                );
-                return { exitCode: 1 };
-            }
-            await redisCmd(
-                redisCfg,
-                ["HSET", keys.freeEntries, dayField, JSON.stringify(validatedFree)],
-                fetchImpl,
+            return { exitCode: 1 };
+        }
+
+        const txCommands = [
+            ["HSET", keys.freeEntries, dayField, JSON.stringify(validatedFree)],
+            [
+                args.overwrite ? "HSET" : "HSETNX",
+                keys.results,
+                dayField,
+                JSON.stringify(validatedResult),
+            ],
+        ];
+        let txResults;
+        try {
+            txResults = await redisMultiExec(redisCfg, txCommands, fetchImpl);
+        } catch (err) {
+            stderr(
+                `Error: Transaction failed; nothing was stored (${err instanceof Error ? err.message : String(err)}).`,
             );
-        } else {
-            await redisCmd(
-                redisCfg,
-                ["HSET", keys.freeEntries, dayField, JSON.stringify(validatedFree)],
-                fetchImpl,
+            return { exitCode: 1 };
+        }
+        if (!args.overwrite && Number(txResults[1]) !== 1) {
+            const curWinner = existing.result?.winner ?? "existing record";
+            stderr(
+                `Error: Day ${args.day} already has a stored result in ${keys.results} [${dayField}] (${curWinner}). Pass --overwrite to replace it.`,
             );
-            await redisCmd(
-                redisCfg,
-                ["HSET", keys.results, dayField, JSON.stringify(validatedResult)],
-                fetchImpl,
-            );
+            return { exitCode: 1 };
         }
 
         const auditEntry = {
@@ -1240,7 +1483,7 @@ export async function runDraw(argv, runtime = {}) {
     const wouldWrite = {
         freeEntries: {
             entries: finalFreeEntries,
-            closedAt: finalResult.closedAt ?? null,
+            closedAt: finalResult.closedAt ?? "set at write time",
         },
         result: finalResult,
     };
@@ -1257,6 +1500,7 @@ export async function runDraw(argv, runtime = {}) {
                 field: dayField,
                 wouldWrite,
                 existing,
+                freeEntryErrors: receivedTimeErrors,
                 ...(existingError ? { existingError } : {}),
             },
         };
@@ -1264,7 +1508,15 @@ export async function runDraw(argv, runtime = {}) {
     } else {
         stdout(formatHuman(finalResult, comparisons, csvSummary));
         stdout(
-            formatDryRunStore(storeKeys, dayField, wouldWrite.freeEntries, existing, existingError),
+            formatDryRunStore(
+                storeKeys,
+                dayField,
+                wouldWrite.freeEntries,
+                existing,
+                existingError,
+                csvSummary,
+                receivedTimeErrors,
+            ),
         );
     }
     return {
@@ -1272,7 +1524,14 @@ export async function runDraw(argv, runtime = {}) {
         result: finalResult,
         days: results,
         comparisons,
-        store: { scope, keys: storeKeys, field: dayField, wouldWrite, existing },
+        store: {
+            scope,
+            keys: storeKeys,
+            field: dayField,
+            wouldWrite,
+            existing,
+            freeEntryErrors: receivedTimeErrors,
+        },
     };
 }
 

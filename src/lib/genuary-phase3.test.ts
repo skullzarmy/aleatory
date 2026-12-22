@@ -1878,7 +1878,13 @@ async function run() {
         const mod = (await import("../../scripts/genuary-draw.mjs")) as {
             parseFreeEntriesCsv: (text: string) => {
                 entries: Array<{ address: string; workUrl: string; receivedAt: string }>;
-                csvSummary: { loaded: number; skipped: number; skippedLines: number[] };
+                entryLines: number[];
+                csvSummary: {
+                    loaded: number;
+                    skipped: number;
+                    skippedLines: number[];
+                    skippedDetails: Array<{ line: number; reason: string }>;
+                };
             };
         };
         const dir = mkdtempSync(join(tmpdir(), "genuary-csv-"));
@@ -1909,7 +1915,13 @@ async function run() {
                 loaded: 2,
                 skipped: 3,
                 skippedLines: [5, 6, 7],
+                skippedDetails: [
+                    { line: 5, reason: "invalid wallet address" },
+                    { line: 6, reason: "missing workUrl" },
+                    { line: 7, reason: "missing receivedAt" },
+                ],
             });
+            assert.deepEqual(parsedWallet.entryLines, [2, 4]);
             const validated = parseDayFreeEntries({
                 entries: parsedWallet.entries,
                 closedAt: "2027-01-02T00:05:00Z",
@@ -1931,7 +1943,13 @@ async function run() {
                         receivedAt: "2027-01-01T08:00:00Z",
                     },
                 ],
-                csvSummary: { loaded: 1, skipped: 1, skippedLines: [3] },
+                entryLines: [2],
+                csvSummary: {
+                    loaded: 1,
+                    skipped: 1,
+                    skippedLines: [3],
+                    skippedDetails: [{ line: 3, reason: "missing receivedAt" }],
+                },
             });
 
             const aliasCamelCsv = [
@@ -1969,6 +1987,7 @@ async function run() {
                 loaded: 2,
                 skipped: 1,
                 skippedLines: [3],
+                skippedDetails: [{ line: 3, reason: "invalid wallet address" }],
             });
 
             // Fallback rows without workUrl/receivedAt headers report missing fields by line.
@@ -1979,7 +1998,22 @@ async function run() {
             ].join("\n");
             assert.deepEqual(mod.parseFreeEntriesCsv(missingColsCsv), {
                 entries: [],
-                csvSummary: { loaded: 0, skipped: 2, skippedLines: [2, 3] },
+                entryLines: [],
+                csvSummary: {
+                    loaded: 0,
+                    skipped: 2,
+                    skippedLines: [2, 3],
+                    skippedDetails: [
+                        {
+                            line: 2,
+                            reason: "missing work link column (expected workUrl, work_url, work, or link); missing received time column (expected receivedAt, received_at, or received)",
+                        },
+                        {
+                            line: 3,
+                            reason: "missing work link column (expected workUrl, work_url, work, or link); missing received time column (expected receivedAt, received_at, or received)",
+                        },
+                    ],
+                },
             });
 
             const fixturePath = join(dir, "fixture.json");
@@ -2035,6 +2069,11 @@ async function run() {
                 loaded: 2,
                 skipped: 3,
                 skippedLines: [5, 6, 7],
+                skippedDetails: [
+                    { line: 5, reason: "invalid wallet address" },
+                    { line: 6, reason: "missing workUrl" },
+                    { line: 7, reason: "missing receivedAt" },
+                ],
             });
             assert.equal(parsedJson.result.entrants?.length, 2);
         } finally {
@@ -2132,8 +2171,46 @@ async function run() {
                     headers: { "Content-Type": "application/json" },
                 });
 
+            let failTx = false;
+            let multiExecCalls: string[][][] = [];
+
             const mockFetch: typeof fetch = async (input, init) => {
                 const url = typeof input === "string" ? input : input.toString();
+
+                // Upstash REST multi-exec endpoint
+                if (url === `${redisUrl}/multi-exec`) {
+                    const commands = JSON.parse(String(init?.body ?? "[]")) as string[][];
+                    assert.equal(
+                        new Headers(init?.headers).get("Authorization"),
+                        `Bearer ${redisToken}`,
+                    );
+                    multiExecCalls.push(commands);
+                    if (failTx) {
+                        return jsonResp({ error: "Simulated transaction failure" }, 500);
+                    }
+                    const results: Array<{ result: number }> = [];
+                    for (const cmd of commands) {
+                        const [op, key, field, val] = cmd;
+                        if (op === "HSET") {
+                            const map = hashes.get(key) ?? new Map<string, string>();
+                            map.set(field, val);
+                            hashes.set(key, map);
+                            results.push({ result: 1 });
+                        } else if (op === "HSETNX") {
+                            const map = hashes.get(key) ?? new Map<string, string>();
+                            if (map.has(field)) {
+                                results.push({ result: 0 });
+                            } else {
+                                map.set(field, val);
+                                hashes.set(key, map);
+                                results.push({ result: 1 });
+                            }
+                        } else {
+                            return jsonResp({ error: `Unexpected multi-exec op: ${op}` }, 400);
+                        }
+                    }
+                    return jsonResp(results);
+                }
 
                 // Upstash REST endpoint
                 if (url === redisUrl) {
@@ -2314,7 +2391,7 @@ async function run() {
                 };
             };
 
-            // 1. Dry run: writes nothing and prints keys, free entries, and existing state.
+            // 1. Dry run: writes nothing and prints keys, free entries, closedAt placeholder, and existing state.
             const dryIo = capture();
             const dryRun = await mod.runDraw(
                 [
@@ -2340,10 +2417,12 @@ async function run() {
                 redisCommands.every((c) => c[0] === "HGET"),
                 `dry run sent write command: ${JSON.stringify(redisCommands)}`,
             );
+            assert.equal(multiExecCalls.length, 0);
             assert.equal(revalidateCalls.length, 0);
             const dryText = dryIo.out.join("\n");
             assert.ok(dryText.includes(keys.freeEntries), dryText);
             assert.ok(dryText.includes(keys.results), dryText);
+            assert.ok(dryText.includes("closedAt: set at write time"), dryText);
             const dryLines = dryText.split("\n");
             assert.ok(
                 dryLines.includes(`  - ${W2} | https://example.com/free-1 | 2027-01-02T10:00:00Z`),
@@ -2351,9 +2430,308 @@ async function run() {
             );
             assert.ok(dryText.includes("Existing result:          (none)"), dryText);
 
-            // 2. --write: applies closedAt (2027-01-03T02:00:00.000Z > 01:30:00Z so G2 & W4 excluded),
-            //    stores valid free entries + result (with --note) + audit log, revalidates site.
+            const dryJsonIo = capture();
+            const dryJsonRun = await mod.runDraw(
+                [
+                    "--day",
+                    "2",
+                    "--network",
+                    "mainnet",
+                    "--site",
+                    siteUrl,
+                    "--free-entries",
+                    csvPath,
+                    "--json",
+                ],
+                {
+                    fetch: mockFetch,
+                    env,
+                    now: () => new Date("2027-01-03T02:00:00.000Z"),
+                    stdout: dryJsonIo.stdout,
+                    stderr: dryJsonIo.stderr,
+                },
+            );
+            assert.equal(dryJsonRun.exitCode, 0);
+            const dryJsonPayload = JSON.parse(dryJsonIo.out.join("\n")) as {
+                store: { wouldWrite: { freeEntries: { closedAt: string } } };
+            };
+            assert.equal(dryJsonPayload.store.wouldWrite.freeEntries.closedAt, "set at write time");
+
+            // 1b. --write refuses when prior day (Day 1) is missing, with zero Redis calls.
             redisCommands = [];
+            multiExecCalls = [];
+            const missingPriorIo = capture();
+            const missingPriorRes = await mod.runDraw(
+                [
+                    "--day",
+                    "2",
+                    "--network",
+                    "mainnet",
+                    "--site",
+                    siteUrl,
+                    "--free-entries",
+                    csvPath,
+                    "--write",
+                ],
+                {
+                    fetch: mockFetch,
+                    env,
+                    now: () => new Date("2027-01-03T02:00:00.000Z"),
+                    stdout: missingPriorIo.stdout,
+                    stderr: missingPriorIo.stderr,
+                },
+            );
+            assert.equal(missingPriorRes.exitCode, 1);
+            assert.match(missingPriorIo.err.join("\n"), /Day 1: missing published result\.json/);
+            assert.equal(redisCommands.length, 0);
+            assert.equal(multiExecCalls.length, 0);
+
+            // Seed Day 1 cleanly via --write so Day 2 has a clean history.
+            const day1WriteIo = capture();
+            const day1WriteRes = await mod.runDraw(
+                ["--day", "1", "--network", "mainnet", "--site", siteUrl, "--write"],
+                {
+                    fetch: mockFetch,
+                    env,
+                    now: () => new Date("2027-01-02T01:00:00.000Z"),
+                    stdout: day1WriteIo.stdout,
+                    stderr: day1WriteIo.stderr,
+                },
+            );
+            assert.equal(day1WriteRes.exitCode, 0, day1WriteIo.err.join("\n"));
+
+            // 1c. --write refuses when prior day (Day 1) differs from chain recomputation, with zero Redis calls.
+            const savedDay1Raw = hashes.get(keys.results)!.get("1")!;
+            const savedDay1 = JSON.parse(savedDay1Raw) as Record<string, unknown>;
+            hashes.get(keys.results)!.set("1", JSON.stringify({ ...savedDay1, winner: W4 }));
+            redisCommands = [];
+            multiExecCalls = [];
+            const differsPriorIo = capture();
+            const differsPriorRes = await mod.runDraw(
+                [
+                    "--day",
+                    "2",
+                    "--network",
+                    "mainnet",
+                    "--site",
+                    siteUrl,
+                    "--free-entries",
+                    csvPath,
+                    "--write",
+                ],
+                {
+                    fetch: mockFetch,
+                    env,
+                    now: () => new Date("2027-01-03T02:00:00.000Z"),
+                    stdout: differsPriorIo.stdout,
+                    stderr: differsPriorIo.stderr,
+                },
+            );
+            assert.equal(differsPriorRes.exitCode, 1);
+            assert.match(differsPriorIo.err.join("\n"), /Day 1: differs/);
+            assert.equal(redisCommands.length, 0);
+            assert.equal(multiExecCalls.length, 0);
+            hashes.get(keys.results)!.set("1", savedDay1Raw);
+
+            // 1d. Skipped CSV rows (bad wallet, missing workUrl, missing receivedAt, unknown header):
+            //     dry run lists lines and reasons; --write refuses with zero Redis calls.
+            const badCsvPath = join(dir, "day-02-bad.csv");
+            writeFileSync(
+                badCsvPath,
+                [
+                    "wallet,workUrl,receivedAt",
+                    `${W2},https://example.com/ok,2027-01-02T10:00:00Z`,
+                    `not-a-wallet,https://example.com/bad,2027-01-02T11:00:00Z`,
+                    `${W3},,2027-01-02T12:00:00Z`,
+                    `${W4},https://example.com/no-time,`,
+                ].join("\n"),
+                "utf8",
+            );
+            const badHeaderCsvPath = join(dir, "day-02-bad-header.csv");
+            writeFileSync(
+                badHeaderCsvPath,
+                [
+                    "wallet,submission_url,receivedAt",
+                    `${W2},https://example.com/ok,2027-01-02T10:00:00Z`,
+                ].join("\n"),
+                "utf8",
+            );
+            for (const path of [badCsvPath, badHeaderCsvPath]) {
+                redisCommands = [];
+                multiExecCalls = [];
+                revalidateCalls = [];
+                const badDryIo = capture();
+                await mod.runDraw(
+                    [
+                        "--day",
+                        "2",
+                        "--network",
+                        "mainnet",
+                        "--site",
+                        siteUrl,
+                        "--free-entries",
+                        path,
+                    ],
+                    {
+                        fetch: mockFetch,
+                        env,
+                        now: () => new Date("2027-01-03T02:00:00.000Z"),
+                        stdout: badDryIo.stdout,
+                        stderr: badDryIo.stderr,
+                    },
+                );
+                assert.match(badDryIo.out.join("\n"), /Skipped CSV rows \(/);
+                assert.equal(multiExecCalls.length, 0);
+
+                redisCommands = [];
+                multiExecCalls = [];
+                const badWriteIo = capture();
+                const badWriteRes = await mod.runDraw(
+                    [
+                        "--day",
+                        "2",
+                        "--network",
+                        "mainnet",
+                        "--site",
+                        siteUrl,
+                        "--free-entries",
+                        path,
+                        "--write",
+                    ],
+                    {
+                        fetch: mockFetch,
+                        env,
+                        now: () => new Date("2027-01-03T02:00:00.000Z"),
+                        stdout: badWriteIo.stdout,
+                        stderr: badWriteIo.stderr,
+                    },
+                );
+                assert.equal(badWriteRes.exitCode, 1);
+                assert.match(badWriteIo.err.join("\n"), /skipped row\(s\)/);
+                assert.match(badWriteIo.err.join("\n"), /line \d+:/);
+                assert.equal(redisCommands.length, 0);
+                assert.equal(multiExecCalls.length, 0);
+            }
+
+            // 1e. Unparseable / non-UTC and late receivedAt timestamps:
+            //     dry run flags them; --write refuses with zero Redis calls.
+            const badTimeCsvPath = join(dir, "day-02-bad-time.csv");
+            writeFileSync(
+                badTimeCsvPath,
+                [
+                    "wallet,workUrl,receivedAt",
+                    `${W2},https://example.com/t1,not-a-date`,
+                    `${W4},https://example.com/t2,2027-01-02T10:00:00`,
+                ].join("\n"),
+                "utf8",
+            );
+            const lateCsvPath = join(dir, "day-02-late.csv");
+            writeFileSync(
+                lateCsvPath,
+                [
+                    "wallet,workUrl,receivedAt",
+                    `${W2},https://example.com/l1,2027-01-03T00:00:00Z`,
+                    `${W4},https://example.com/l2,2027-01-03T00:05:00Z`,
+                ].join("\n"),
+                "utf8",
+            );
+            for (const [path, pattern] of [
+                [badTimeCsvPath, /invalid or non-UTC receivedAt/],
+                [lateCsvPath, /at or after Day 2 cutoff/],
+            ] as const) {
+                const timeDryIo = capture();
+                await mod.runDraw(
+                    [
+                        "--day",
+                        "2",
+                        "--network",
+                        "mainnet",
+                        "--site",
+                        siteUrl,
+                        "--free-entries",
+                        path,
+                    ],
+                    {
+                        fetch: mockFetch,
+                        env,
+                        now: () => new Date("2027-01-03T02:00:00.000Z"),
+                        stdout: timeDryIo.stdout,
+                        stderr: timeDryIo.stderr,
+                    },
+                );
+                assert.match(timeDryIo.out.join("\n"), /Invalid or late receivedAt \(2\)/);
+                assert.match(timeDryIo.out.join("\n"), pattern);
+
+                redisCommands = [];
+                multiExecCalls = [];
+                const timeWriteIo = capture();
+                const timeWriteRes = await mod.runDraw(
+                    [
+                        "--day",
+                        "2",
+                        "--network",
+                        "mainnet",
+                        "--site",
+                        siteUrl,
+                        "--free-entries",
+                        path,
+                        "--write",
+                    ],
+                    {
+                        fetch: mockFetch,
+                        env,
+                        now: () => new Date("2027-01-03T02:00:00.000Z"),
+                        stdout: timeWriteIo.stdout,
+                        stderr: timeWriteIo.stderr,
+                    },
+                );
+                assert.equal(timeWriteRes.exitCode, 1);
+                assert.match(timeWriteIo.err.join("\n"), /line 2:/);
+                assert.match(timeWriteIo.err.join("\n"), /line 3:/);
+                assert.match(timeWriteIo.err.join("\n"), pattern);
+                assert.equal(redisCommands.length, 0);
+                assert.equal(multiExecCalls.length, 0);
+            }
+
+            // 1f. Failed /multi-exec transaction leaves neither record nor audit entry stored.
+            failTx = true;
+            redisCommands = [];
+            multiExecCalls = [];
+            revalidateCalls = [];
+            const auditBeforeTxFail = lists.get(keys.audit)?.length ?? 0;
+            const txFailIo = capture();
+            const txFailRes = await mod.runDraw(
+                [
+                    "--day",
+                    "2",
+                    "--network",
+                    "mainnet",
+                    "--site",
+                    siteUrl,
+                    "--free-entries",
+                    csvPath,
+                    "--write",
+                ],
+                {
+                    fetch: mockFetch,
+                    env,
+                    now: () => new Date("2027-01-03T02:00:00.000Z"),
+                    stdout: txFailIo.stdout,
+                    stderr: txFailIo.stderr,
+                },
+            );
+            assert.equal(txFailRes.exitCode, 1);
+            assert.match(txFailIo.err.join("\n"), /Transaction failed; nothing was stored/);
+            assert.equal(hashes.get(keys.results)?.get("2"), undefined);
+            assert.equal(hashes.get(keys.freeEntries)?.get("2"), undefined);
+            assert.equal(lists.get(keys.audit)?.length ?? 0, auditBeforeTxFail);
+            assert.equal(revalidateCalls.length, 0);
+            failTx = false;
+
+            // 2. --write: applies closedAt (2027-01-03T02:00:00.000Z > 01:30:00Z so G2 & W4 excluded),
+            //    stores valid free entries + result (with --note) in one /multi-exec transaction + audit log, revalidates site.
+            redisCommands = [];
+            multiExecCalls = [];
             revalidateCalls = [];
             const writeIo = capture();
             const writeAt = new Date("2027-01-03T02:00:00.000Z");
@@ -2381,16 +2759,14 @@ async function run() {
                 },
             );
             assert.equal(writeRes.exitCode, 0, writeIo.err.join("\n"));
-            assert.ok(
-                redisCommands.some(
-                    (c) => c[0] === "HSETNX" && c[1] === keys.results && c[2] === "2",
-                ),
-            );
-            assert.ok(
-                redisCommands.some(
-                    (c) => c[0] === "HSET" && c[1] === keys.freeEntries && c[2] === "2",
-                ),
-            );
+            assert.equal(multiExecCalls.length, 1);
+            assert.equal(multiExecCalls[0].length, 2);
+            assert.equal(multiExecCalls[0][0][0], "HSET");
+            assert.equal(multiExecCalls[0][0][1], keys.freeEntries);
+            assert.equal(multiExecCalls[0][0][2], "2");
+            assert.equal(multiExecCalls[0][1][0], "HSETNX");
+            assert.equal(multiExecCalls[0][1][1], keys.results);
+            assert.equal(multiExecCalls[0][1][2], "2");
             assert.ok(redisCommands.some((c) => c[0] === "LPUSH" && c[1] === keys.audit));
             assert.equal(revalidateCalls.length, 1);
             assert.equal(revalidateCalls[0].auth, `Bearer ${revalidateToken}`);
@@ -2436,6 +2812,7 @@ async function run() {
             const auditCountBefore = lists.get(keys.audit)?.length ?? 0;
             const freeBefore = hashes.get(keys.freeEntries)?.get("2");
             redisCommands = [];
+            multiExecCalls = [];
             revalidateCalls = [];
             const conflictIo = capture();
             const conflictRes = await mod.runDraw(
@@ -2460,12 +2837,14 @@ async function run() {
             );
             assert.equal(conflictRes.exitCode, 1);
             assert.match(conflictIo.err.join("\n"), /--overwrite/);
+            assert.equal(multiExecCalls.length, 0);
             assert.equal(hashes.get(keys.freeEntries)?.get("2"), freeBefore);
             assert.equal(lists.get(keys.audit)?.length ?? 0, auditCountBefore);
             assert.equal(revalidateCalls.length, 0);
 
-            // 4. --overwrite uses HSET, prints old winner next to new winner, and records `before` in audit.
+            // 4. --overwrite uses HSET in /multi-exec, prints old winner next to new winner, and records `before` in audit.
             redisCommands = [];
+            multiExecCalls = [];
             revalidateCalls = [];
             const overwriteIo = capture();
             const overwriteRes = await mod.runDraw(
@@ -2490,9 +2869,9 @@ async function run() {
                 },
             );
             assert.equal(overwriteRes.exitCode, 0, overwriteIo.err.join("\n"));
-            assert.ok(
-                redisCommands.some((c) => c[0] === "HSET" && c[1] === keys.results && c[2] === "2"),
-            );
+            assert.equal(multiExecCalls.length, 1);
+            assert.equal(multiExecCalls[0][0][0], "HSET");
+            assert.equal(multiExecCalls[0][1][0], "HSET");
             const overwriteText = overwriteIo.out.join("\n");
             assert.ok(
                 overwriteText.includes(`${firstWinner} -> ${overwriteRes.result?.winner}`),

@@ -20,7 +20,8 @@ For entry tag rules, see [entry spec](https://aleatory.art/docs/genuary-tags).
 - The work link column is the first header matching `workUrl`, `work_url`, `work`, or `link` (case-insensitive).
 - The received time column is the first header matching `receivedAt`, `received_at`, or `received` (case-insensitive).
 - With no matching wallet header, the script selects the first column containing Tezos wallet addresses.
-- Each entry is stored as `{ address, workUrl, receivedAt }`. Addresses are trimmed, validated, and deduplicated. Rows with an invalid wallet or missing `workUrl` or `receivedAt` are skipped, with the skipped count and line numbers printed next to the loaded free-entry count in both human and `--json` output.
+- Each entry is stored as `{ address, workUrl, receivedAt }`. Addresses are trimmed, validated, and deduplicated. Rows with an invalid wallet or missing `workUrl` or `receivedAt` are skipped, with the skipped count, line numbers, and reasons printed next to the loaded free-entry count in both human and `--json` output. Each `receivedAt` must be a valid UTC timestamp before the day's cutoff (00:00 UTC the next day).
+- A dry run lists skipped rows and invalid or late `receivedAt` values. `--write` refuses to write when any row is skipped or has an invalid, non-UTC, or late `receivedAt`.
 
 ## Recording a draw
 
@@ -31,6 +32,8 @@ node scripts/genuary-draw.mjs --day 2 --network mainnet --free-entries ./day-02.
 ```
 
 Flags and environment:
+
+- `--write` checks that prior days (Days 1..N-1) match their published `result.json`, refuses on skipped CSV rows or invalid/late `receivedAt` timestamps, and writes free entries and result together in one Upstash `/multi-exec` transaction.
 
 - `--context <ctx>` scopes the store key prefix (default `production`).
 - `--overwrite` replaces an existing result for the day with `HSET` and prints the old winner next to the new one. Without `--overwrite`, `--write` uses `HSETNX` and exits non-zero when a result already exists.
