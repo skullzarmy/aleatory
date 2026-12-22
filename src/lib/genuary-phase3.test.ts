@@ -2344,8 +2344,9 @@ async function run() {
             const dryText = dryIo.out.join("\n");
             assert.ok(dryText.includes(keys.freeEntries), dryText);
             assert.ok(dryText.includes(keys.results), dryText);
+            const dryLines = dryText.split("\n");
             assert.ok(
-                dryText.includes(W2) && dryText.includes("https://example.com/free-1"),
+                dryLines.includes(`  - ${W2} | https://example.com/free-1 | 2027-01-02T10:00:00Z`),
                 dryText,
             );
             assert.ok(dryText.includes("Existing result:          (none)"), dryText);
