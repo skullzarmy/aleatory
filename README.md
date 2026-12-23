@@ -7,9 +7,9 @@ plus a seed, and the seed comes from the operation that minted it. Nobody picks
 it: not the artist, not us. The token points into a possibility space, and the
 possibility space is on chain.
 
-**Running on shadownet** at [shadownet.aleatory.art](https://shadownet.aleatory.art).
+**Running on shadownet** at [shadownet.aleatory.art](https://shadownet.aleatory.art). and **mainnet** at [aleatory.art](https://aleatory.art).
 Contracts deployed, generators made, pieces minted and rendered, marketplace
-taking listings and offers. Not on mainnet yet.
+taking listings and offers.
 
 Every contract it runs on, current and retired, is listed at `/contracts` on
 whichever host is serving it, read from the router in your own browser and
