@@ -23,6 +23,7 @@ import {
     getGenuaryClockState,
     hasGenuaryLookalikeTag,
     hasGenuaryTag,
+    isGlobeSectionVisible,
     GENUARY_ENTRY_TAGS,
     parseGenuaryDay,
 } from "./genuary";
@@ -144,6 +145,19 @@ test("copy constraints: hero <= 20 words, no jargon above FAQ, no em dashes", ()
         GENUARY.grid.leadPrefix,
         GENUARY.grid.leadSuffix,
         GENUARY.grid.leadPublished,
+        GENUARY.globe.heading,
+        GENUARY.globe.bodyPrefix,
+        GENUARY.globe.bodySuffix,
+        ...GENUARY.globe.places.map((p) => `${p.name} ${p.description}`),
+        GENUARY.globe.cta.label,
+        GENUARY.globe.video.caption,
+        GENUARY.globe.talks.heading,
+        ...GENUARY.globe.talks.days,
+        GENUARY.globe.talks.linePrefix,
+        GENUARY.globe.talks.lineMiddle,
+        GENUARY.globe.talks.lineSuffix,
+        GENUARY.globe.firstTime.heading,
+        ...GENUARY.globe.firstTime.items,
         GENUARY.tribute.explainer,
     ].join(" ");
 
@@ -493,6 +507,27 @@ test("daily draw copy replaces block-hash seeding across public Genuary pages", 
             "The winner is posted on the Genuary page once the draw is recorded.",
         ),
     );
+});
+
+test("globe section defines talk days, end date visibility window, and Yoeshi Labs credit", () => {
+    assert.deepEqual([...GENUARY.globe.talks.days], ["Jan 11", "Jan 18", "Jan 25", "Feb 8"]);
+    assert.equal(GENUARY.globe.showUntilIso, "2027-02-09T00:00:00Z");
+
+    assert.equal(isGlobeSectionVisible(Date.parse("2026-12-22T00:00:00Z")), true);
+    assert.equal(isGlobeSectionVisible(Date.parse("2027-01-01T00:00:00Z")), true);
+    assert.equal(isGlobeSectionVisible(Date.parse("2027-02-08T23:59:59Z")), true);
+    assert.equal(isGlobeSectionVisible(Date.parse("2027-02-09T00:00:00Z")), false);
+    assert.equal(isGlobeSectionVisible(Date.parse("2027-02-10T00:00:00Z")), false);
+
+    const artOnTezosIdx = GENUARY.credits.items.findIndex((c) => c.name === "Art on Tezos");
+    assert.ok(artOnTezosIdx >= 0);
+    assert.deepEqual(GENUARY.credits.items[artOnTezosIdx + 1], {
+        name: "Yoeshi Labs",
+        role: "The Globe",
+        href: "https://yoeshi.art",
+        linkLabel: "yoeshi.art",
+        external: true,
+    });
 });
 
 console.log(failures === 0 ? "\nAll Genuary checks passed.\n" : `\n${failures} failure(s).\n`);

@@ -94,13 +94,6 @@ export function DayGrid({
                         <li key={day}>
                             <a
                                 href={meta?.href ?? "#how-to-enter"}
-                                aria-label={
-                                    prompt
-                                        ? `Day ${day}, ${shortDate(day)}: ${prompt.title}`
-                                        : locked
-                                          ? `Day ${day}`
-                                          : `Day ${day}, ${shortDate(day)}`
-                                }
                                 className={`group relative flex h-full flex-col overflow-hidden rounded-lg border transition-colors ${
                                     isActive || honored
                                         ? "border-genuary bg-card-background ring-1 ring-genuary"
