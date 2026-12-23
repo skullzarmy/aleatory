@@ -10,6 +10,7 @@ import { PrizeGroupHeading } from "@/components/genuary/PrizeGroupHeading";
 import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
 import { DayGrid } from "@/components/genuary/DayGrid";
 import { GenuaryFaq } from "@/components/genuary/GenuaryFaq";
+import { GlobeSection } from "@/components/genuary/GlobeSection";
 import { GenuaryHero } from "@/components/genuary/GenuaryHero";
 import { GenuaryClosingCard, GenuaryTodayCard } from "@/components/genuary/GenuaryTodayCard";
 import { GenuaryInMemoryBadge } from "@/components/genuary/GenuaryTribute";
@@ -26,6 +27,7 @@ import {
     genuaryDayDate,
     getGenuaryAwardsForWindow,
     getGenuaryClockState,
+    isGlobeSectionVisible,
     type GenuaryAwardId,
 } from "@/lib/genuary";
 import { fetchGenuaryEntries, type GenuaryChainEntry } from "@/lib/genuary-chain";
@@ -95,6 +97,7 @@ export default async function GenuaryPage({
     const dayTag = currentGenuaryDayTag(now.getTime(), windowStartIso);
     const showRules = GENUARY.showRules;
     const showCup = isCupVisible();
+    const showGlobe = isGlobeSectionVisible(now.getTime());
 
     // Before Day 1 UTC: show the pre-event signage page with early prompts section.
     if (clock.phase === "before") {
@@ -139,6 +142,7 @@ export default async function GenuaryPage({
                     prompts={promptsRead.data}
                     themesPublished={themesPublished}
                 />
+                <GlobeSection />
                 <GenuaryFaq />
                 <OpenByDesignSection showChangesLink={false} />
                 <CreditsSection />
@@ -561,6 +565,8 @@ export default async function GenuaryPage({
                 </ul>
             </section>
 
+            {showGlobe && <GlobeSection />}
+
             <ParticipationTracker />
             <HowToEnter dayTag={dayTag} />
             <PrizesSection
@@ -815,7 +821,7 @@ function CreditsSection() {
                                     <a
                                         href={credit.href}
                                         target="_blank"
-                                        rel="noreferrer"
+                                        rel="noopener noreferrer"
                                         className="inline-flex items-center gap-0.5 font-mono text-xs font-medium text-genuary underline underline-offset-4 hover:opacity-80"
                                     >
                                         {credit.linkLabel}

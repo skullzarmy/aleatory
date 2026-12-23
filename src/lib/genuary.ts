@@ -337,6 +337,71 @@ export const GENUARY = {
         leadPublished: "All 31 themes are out, so you can plan ahead. Make each one on its day.",
     },
 
+    globe: {
+        showUntilIso: "2027-02-09T00:00:00Z",
+        heading: "Meet us in the Globe",
+        bodyPrefix: "The Globe is a 3D event center you walk into from your browser, built by",
+        yoeshiLabs: {
+            label: "Yoeshi Labs",
+            href: "https://yoeshi.art",
+        },
+        bodySuffix: ". We're there all Genuary, streaming and showing the work.",
+        places: [
+            {
+                name: "The main stage",
+                description: "Talks and shows under the dome.",
+            },
+            {
+                name: "The art wall",
+                description:
+                    "Art made with code, all around the atrium. Press and drag to turn it.",
+            },
+            {
+                name: "Aleatory Alley",
+                description: "Our own corner of the Globe, lit up by generative pieces.",
+            },
+        ] as readonly { readonly name: string; readonly description: string }[],
+        cta: {
+            label: "Walk into the Globe",
+            href: "https://yoeshi.art/globe",
+        },
+        video: {
+            src: "/genuary/globe-rehearsal-talk.mp4",
+            poster: "/genuary/globe-rehearsal-talk-poster.webp",
+            captionsSrc: "/genuary/globe-rehearsal-talk.en.vtt",
+            captionsLabel: "English",
+            captionsLang: "en",
+            width: 1920,
+            height: 1080,
+            ariaLabel: "Genuary 2027 talk from the Globe's main stage, with captions",
+            caption: "Genuary in 2 minutes 20 seconds, from the Globe's main stage.",
+        },
+        talks: {
+            heading: "Artist talks",
+            days: ["Jan 11", "Jan 18", "Jan 25", "Feb 8"] as readonly string[],
+            linePrefix: "Times TBA. Follow",
+            yoeshi: {
+                label: "Yoeshi",
+                href: "https://x.com/YinYangYoeshi",
+            },
+            lineMiddle: "or",
+            aleatory: {
+                label: BRAND.name,
+                href: BRAND.x,
+            },
+            lineSuffix: "on X for details as we announce them.",
+        },
+        firstTime: {
+            heading: "First time in?",
+            items: [
+                "Use Chrome on a computer, with headphones. The first load can take a minute.",
+                "Click the view to look around, and walk with [W] [A] [S] [D]. [Tab] gives you your mouse back.",
+                "Your microphone stays off until you press [M].",
+                "The Globe is for visitors 18 and older.",
+            ] as readonly string[],
+        },
+    },
+
     faq: {
         heading: "FAQ",
         items: [
@@ -407,6 +472,13 @@ export const GENUARY = {
                 role: "Prize funding and support",
                 href: "https://x.com/artontezos_",
                 linkLabel: "@artontezos_",
+                external: true,
+            },
+            {
+                name: "Yoeshi Labs",
+                role: "The Globe",
+                href: "https://yoeshi.art",
+                linkLabel: "yoeshi.art",
                 external: true,
             },
             {
@@ -730,6 +802,11 @@ export function genuaryDayDate(
         monthShort: month.slice(0, 3),
         date: d.getUTCDate(),
     };
+}
+
+/** True while the Globe section should appear on `/genuary` (through the last talk). */
+export function isGlobeSectionVisible(nowMs: number = Date.now()): boolean {
+    return nowMs < Date.parse(GENUARY.globe.showUntilIso);
 }
 
 /** Shifts award voting and announcement windows when running a rehearsal window. */
