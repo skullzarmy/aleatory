@@ -106,8 +106,8 @@
     },
     "devDependencies": {
         "@biomejs/biome": "2.6.11",
-        "@lhci/cli": "^0.17.0",
-        "@netlify/plugin-nextjs": "5.16.12",
+        "@lhci/cli": "^0.18.0",
+        "@netlify/plugin-nextjs": "5.16.13",
         "@tailwindcss/postcss": "4.3.5",
         "@taquito/signer": "^25.2.0",
         "@types/node": "26.6.12",
@@ -121,7 +121,7 @@
         "tsup": "^9.0.0",
         "tsx": "^4.23.16",
         "tw-animate-css": "1.5.0",
-        "typescript": "7.0.2"
+        "typescript": "7.1.2"
     },
     "engines": {
         "node": ">=20.9"
