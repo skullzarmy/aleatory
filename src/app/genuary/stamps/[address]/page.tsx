@@ -164,15 +164,17 @@ export default async function StampCardPage({ params }: { params: Params }) {
                     />
                 </section>
 
-                <section aria-labelledby="stamp-share-heading" className="max-w-xl space-y-3">
-                    <h2
-                        id="stamp-share-heading"
-                        className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
-                    >
-                        Show it off
-                    </h2>
-                    {share}
-                </section>
+                {card.stampedDays > 0 && (
+                    <section aria-labelledby="stamp-share-heading" className="max-w-xl space-y-3">
+                        <h2
+                            id="stamp-share-heading"
+                            className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+                        >
+                            Show it off
+                        </h2>
+                        {share}
+                    </section>
+                )}
                 <StampLegend />
             </div>
         </LastGood>
