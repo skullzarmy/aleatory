@@ -514,6 +514,26 @@ async function run() {
     );
 }
 
+/** The parameters the count sends, each one tried against TzKT itself. */
+const FILTERS = new Set([
+    "contract",
+    "contract.in",
+    "tag",
+    "payload.offer_id",
+    "id.in",
+    "sender.in",
+    "target.in",
+    "status",
+    "amount.gt",
+    "timestamp.ge",
+    "timestamp.lt",
+    "level.gt",
+    "level.le",
+    "limit",
+    "offset",
+    "select",
+]);
+
 /** TzKT's answers to the queries the count sends, over one season. */
 function fakeTzkt(season: Season): typeof fetch {
     const list = (value: string | null) => value?.split(",") ?? null;
@@ -521,6 +541,10 @@ function fakeTzkt(season: Season): typeof fetch {
         const url = new URL(String(input));
         const q = url.searchParams;
         const path = url.pathname;
+        // TzKT ignores a filter it does not have and answers with the whole table.
+        for (const name of q.keys()) {
+            if (path !== "/v1/head" && !FILTERS.has(name)) throw new Error(`No filter ${name}`);
+        }
         const answer = (rows: unknown) => Response.json(rows);
         if (path === "/v1/head") return answer({ level: season.level + 2 });
 
@@ -642,8 +666,7 @@ function fakeTzkt(season: Season): typeof fetch {
                 ...season.offers.map((o) => ({ id: o.id, hash: o.hash, bakerFee: o.fees })),
             ];
             const ids = list(q.get("id.in"))?.map(Number);
-            const hashes = list(q.get("hash.in"));
-            return page(calls.filter((c) => ids?.includes(c.id) || hashes?.includes(c.hash)));
+            return page(calls.filter((c) => ids?.includes(c.id)));
         }
         throw new Error(`Unexpected query ${url}`);
     };

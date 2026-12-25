@@ -151,28 +151,6 @@ export async function fetchTransactionsByIds(
     return map;
 }
 
-async function fetchContentIndexByTxId(
-    txMap: ReadonlyMap<number, TzktTxRow>,
-): Promise<Map<number, number>> {
-    const indexById = new Map<number, number>();
-    const hashes = [...new Set([...txMap.values()].map((t) => t.hash).filter(Boolean))];
-    const byHash = new Map<string, number[]>();
-    for (const chunk of chunkArray(hashes, CHUNK_SIZE)) {
-        for (let offset = 0; ; offset += PAGE_SIZE) {
-            const rows = await cupRead<Array<{ id: number; hash: string }>>(
-                `/v1/operations/transactions?hash.in=${chunk.join(",")}&limit=${PAGE_SIZE}&offset=${offset}&select=id,hash`,
-            );
-            for (const r of rows) byHash.set(r.hash, [...(byHash.get(r.hash) ?? []), r.id]);
-            if (rows.length < PAGE_SIZE) break;
-        }
-    }
-    for (const ids of byHash.values()) {
-        ids.sort((x, y) => x - y);
-        ids.forEach((id, idx) => indexById.set(id, idx));
-    }
-    return indexById;
-}
-
 /** The event that placed one offer, which its acceptance names by id. */
 async function fetchOfferEvent(marketplace: string, offerId: string): Promise<TzktEventRow | null> {
     const events = await fetchPaginatedEvents(
@@ -248,11 +226,10 @@ const networkFees = (tx: TzktTxRow | undefined) =>
     (tx?.bakerFee ?? 0) + (tx?.storageFee ?? 0) + (tx?.allocationFee ?? 0);
 
 /** What every counted kind takes from the operation content that emitted its event. */
-function callFields(tx: TzktTxRow, contentIndexMap: ReadonlyMap<number, number>) {
+function callFields(tx: TzktTxRow) {
     return {
         opHash: tx.hash,
         opId: tx.id,
-        contentIndex: contentIndexMap.get(tx.id) ?? 0,
         timestamp: tx.timestamp,
         level: tx.level,
         status: tx.status,
@@ -271,7 +248,6 @@ async function mintTransactions(
     events: readonly TzktEventRow[],
 ): Promise<LedgerRow<CupRawTransaction>[]> {
     const txMap = await fetchTransactionsByIds(events.flatMap((ev) => ev.transactionId ?? []));
-    const contentIndexMap = await fetchContentIndexByTxId(txMap);
     return events.map((ev) => {
         const tx = callOf(ev, txMap);
         return {
@@ -286,7 +262,7 @@ async function mintTransactions(
                 kind: "mint",
                 amountMutez: String(ev.payload?.paid ?? tx.amount ?? 0),
                 feesMutez: networkFees(tx),
-                ...callFields(tx, contentIndexMap),
+                ...callFields(tx),
             },
         };
     });
@@ -309,7 +285,6 @@ async function saleTransactions(
     const txMap = await fetchTransactionsByIds(
         [...sales, ...offers].flatMap((ev) => ev?.transactionId ?? []),
     );
-    const contentIndexMap = await fetchContentIndexByTxId(txMap);
     const text = (value: unknown) => (typeof value === "string" ? value : "");
     return sales.map((ev, i) => {
         const tx = callOf(ev, txMap);
@@ -325,7 +300,7 @@ async function saleTransactions(
                 kind: accepted ? "offer" : "buy",
                 amountMutez: String(ev.payload?.price ?? 0),
                 feesMutez: networkFees(accepted ? offerTx : tx),
-                ...callFields(tx, contentIndexMap),
+                ...callFields(tx),
                 seller: text(ev.payload?.seller),
                 ...(offerTx ? { offerOpHash: offerTx.hash } : {}),
                 marketplace: ev.contract?.address ?? "",

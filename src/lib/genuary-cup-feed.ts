@@ -67,7 +67,7 @@ export function cupFeed(count: CupCountResult): CupFeedEvent[] {
         board.splice(to, 0, mine);
 
         events.push({
-            id: `${row.opHash}:${row.contentIndex}:${row.tokenId}`,
+            id: `${row.opHash}:${row.generator}:${row.tokenId}`,
             kind: row.kind,
             wallet: row.wallet,
             generator: row.generator,
