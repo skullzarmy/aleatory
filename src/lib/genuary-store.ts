@@ -563,7 +563,7 @@ export async function hgetAll(key: string): Promise<Record<string, unknown>> {
     return out;
 }
 
-async function hgetField(key: string, field: string): Promise<unknown> {
+export async function hgetField(key: string, field: string): Promise<unknown> {
     await ensureMigrated();
     const redis = getActiveRedis();
     if (redis) {
@@ -577,6 +577,22 @@ async function hgetField(key: string, field: string): Promise<unknown> {
     }
     const raw = memHashes.get(key)?.get(field);
     return raw === undefined ? null : parseMaybeJson(raw, `${key}:${field}`);
+}
+
+/** Several fields of one hash in a single command, in the order asked, null for a missing one. */
+export async function hgetFields(key: string, fields: readonly string[]): Promise<unknown[]> {
+    if (fields.length === 0) return [];
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            const raw = await redis.hmget<Record<string, unknown>>(key, ...fields);
+            return fields.map((f) => parseMaybeJson(raw?.[f] ?? null, `${key}:${f}`));
+        } catch (err) {
+            wrapRedisError("HMGET", key, err);
+        }
+    }
+    const map = memHashes.get(key);
+    return fields.map((f) => parseMaybeJson(map?.get(f) ?? null, `${key}:${f}`));
 }
 
 async function hgetFieldRaw(key: string, field: string): Promise<string | null> {
@@ -656,6 +672,24 @@ export async function hsetMissing(
     }
 }
 
+/** Adds to a counter that starts at zero and is gone `seconds` after it was last touched. */
+export async function addToCounter(key: string, by: number, seconds: number): Promise<number> {
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            const pipe = redis.pipeline();
+            pipe.incrby(key, by);
+            pipe.expire(key, seconds);
+            return Number((await pipe.exec())[0]);
+        } catch (err) {
+            wrapRedisError("INCRBY", key, err);
+        }
+    }
+    const next = Number(memStrings.get(key) ?? 0) + by;
+    memStrings.set(key, String(next));
+    return next;
+}
+
 /** True for one caller in every `seconds`, across every running instance. */
 export async function claimTurn(key: string, seconds: number): Promise<boolean> {
     const redis = getActiveRedis();
@@ -672,7 +706,7 @@ export async function claimTurn(key: string, seconds: number): Promise<boolean> 
     return true;
 }
 
-async function hdelField(key: string, field: string): Promise<void> {
+export async function hdelField(key: string, field: string): Promise<void> {
     await ensureMigrated();
     const redis = getActiveRedis();
     if (redis) {
