@@ -42,12 +42,14 @@ export function StampClaim({
                 id="stamp-claim-heading"
                 className="text-lg font-semibold tracking-tight text-foreground sm:text-xl"
             >
-                This card becomes a collectible
+                {ended && !ready ? "A month in stamps" : "This card becomes a collectible"}
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                {ended
-                    ? "The month is complete and every stamp is in place. Claiming happens right here on this page: one click, one per wallet."
-                    : `Come back on ${opens} at 00:00 UTC and claim it right here: one click, one per wallet, yours on chain with every stamp on it.`}
+                {ended && !ready
+                    ? "January is complete, and every stamp earned stays on this card."
+                    : ended
+                      ? "The month is complete and every stamp is in place. Claiming happens right here on this page: one click, one per wallet."
+                      : `Come back on ${opens} at 00:00 UTC and claim it right here: one click, one per wallet, yours on chain with every stamp on it.`}
             </p>
             <div className="mt-auto pt-5">
                 <div

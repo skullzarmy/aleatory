@@ -118,6 +118,21 @@ export async function foldCollects(
     }
 }
 
+/** The block every one of `generators` has been read up to, or null when one has not been read. */
+export async function recordedThrough(
+    generators: readonly string[],
+    windowStartIso: string = getGenuaryWindowStartIso(),
+): Promise<number | null> {
+    const marks = await hgetAll(keyOf(windowStartIso, "read-to"));
+    let lowest = Number.POSITIVE_INFINITY;
+    for (const generator of generators) {
+        const mark = marks[generator];
+        if (typeof mark !== "number") return null;
+        lowest = Math.min(lowest, mark);
+    }
+    return lowest;
+}
+
 let askedAt = 0;
 
 /**

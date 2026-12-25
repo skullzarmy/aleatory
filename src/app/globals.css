@@ -648,3 +648,61 @@ body {
         background-position: -50% 0;
     }
 }
+
+/* A claimed stamp card. Light crosses it for as long as it is being minted,
+   which is its progress bar. Minted, it comes down like a stamp, and its own
+   stamps fly off once. */
+.claim-working::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+        105deg,
+        transparent 30%,
+        rgb(255 255 255 / 0.24) 50%,
+        transparent 70%
+    );
+}
+.claim-burst {
+    opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .claim-working::after {
+        animation: claim-working 2.2s ease-in-out infinite;
+    }
+    .claim-land {
+        animation: claim-land 0.6s cubic-bezier(0.2, 1.4, 0.4, 1);
+    }
+    .claim-burst {
+        animation: claim-burst 1.8s cubic-bezier(0.1, 0.7, 0.2, 1) 0.18s;
+    }
+}
+@keyframes claim-working {
+    to {
+        transform: translateX(100%);
+    }
+}
+@keyframes claim-land {
+    0% {
+        transform: scale(1.35) rotate(-7deg);
+        opacity: 0.2;
+    }
+    45% {
+        transform: scale(0.965) rotate(0.6deg);
+        opacity: 1;
+    }
+}
+@keyframes claim-burst {
+    0% {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(0.4);
+    }
+    65% {
+        opacity: 1;
+    }
+    100% {
+        opacity: 0;
+        transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) rotate(var(--turn));
+    }
+}

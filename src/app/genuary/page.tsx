@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { AccountLink } from "@/components/account/AccountLink";
+import { claimsAreOpen } from "@/lib/genuary-claim-desk";
 import { AutoList } from "@/components/feed/AutoGrid";
 import { GeneratorCard } from "@/components/generator/GeneratorCard";
 import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
@@ -483,7 +484,11 @@ export default async function GenuaryPage({
             </section>
 
             {clock.phase === "after" && <WrappedBand />}
-            <StampCardBand opens={claimOpens} ended={clock.phase === "after"} />
+            <StampCardBand
+                opens={claimOpens}
+                ended={clock.phase === "after"}
+                claiming={claimsAreOpen()}
+            />
 
             {/* Weekly picks and grand prize */}
             <section

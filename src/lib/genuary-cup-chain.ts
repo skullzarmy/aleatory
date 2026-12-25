@@ -79,7 +79,7 @@ interface TzktStorageHistoryRow {
 }
 
 /** Blocks a Tezos head can still replace. */
-const FINALITY = 2;
+export const FINALITY = 2;
 
 /** The newest block no reorganization can replace. */
 export async function fetchFinalizedLevel(): Promise<number> {

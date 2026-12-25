@@ -172,9 +172,13 @@ async function getLive<T>(path: string, params: Record<string, string | number> 
 /**
  * Every read here asks about chain state. Queries fetch live from the indexer,
  * updating the in-memory cache on success, and fall back to the last clean answer
- * if the indexer is temporarily unreachable.
+ * if the indexer is temporarily unreachable. `onStale` hears of the fallback.
  */
-async function get<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
+async function get<T>(
+    path: string,
+    params: Record<string, string | number> = {},
+    onStale?: () => void,
+): Promise<T> {
     try {
         return await getLive<T>(path, params);
     } catch (err) {
@@ -182,6 +186,7 @@ async function get<T>(path: string, params: Record<string, string | number> = {}
         for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
         const cached = queryCache.get(url.toString());
         if (cached) {
+            onStale?.();
             return cached.data as T;
         }
         throw err;
@@ -195,17 +200,24 @@ const GENERATORS_PAGE_SIZE = 200;
  * more than 200 generators are never truncated. Storage is omitted so scanning
  * stays lightweight.
  */
-export async function fetchGenerators(factory: string): Promise<TzktContract[]> {
+export async function fetchGenerators(
+    factory: string,
+    onStale?: () => void,
+): Promise<TzktContract[]> {
     if (!factory) return [];
     const out: TzktContract[] = [];
     for (let offset = 0; ; offset += GENERATORS_PAGE_SIZE) {
-        const page = await get<TzktContract[]>("/v1/contracts", {
-            creator: factory,
-            "sort.desc": "firstActivityTime",
-            limit: GENERATORS_PAGE_SIZE,
-            offset,
-            select: "address,alias,firstActivityTime,lastActivityTime,tokensCount",
-        });
+        const page = await get<TzktContract[]>(
+            "/v1/contracts",
+            {
+                creator: factory,
+                "sort.desc": "firstActivityTime",
+                limit: GENERATORS_PAGE_SIZE,
+                offset,
+                select: "address,alias,firstActivityTime,lastActivityTime,tokensCount",
+            },
+            onStale,
+        );
         out.push(...page);
         if (page.length < GENERATORS_PAGE_SIZE) return out;
     }
