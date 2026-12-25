@@ -12,7 +12,7 @@
 import { TezosOperationError, TezosToolkit } from "@taquito/taquito";
 import { InMemorySigner } from "@taquito/signer";
 import sharp from "sharp";
-import { NETWORK, RPC } from "../src/lib/config";
+import { NETWORK, RPC, siteUrl } from "../src/lib/config";
 import { cardTally, readCardRecord, renderCard } from "../src/lib/genuary-card-art";
 import {
     addToSpending,
@@ -264,8 +264,11 @@ async function mint(
     return minted;
 }
 
-/** Draws a card from its record, pins the drawing and the document, and answers the document. */
-export async function pinCard(claim: Claim): Promise<string> {
+/**
+ * Draws a card from its record, pins the drawing and the document, and answers
+ * the document. `creator` is the address the document credits.
+ */
+export async function pinCard(claim: Claim, creator: string): Promise<string> {
     const card = readCardRecord(claim.stamps);
     if (card.wallet !== claim.wallet) throw new Error("the record names another wallet");
     const svg = Buffer.from(renderCard(card));
@@ -276,7 +279,14 @@ export async function pinCard(claim: Claim): Promise<string> {
         pin(png, `${name}.png`),
     ]);
     const uri = await pinJson(
-        buildCardDocument({ ...cardTally(card), artifactUri, imageUri }),
+        buildCardDocument({
+            ...cardTally(card),
+            artifactUri,
+            imageUri,
+            creator,
+            pageUrl: `${siteUrl()}/genuary/stamps/${claim.wallet}`,
+            date: claim.at,
+        }),
         `${name}.json`,
     );
     // Beside the mint and not ahead of it: a slow gateway is no reason to wait.
@@ -289,6 +299,7 @@ const SIMULATION = { gasLimit: 600_000, storageLimit: 60_000 };
 const LANDING_TIMEOUT_SEC = 90;
 
 interface CardStorage {
+    administrator: string;
     claimed: {
         getMultipleValues(
             keys: string[],
@@ -298,11 +309,15 @@ interface CardStorage {
 }
 
 /** The card contract, through a node. */
-export async function cardChain(tezos: TezosToolkit, address: string): Promise<CardChain> {
+export async function cardChain(
+    tezos: TezosToolkit,
+    address: string,
+): Promise<CardChain & { readonly administrator: string }> {
     const contract = await tezos.contract.at(address);
-    const { claimed } = await contract.storage<CardStorage>();
+    const { claimed, administrator } = await contract.storage<CardStorage>();
     const minter = await tezos.signer.publicKeyHash();
     return {
+        administrator,
         head: async () => (await tezos.rpc.getBlockHeader()).level,
         async cardsOf(wallets, level) {
             const found = await claimed.getMultipleValues([...wallets], level);
@@ -401,7 +416,7 @@ async function connect(key: string, log: (message: string) => void): Promise<Cla
             record: (wallet, error) => recordFailure(keyOf(wallet), error),
             clear: (wallet) => recordSuccess(keyOf(wallet)),
         },
-        pin: pinCard,
+        pin: (claim) => pinCard(claim, chain.administrator),
         dailyLimit: Number(process.env.ALEA_CARD_DAILY_TEZ || DAILY_TEZ) * 1e6,
         log,
     };

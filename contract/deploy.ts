@@ -460,8 +460,17 @@ async function main() {
                     next_token_id: 0,
                     metadata: meta(
                         "Genuary 2027 Stamp Cards",
-                        "Genuary 2027 on Aleatory, one stamp card at a time. Artists and collectors spent 31 days making art, collecting art and filling these cards. No two look alike. The stamps and the code that draws them live on Tezos.",
+                        "31 days of Genuary, one card per wallet. Every stamp was earned by making or collecting art on Aleatory in January 2027, and it's drawn from the piece that earned it. No two cards look alike. The stamps and the code that draws them live on Tezos.",
                         {
+                            version: "1.0.0",
+                            authors: [`Aleatory <${SITE_URL.mainnet}>`],
+                            license: { name: "Unlicense", details: "https://unlicense.org" },
+                            source: {
+                                tools: ["SmartPy"],
+                                location:
+                                    "https://github.com/skullzarmy/aleatory/blob/main/contract/stamp_card.py",
+                            },
+                            imageUri: `${SITE_URL[NETWORK]}/genuary/stamp-cards.png`,
                             homepage: `${SITE_URL[NETWORK]}/genuary/stamps`,
                             interfaces: ["TZIP-012", "TZIP-016", "TZIP-021"],
                         },

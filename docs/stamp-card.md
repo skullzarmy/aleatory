@@ -24,10 +24,17 @@ alone.
 - `code` in the contract's storage is the program that draws it, one HTML file
   with no dependency. Save it, and open it with a record in hex after a `#`.
 - The token's metadata document on IPFS has the same drawing as an SVG and a
-  PNG, which is what wallets and marketplaces show.
+  PNG, which is what wallets and marketplaces show. Its description counts the
+  card's days and gold stamps, `externalUri` is the card's own page, and
+  `creators` is the contract's administrator, the wallet that stands for Aleatory.
+
+The contract's own metadata is written once, at the deploy, and has no setter. Its
+picture is `public/genuary/stamp-cards.png`, the sample of a full month served from
+the site, so that file keeps its name and place.
 
 `contract/stamp-card.html` is that program. `npm run build:stamp-card` writes it
-from the site's own drawing code, and a test holds the two to the same picture.
+from the site's own drawing code, with the collection's picture beside it, and a
+test holds the program and the site to the same drawing.
 
 A full drawing is 27 KB for seven stamps and 223 KB for a complete month, 7 to
 56 tez of storage a card. The record is 250 bytes to 1.7 KB.
@@ -126,9 +133,19 @@ like. The `line` must be the production site's, which it is unless
 ### Rehearsing it on shadownet
 
 The same three steps with `--network shadownet` and
-`NEXT_PUBLIC_TEZOS_NETWORK=shadownet`. Set `GENUARY_REHEARSAL_START` to a date more
-than 31 days back, on the shadownet site and on the machine that mints, so the
-event is over for both.
+`NEXT_PUBLIC_TEZOS_NETWORK=shadownet`. An environment file written for mainnet
+names a mainnet node, so export these over it first:
+
+```
+export PUBLIC_TEZOS_NETWORK=shadownet
+export TEZOS_RPC=https://rpc.tzkt.io/shadownet
+```
+
+A card can be claimed once the event is over, so the site under test needs
+`GENUARY_REHEARSAL_START` 31 days back or more. Give the machine that mints the same
+value, and the same line of claims: `GENUARY_DEPLOY_CONTEXT` is the Netlify context
+the site was built in, and `GENUARY_REVIEW_ID` the pull request's number for a deploy
+preview.
 
 ## Keeping it going
 

@@ -85,27 +85,46 @@ export interface CardDocInput {
     artifactUri: string;
     /** The same drawing as a PNG, for whatever shows no SVG. */
     imageUri: string;
+    /** The wallet that administers the card contract, which stands for Aleatory. */
+    creator: string;
+    /** The card's own page. */
+    pageUrl: string;
+    /** When the card was claimed, as an ISO time. */
+    date: string;
 }
 
 /** Pixels along each side of the PNG. */
 export const CARD_IMAGE_SIZE = 1200;
 
+/** "8 days making art. 1 day collecting it. 1 gold stamp.", without the parts at zero. */
+function cardCounts({ made, collected, gold }: CardDocInput): string {
+    const daysOf = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
+    const parts = [
+        made > 0 && `${daysOf(made)} making art.`,
+        collected > 0 && `${daysOf(collected)} collecting ${made > 0 ? "it" : "art"}.`,
+        gold > 0 && `${gold} gold ${gold === 1 ? "stamp" : "stamps"}.`,
+    ];
+    return parts.filter(Boolean).join(" ");
+}
+
 export function buildCardDocument(input: CardDocInput) {
-    const { days, made, collected, gold, artifactUri, imageUri } = input;
+    const { days, made, collected, gold, artifactUri, imageUri, creator, pageUrl, date } = input;
     const image = {
         uri: imageUri,
         mimeType: "image/png",
         dimensions: { value: `${CARD_IMAGE_SIZE}x${CARD_IMAGE_SIZE}`, unit: "px" },
     };
     return {
-        name: `Genuary 2027 stamp card · ${days} of 31 days`,
-        description:
-            "One artist or collector's whole Genuary 2027 on Aleatory. Each stamp was earned by making or collecting art, and drawn from the piece that earned it. The stamps and the code that draws them live on Tezos.",
+        name: `Genuary 2027 Stamp Card · ${days} of 31 days`,
+        description: `${cardCounts(input)} That's one wallet's Genuary 2027 on Aleatory, with every stamp drawn from the piece that earned it. The stamps and the code that draws them live on Tezos.`,
         decimals: 0,
         isBooleanAmount: true,
         symbol: "STAMPS",
         shouldPreferSymbol: false,
-        creators: ["Aleatory"],
+        creators: cleanCreators([creator]),
+        date,
+        language: "en",
+        externalUri: pageUrl,
         artifactUri,
         displayUri: imageUri,
         thumbnailUri: imageUri,
