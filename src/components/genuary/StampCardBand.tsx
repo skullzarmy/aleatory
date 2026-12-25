@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { sampleStampCard, STAMPS_TO_CLAIM } from "@/lib/genuary-stamps";
+import { sampleStampCard } from "@/lib/genuary-stamps";
+import { ClaimLine } from "./ClaimLine";
 import { StampArt } from "./StampArt";
 
 /** Days of the sample card with a gold, a sealed and a plain stamp among them. */
@@ -30,10 +31,14 @@ export function StampCardBand({
                             ? "Your card is almost ready"
                             : "Two stamps a day. How many can you get?"}
                     </h2>
-                    <p className="text-sm leading-relaxed text-[#d5d9e2] sm:text-base">
-                        {ended
-                            ? `Got ${STAMPS_TO_CLAIM}+ stamps? Your free claim opens soon.`
-                            : `Make something, get a stamp. Collect something, get another. Collect it the same day and it turns gold. Get ${STAMPS_TO_CLAIM}+ stamps, then come back ${opens} for your free claim!`}
+                    {!ended && (
+                        <p className="text-pretty text-sm leading-relaxed text-[#d5d9e2] sm:text-base">
+                            Make something, get a stamp. Collect something, get another. Collect it
+                            the same day and it turns gold.
+                        </p>
+                    )}
+                    <p className="text-pretty text-base font-semibold leading-relaxed sm:text-lg">
+                        <ClaimLine opens={opens} ended={ended} />
                     </p>
                     <Link
                         href="/genuary/stamps"

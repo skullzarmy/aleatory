@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
+import { ClaimLine } from "@/components/genuary/ClaimLine";
 import { StampLegend } from "@/components/genuary/StampGuide";
 import { StampSheet } from "@/components/genuary/StampSheet";
 import { WalletFinder } from "@/components/genuary/WalletFinder";
 import { BRAND } from "@/lib/config";
 import { getGenuaryClockState } from "@/lib/genuary";
 import { getCupWindowDates } from "@/lib/genuary-cup-visibility";
-import { sampleStampCard, STAMPS_TO_CLAIM } from "@/lib/genuary-stamps";
+import { sampleStampCard } from "@/lib/genuary-stamps";
 import { getGenuaryNow, getGenuaryWindowStartIso } from "@/lib/genuary-store";
 
 export const dynamic = "force-dynamic";
@@ -38,14 +39,12 @@ export default function GenuaryStampsPage() {
                     <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-5xl">
                         Fill your stamp card
                     </h1>
-                    <p className="text-base leading-relaxed text-foreground sm:text-lg">
+                    <p className="text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
                         Make something, get a stamp. Collect something, get another. Every stamp is
                         drawn from the art behind it, so no two cards look alike.
                     </p>
-                    <p className="text-base leading-relaxed text-muted-foreground">
-                        {ended
-                            ? `Got ${STAMPS_TO_CLAIM}+ stamps? Your free claim opens soon.`
-                            : `Get ${STAMPS_TO_CLAIM}+ stamps, then come back ${opens} for your free claim!`}
+                    <p className="text-pretty text-base font-semibold leading-relaxed text-foreground sm:text-lg">
+                        <ClaimLine opens={opens} ended={ended} />
                     </p>
                 </header>
                 <WalletFinder

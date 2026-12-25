@@ -10,6 +10,7 @@ import {
     type StampGoal,
 } from "@/lib/genuary-stamps";
 import { ByViewer } from "./ByViewer";
+import { ClaimLine } from "./ClaimLine";
 import { StampArt, StampSlot } from "./StampArt";
 
 const FOCUS =
@@ -39,7 +40,7 @@ export function StampClaim({
         <ByViewer wallet={card.wallet} own={own} others={others} />
     );
 
-    let body: ReactNode = `Get ${STAMPS_TO_CLAIM}+ stamps, then come back ${opens} for your free claim!`;
+    let body: ReactNode = <ClaimLine opens={opens} ended={false} />;
     let status: ReactNode = `${plural(left, "more stamp")} to go`;
     if (ended && ready) {
         const soon = "Your free claim opens soon, right here on this page.";
@@ -73,7 +74,9 @@ export function StampClaim({
             >
                 {ended && !ready ? "That's a wrap on January" : "Turn this card into an NFT"}
             </h2>
-            <p className="mt-2 text-base font-medium leading-relaxed text-foreground">{body}</p>
+            <p className="mt-2 text-pretty text-base font-medium leading-relaxed text-foreground">
+                {body}
+            </p>
             {!ended && (
                 <p className="mt-1 text-sm text-muted-foreground">Opens {opens} at 00:00 UTC.</p>
             )}
@@ -203,7 +206,7 @@ export function StampGoals({
                                         <span className="block text-sm font-semibold text-foreground">
                                             {title}
                                         </span>
-                                        <span className="block text-sm leading-snug text-muted-foreground">
+                                        <span className="block text-pretty text-sm leading-snug text-muted-foreground">
                                             {text}
                                         </span>
                                     </span>
@@ -262,7 +265,7 @@ export function StampLegend() {
                         </span>
                         <div className="min-w-0">
                             <h3 className="text-sm font-semibold text-foreground">{item.title}</h3>
-                            <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
+                            <p className="mt-0.5 text-pretty text-sm leading-relaxed text-muted-foreground">
                                 {item.text}
                             </p>
                         </div>
