@@ -25,13 +25,12 @@ async function fetchEffect(query: Record<string, string>): Promise<CupMintEffect
 }
 
 /** A small heading that names what is being won, and opens it. */
-const NAME = `inline-flex min-h-[24px] items-center rounded font-mono text-[11px] font-semibold uppercase tracking-wider text-[#ffb7a4] underline-offset-4 hover:underline ${ALBUM_FOCUS}`;
+const NAME = `inline-flex min-h-[24px] items-center rounded font-mono text-[11px] font-semibold uppercase tracking-wider text-[#ffb7a4] underline underline-offset-4 hover:text-white ${ALBUM_FOCUS}`;
 
 /**
  * What this mint wins, above the Mint button: a stamp, and a place in the
  * Collector's Cup. Each is only shown when it is true for the wallet that is
- * here. The Cup's
- * prize is there from the start, and the place joins it once the standings are read.
+ * here. The Cup's prize is there from the start, and the place joins it once the standings are read.
  */
 export function CupMintLine({
     generator,
@@ -106,8 +105,8 @@ export function CupMintLine({
             <div className="p-4">
                 {/* A mint that doesn't count has no prize to talk about. */}
                 {cup?.racing !== false && <CupStakes />}
-                {/* Room for two lines, so the mint button below holds still when the place lands. */}
-                <div className="mt-2 min-h-[2.75rem] text-base leading-snug">
+                {/* Room for two lines, so the mint button below holds still when a wallet's place lands. */}
+                <div className={`mt-2 text-base leading-snug ${wallet ? "min-h-[2.75rem]" : ""}`}>
                     {cup && <p className="text-balance font-bold text-[#ffd9a0]">{cup.line}</p>}
                     {cup?.under && <p className="text-[#d5d9e2]">{cup.under}</p>}
                 </div>
@@ -155,9 +154,13 @@ export function CupMintedLine({ generator, tokenId }: { generator: string; token
     if (!cup) return null;
     return (
         <div
-            className={`mt-4 flex items-center gap-5 rounded-xl p-5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500 ${ALBUM}`}
+            className={`mt-4 flex items-center gap-5 rounded-xl bg-[radial-gradient(24rem_18rem_at_15%_50%,#5c3a12,transparent)] p-5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500 ${ALBUM}`}
         >
-            <Trophy className="h-16 w-16 shrink-0 text-[#f7d774]" strokeWidth={1.5} aria-hidden />
+            <Trophy
+                className="h-16 w-16 shrink-0 text-[#f7d774] sm:h-24 sm:w-24"
+                strokeWidth={1.5}
+                aria-hidden
+            />
             <div className="min-w-0 space-y-2">
                 <CupStakes />
                 <p className="text-balance text-xl font-bold leading-tight text-[#ffd9a0] sm:text-2xl">

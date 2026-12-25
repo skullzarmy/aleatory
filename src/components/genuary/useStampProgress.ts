@@ -16,6 +16,10 @@ export function rememberProgress(wallet: string, progress: StampProgress): Stamp
     return now;
 }
 
+/** What this tab already knows of a wallet's card. */
+export const knownProgress = (wallet: string | null): StampProgress | undefined =>
+    wallet ? seen.get(wallet) : undefined;
+
 /** The days a wallet's stamp card holds: undefined while it is read, null when it can't be. */
 export function useStampProgress(wallet: string | null): StampProgress | null | undefined {
     const [read, setRead] = useState<{ wallet: string; progress: StampProgress | null } | null>(

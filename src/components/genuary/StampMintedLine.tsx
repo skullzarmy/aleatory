@@ -7,7 +7,7 @@ import { starPath } from "@/lib/genuary-stamp-art";
 import { type MintedStamp, stampCount, STAMPS_TO_CLAIM } from "@/lib/genuary-stamp-progress";
 import { ALBUM, ALBUM_LINK } from "./album";
 import { StampArt, StampSlot } from "./StampArt";
-import { rememberProgress, useStampProgress } from "./useStampProgress";
+import { knownProgress, rememberProgress, useStampProgress } from "./useStampProgress";
 
 /** What a mint earns on its collector's stamp card, read off the piece itself. */
 export interface MintStamp {
@@ -52,6 +52,9 @@ export function StampMintedLine({
     // Undefined while the card is being asked, null when it could not answer.
     const [minted, setMinted] = useState<MintedStamp | null | undefined>(undefined);
 
+    // A day stamped before this mint has nothing to wait for.
+    const [stampedBefore] = useState(() => knownProgress(address)?.collected.includes(stamp.day));
+
     useEffect(() => {
         let live = true;
         let timer = 0;
@@ -82,12 +85,15 @@ export function StampMintedLine({
 
     const { day, seed, gold, opens } = stamp;
     if (address && stamp.artists.includes(address)) return null;
+    if (minted === undefined && stampedBefore) return null;
     if (minted && !minted.earned) return null;
     // Without the card's word, only a day known to be open is worth a cheer.
     if (minted === null && (!progress || progress.collected.includes(day))) return null;
 
     const landed = minted !== undefined;
-    const theirs = minted && !minted.degraded && minted.wallet === address;
+    // The page speaks to whoever minted, so the count is theirs unless another wallet is here.
+    const theirs = minted && !minted.degraded && (!address || minted.wallet === address);
+    const wallet = address ?? minted?.wallet;
     const count = theirs ? stampCount(minted.progress) : null;
     let under: string | null = null;
     if (minted === null || minted?.degraded) under = "It'll be on your card in a minute.";
@@ -145,7 +151,7 @@ export function StampMintedLine({
                 </p>
                 {under && <p className="mt-1 text-pretty text-base text-[#d5d9e2]">{under}</p>}
                 <Link
-                    href={address ? `/genuary/stamps/${address}` : "/genuary/stamps"}
+                    href={wallet ? `/genuary/stamps/${wallet}` : "/genuary/stamps"}
                     className={ALBUM_LINK}
                 >
                     See my card

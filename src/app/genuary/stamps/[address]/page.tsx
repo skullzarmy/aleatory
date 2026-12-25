@@ -11,7 +11,7 @@ import { LiveRefresh } from "@/components/LiveRefresh";
 import { ReadFailed } from "@/components/ReadFailed";
 import { ShareButtons } from "@/components/ShareButtons";
 import { BRAND, siteUrl } from "@/lib/config";
-import { GENUARY_DAYS, getGenuaryClockState } from "@/lib/genuary";
+import { getGenuaryClockState } from "@/lib/genuary";
 import { writeCardRecord } from "@/lib/genuary-card-record";
 import { claimState } from "@/lib/genuary-claim-desk";
 import type { ClaimState } from "@/lib/genuary-claim-state";
@@ -69,17 +69,16 @@ export default async function StampCardPage({ params }: { params: Params }) {
     const { card, degraded } = read;
     const label = name ?? shortAddress(address);
 
+    const count = earnedStamps(card).length;
     const today = clock.phase === "live" ? clock.day : null;
     const ended = clock.phase === "after";
-    const claimable =
-        claim.state !== "closed" &&
-        ("stamps" in claim || earnedStamps(card).length >= STAMPS_TO_CLAIM);
+    const claimable = claim.state !== "closed" && ("stamps" in claim || count >= STAMPS_TO_CLAIM);
     const { startDate, windowEndDay } = getCupWindowDates(windowStartIso);
 
     const share = (
         <ShareButtons
             url={`${siteUrl()}/genuary/stamps/${address}`}
-            text={`${label} has stamped ${card.stampedDays} of ${GENUARY_DAYS} days of Genuary on ${BRAND.name}${card.goldCount > 0 ? `, ${card.goldCount} of them gold` : ""}.`}
+            text={`${label} has ${count} ${count === 1 ? "stamp" : "stamps"} on their Genuary card${card.goldCount > 0 ? `, ${card.goldCount} of them gold` : ""}!`}
             hashtags={["#genuary", "#genuary2027"]}
         />
     );
