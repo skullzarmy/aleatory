@@ -14,7 +14,7 @@ import {
 } from "./genuary-cup-core.mjs";
 import { cupPreviewLine, cupSettledLine, ordinal } from "./genuary-cup-copy";
 import { cupFeed } from "./genuary-cup-feed";
-import { cupMintEffect, type CupMintEffect } from "./genuary-cup-projection";
+import { cupMintEffect, cupPlace, type CupMintEffect } from "./genuary-cup-projection";
 import { createPrng } from "./genuary-art";
 
 const ALICE = "tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb";
@@ -306,6 +306,7 @@ test("over random seasons, the feed ends on the board the core publishes", () =>
             newest.rankAfter,
             `seed ${seed}`,
         );
+        assert.equal(newest.behindMutez, cupPlace(count.standings, who)?.behindMutez);
         const leader = feed.find((e) => e.tookLead);
         assert.equal(
             leader && (lead.get(leader.wallet) ?? leader.wallet),

@@ -154,15 +154,19 @@ export function renderSlot({
     tone,
     sealed,
 }: {
-    readonly day: number;
+    /** Null for a slot any stamp can fill. */
+    readonly day: number | null;
     readonly tone: SlotTone;
     readonly sealed: boolean;
 }): string {
     const c = SLOT_COLORS[tone];
-    const width = (day > 9 ? 24 : 10) * (28 / 16);
-    const number = sealed
-        ? numeral(day, 17, 14.5, 14, c.number)
-        : numeral(day, 50 - width / 2, 36, 28, c.number);
+    const width = ((day ?? 0) > 9 ? 24 : 10) * (28 / 16);
+    const number =
+        day === null
+            ? ""
+            : sealed
+              ? numeral(day, 17, 14.5, 14, c.number)
+              : numeral(day, 50 - width / 2, 36, 28, c.number);
     return `${SVG_OPEN}<path d="${PERFORATED}" fill="${c.fill}" stroke="${c.stroke}" stroke-width="${tone === "today" ? 1.8 : 1}"/>${number}</svg>`;
 }
 

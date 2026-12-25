@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Pause, Play, Trophy } from "lucide-react";
+import { ArrowUp, Pause, Play, Trophy } from "lucide-react";
 import { Avatar } from "@/components/account/Avatar";
 import { AutoList } from "@/components/feed/AutoGrid";
 import { useLive } from "@/components/LiveRefresh";
@@ -34,11 +34,29 @@ function moveText(item: CupFeedItem): string {
         const ahead = Number(lead) > 0 ? `, ${lead} ꜩ ahead` : "";
         return `Took 1st from ${item.leadFromName ?? shortAddress(from)}${ahead}.`;
     }
-    if (item.rankBefore === null) return `Joins the board in ${place}.`;
+    const behind = item.behindMutez === null ? "0" : formatTezFixed(item.behindMutez);
+    const gap = Number(behind) > 0 ? `, ${behind} ꜩ from ${ordinal(item.rankAfter - 1)}` : "";
+    if (item.rankBefore === null) return `Joins the board in ${place}${gap}.`;
     if (item.rankAfter < item.rankBefore) {
-        return `Up from ${ordinal(item.rankBefore)} to ${place}.`;
+        return `Up from ${ordinal(item.rankBefore)} to ${place}${gap}.`;
     }
-    return item.rankAfter === 1 ? "Extends the lead." : `Holds ${place}.`;
+    return item.rankAfter === 1 ? "Extends the lead." : `Holds ${place}${gap}.`;
+}
+
+/** The place at a glance. The sentence beside it says the same in words. */
+function Place({ item }: { item: CupFeedItem }) {
+    const rose = item.rankBefore === null || item.rankAfter < item.rankBefore;
+    return (
+        <span
+            aria-hidden
+            className={`inline-flex items-center gap-0.5 font-mono text-lg font-bold leading-none tabular-nums ${
+                rose ? "text-genuary" : "text-foreground"
+            }`}
+        >
+            {rose && <ArrowUp className="h-4 w-4" strokeWidth={2.75} />}
+            {ordinal(item.rankAfter)}
+        </span>
+    );
 }
 
 function FeedRow({ item }: { item: CupFeedItem }) {
@@ -80,11 +98,10 @@ function FeedRow({ item }: { item: CupFeedItem }) {
                     {moveText(item)}
                 </p>
             </div>
-            <TimeAgo
-                iso={item.timestamp}
-                short
-                className="shrink-0 pt-0.5 text-xs text-muted-foreground"
-            />
+            <div className="flex shrink-0 flex-col items-end gap-0.5">
+                <Place item={item} />
+                <TimeAgo iso={item.timestamp} short className="text-xs text-muted-foreground" />
+            </div>
         </li>
     );
 }

@@ -133,15 +133,15 @@ function DayTile({
 
 function Tally({ value, label, children }: { value: number; label: string; children: ReactNode }) {
     return (
-        <div className="flex items-center gap-2 sm:gap-3">
+        <li className="flex items-center gap-2 sm:gap-3">
             <span className="w-10 shrink-0 sm:w-12 lg:w-16">{children}</span>
-            <div className="flex flex-col-reverse">
-                <dt className="text-xs text-[#c3c8d4] sm:text-sm">{label}</dt>
-                <dd className="font-mono text-xl font-bold leading-none tabular-nums text-white sm:text-2xl lg:text-3xl">
+            <span>
+                <span className="block font-mono text-xl font-bold leading-none tabular-nums text-white sm:text-2xl lg:text-3xl">
                     {value}
-                </dd>
-            </div>
-        </div>
+                </span>{" "}
+                <span className="block text-xs text-[#c3c8d4] sm:text-sm">{label}</span>
+            </span>
+        </li>
     );
 }
 
@@ -179,7 +179,10 @@ export function StampSheet({
             }
             className="rounded-2xl border border-white/20 bg-[#15171b] p-4 shadow-xl sm:p-6 lg:p-8"
         >
-            <div className="grid grid-cols-4 gap-x-3 gap-y-3 sm:grid-cols-7 sm:gap-x-4 lg:gap-x-6 lg:gap-y-5">
+            <div
+                aria-hidden={sample || undefined}
+                className="grid grid-cols-4 gap-x-3 gap-y-3 sm:grid-cols-7 sm:gap-x-4 lg:gap-x-6 lg:gap-y-5"
+            >
                 <ol aria-label="The 31 days of Genuary 2027" className="contents">
                     {card.days.map((day) => (
                         <DayTile
@@ -191,7 +194,10 @@ export function StampSheet({
                         />
                     ))}
                 </ol>
-                <dl className="col-span-4 flex items-center justify-between gap-2 border-t border-white/20 pt-4 sm:justify-around sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
+                <ul
+                    aria-label="Stamps so far"
+                    className="col-span-4 flex items-center justify-between gap-2 border-t border-white/20 pt-4 sm:justify-around sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0"
+                >
                     <Tally value={card.madeCount} label="Made">
                         <StampArt kind="made" day={1} seed="tally-made" />
                     </Tally>
@@ -201,7 +207,7 @@ export function StampSheet({
                     <Tally value={card.goldCount} label="Gold">
                         <StampArt kind="collected" day={27} seed="tally-gold" gold />
                     </Tally>
-                </dl>
+                </ul>
             </div>
         </div>
     );

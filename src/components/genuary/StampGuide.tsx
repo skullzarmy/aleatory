@@ -1,7 +1,12 @@
 /** What a stamp card is for: how stamps are earned, what comes next, and the claim. */
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { STAMPS_TO_CLAIM, type StampCard, type StampGoal } from "@/lib/genuary-stamps";
+import {
+    earnedStamps,
+    STAMPS_TO_CLAIM,
+    type StampCard,
+    type StampGoal,
+} from "@/lib/genuary-stamps";
 import { StampArt, StampSlot } from "./StampArt";
 
 const FOCUS =
@@ -19,11 +24,13 @@ export function StampClaim({
     opens: string;
     ended: boolean;
 }) {
-    const stamps = card.madeCount + card.collectedCount;
+    const earned = earnedStamps(card);
+    const stamps = earned.length;
     const left = STAMPS_TO_CLAIM - stamps;
     const ready = left <= 0;
     let status = `${left} more ${left === 1 ? "stamp makes" : "stamps make"} this card ready to claim.`;
-    if (ready) status = "This card is ready to claim.";
+    if (ready && ended) status = `All set, with ${stamps} stamps.`;
+    else if (ready) status = `All set for ${opens}, with ${stamps} stamps and counting.`;
     else if (ended) status = `This card closed the month with ${stamps} of ${STAMPS_TO_CLAIM}.`;
 
     return (
@@ -43,17 +50,21 @@ export function StampClaim({
                     : `Come back on ${opens} at 00:00 UTC and claim it right here: one click, one per wallet, yours on chain with every stamp on it.`}
             </p>
             <div className="mt-auto pt-5">
-                <div aria-hidden className="flex gap-1.5">
-                    {Array.from({ length: STAMPS_TO_CLAIM }, (_, i) => (
-                        <span
-                            key={i}
-                            className={`h-3 flex-1 rounded-full border ${
-                                i < stamps
-                                    ? "border-genuary bg-genuary"
-                                    : "border-border bg-transparent"
-                            }`}
-                        />
-                    ))}
+                <div
+                    aria-hidden
+                    className="grid grid-cols-7 items-center gap-1.5 rounded-xl bg-[#15171b] p-2.5 sm:gap-2.5 sm:p-3.5"
+                >
+                    {Array.from({ length: STAMPS_TO_CLAIM }, (_, i) =>
+                        earned[i] ? (
+                            <StampArt
+                                key={`${earned[i].kind}-${earned[i].day}`}
+                                {...earned[i]}
+                                tilt={earned[i].kind === "made" ? 14 : 3}
+                            />
+                        ) : (
+                            <StampSlot key={i} day={null} tone="open" sealed={false} />
+                        ),
+                    )}
                 </div>
                 <p className="mt-2.5 text-sm font-semibold text-foreground">{status}</p>
                 {!ready && !ended && (
@@ -84,7 +95,9 @@ function goalCopy(goal: StampGoal): { title: string; text: string; href: string;
             title: "Today's gold is open",
             text:
                 goal.entryCount > 0
-                    ? `Collect ${goal.entryCount === 1 ? "the" : "one of the"} ${entries(goal.entryCount)} for ${day} before 00:00 UTC.`
+                    ? goal.entryCount === 1
+                        ? `Collect the first ${day} entry before 00:00 UTC.`
+                        : `Collect one of the ${entries(goal.entryCount)} for ${day} before 00:00 UTC.`
                     : `Collect any ${day} entry before 00:00 UTC. New ones show up here as artists publish.`,
             href: dayHref,
             link: `See ${day}`,

@@ -42,7 +42,7 @@ export default async function GenuaryTheaterPage() {
                 </h1>
                 <p className="max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
                     Every Genuary entry, running live, one after another. Each turn on stage is a
-                    fresh draw nobody has seen before. Put it on the big screen and let it play.
+                    fresh version nobody has seen before. Put it on the big screen and let it play.
                 </p>
             </header>
 

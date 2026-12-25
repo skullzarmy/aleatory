@@ -119,6 +119,24 @@ export function stampCard(input: {
     };
 }
 
+/** One stamp as it is drawn, whichever kind it is. */
+export interface EarnedStamp {
+    readonly kind: "made" | "collected";
+    readonly day: number;
+    readonly seed: string;
+    readonly gold: boolean;
+}
+
+/** Every stamp on a card, by day, the way the sheet lays them out. */
+export function earnedStamps(card: StampCard): EarnedStamp[] {
+    return card.days.flatMap(({ day, made, collected }) => [
+        ...(collected
+            ? [{ kind: "collected" as const, day, seed: collected.seed, gold: collected.gold }]
+            : []),
+        ...(made ? [{ kind: "made" as const, day, seed: made.seed, gold: false }] : []),
+    ]);
+}
+
 /** The next stamps a card can earn today, the most pressing first. */
 export type StampGoal =
     | { readonly kind: "gold"; readonly day: number; readonly entryCount: number }

@@ -18,6 +18,8 @@ export interface CupFeedEvent {
     /** Null when this was the collector's first counted piece. */
     readonly rankBefore: number | null;
     readonly rankAfter: number;
+    /** What is left to the place above after this collect. Null in 1st. */
+    readonly behindMutez: string | null;
     /** Set on the collect that put its collector in 1st. */
     readonly tookLead: { readonly from: string | null; readonly byMutez: string } | null;
 }
@@ -75,6 +77,7 @@ export function cupFeed(count: CupCountResult): CupFeedEvent[] {
             timestamp: row.timestamp,
             rankBefore: from === -1 ? null : from + 1,
             rankAfter: to + 1,
+            behindMutez: to === 0 ? null : (board[to - 1].total - mine.total).toString(),
             tookLead:
                 to === 0 && leaderBefore !== participant
                     ? {
