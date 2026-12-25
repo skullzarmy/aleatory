@@ -105,8 +105,8 @@ export function CupMintLine({
             <div className="p-4">
                 {/* A mint that doesn't count has no prize to talk about. */}
                 {cup?.racing !== false && <CupStakes />}
-                {/* Room for two lines, so the mint button below holds still when a wallet's place lands. */}
-                <div className={`mt-2 text-base leading-snug ${wallet ? "min-h-[2.75rem]" : ""}`}>
+                {/* Room for two lines, so the mint button below holds still when the place lands. */}
+                <div className="mt-2 min-h-[2.75rem] text-base leading-snug">
                     {cup && <p className="text-balance font-bold text-[#ffd9a0]">{cup.line}</p>}
                     {cup?.under && <p className="text-[#d5d9e2]">{cup.under}</p>}
                 </div>
