@@ -149,7 +149,9 @@ export function StampMintedLine({
                 <p className="text-balance text-3xl font-bold leading-tight sm:text-4xl">
                     {gold ? "Gold stamp!" : "New stamp!"}
                 </p>
-                {under && <p className="mt-1 text-pretty text-base text-[#d5d9e2]">{under}</p>}
+                {under && (
+                    <p className="mt-1 text-pretty text-base font-semibold sm:text-lg">{under}</p>
+                )}
                 <Link
                     href={wallet ? `/genuary/stamps/${wallet}` : "/genuary/stamps"}
                     className={ALBUM_LINK}
