@@ -115,7 +115,7 @@ export function CupMintedLine({ generator, tokenId }: { generator: string; token
 
     if (!line) return null;
     return (
-        <p className="mt-3 flex items-start gap-2.5 rounded-md border border-genuary/40 bg-genuary-soft px-3 py-2.5 text-sm font-semibold text-genuary-soft-foreground">
+        <p className="mt-3 flex items-center gap-2.5 rounded-md border border-genuary/40 bg-genuary-soft px-3 py-2.5 text-sm font-semibold text-genuary-soft-foreground">
             <Trophy className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <span>
                 {line}{" "}

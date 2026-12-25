@@ -79,8 +79,11 @@ export function JustMinted({
                     Nobody has seen this before. It is drawn from the generator in the contract and
                     the seed your signature just fixed, and this page is where it lives from now on.
                 </p>
-                {cupOpen && <CupMintedLine generator={contract} tokenId={tokenId} />}
-                {stamp && <StampMintedLine stamp={stamp} />}
+                {/* The stamp is known at once, so it holds first place while the Cup line loads. */}
+                <div className="grid md:auto-cols-fr md:grid-flow-col md:gap-3">
+                    {stamp && <StampMintedLine stamp={stamp} />}
+                    {cupOpen && <CupMintedLine generator={contract} tokenId={tokenId} />}
+                </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                     {remaining !== 0 && (
                         <Link
