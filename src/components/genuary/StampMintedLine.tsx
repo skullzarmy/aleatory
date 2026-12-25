@@ -24,7 +24,7 @@ export interface MintStamp {
 export function StampMintedLine({ stamp }: { stamp: MintStamp }) {
     const { address } = useWallet();
     const progress = useStampProgress(address);
-    if (!address || stamp.artists.includes(address)) return null;
+    if (address && stamp.artists.includes(address)) return null;
 
     const { day, seed, gold } = stamp;
     return (
@@ -48,7 +48,7 @@ export function StampMintedLine({ stamp }: { stamp: MintStamp }) {
                     </span>
                 )}
                 <Link
-                    href={`/genuary/stamps/${address}`}
+                    href={address ? `/genuary/stamps/${address}` : "/genuary/stamps"}
                     className="font-medium underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                     See your card
