@@ -1,5 +1,9 @@
+/** The largest source this will unpack. gzip packs about a thousand to one. */
+export const MAX_GENERATOR_BYTES = 5 * 1024 * 1024;
+
 /**
- * Decodes contract storage code bytes into an HTML string.
+ * Decodes contract storage code bytes into an HTML string. Throws on source that
+ * is not what its encoding says, or that unpacks past `MAX_GENERATOR_BYTES`.
  */
 export async function decodeCode(hex: string, encoding = "identity"): Promise<string> {
     const clean = hex.replace(/^0x/, "").trim();
@@ -21,5 +25,18 @@ export async function decodeCode(hex: string, encoding = "identity"): Promise<st
         .stream()
         .pipeThrough(new DecompressionStream("gzip"));
 
-    return new Response(stream).text();
+    const reader = stream.getReader();
+    const decoder = new TextDecoder();
+    let html = "";
+    let size = 0;
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return html + decoder.decode();
+        size += value.byteLength;
+        if (size > MAX_GENERATOR_BYTES) {
+            await reader.cancel().catch(() => {});
+            throw new Error(`Generator source unpacks past ${MAX_GENERATOR_BYTES} bytes`);
+        }
+        html += decoder.decode(value, { stream: true });
+    }
 }

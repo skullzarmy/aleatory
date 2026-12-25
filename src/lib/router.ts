@@ -1,5 +1,5 @@
 import { CONTRACTS, tzktApi } from "./config";
-import { indexerFetch } from "./tzkt";
+import { fetchOrigin, fetchOriginators, indexerFetch } from "./tzkt";
 import { cacheWrap } from "./cache";
 
 /**
@@ -139,6 +139,36 @@ export async function currentFactory(): Promise<string> {
 /** Every factory, so a reader sees the whole catalog. */
 export async function allFactories(): Promise<string[]> {
     return (await addresses()).factories;
+}
+
+/** Every factory, for a decision that must not be made against an empty list. */
+async function knownFactories(): Promise<string[]> {
+    const { factories } = await readAddresses();
+    if (factories.length === 0) throw new Error("No factory address is known.");
+    return factories;
+}
+
+/**
+ * A generator's storage, or null when none of the router's factories made the
+ * contract, retired ones included. Any contract can carry a generator's storage
+ * and name anybody as its artist, so the shape alone vouches for nothing.
+ *
+ * Throws when the indexer or the router could not be read. That is an outage
+ * and says nothing about the generator, which null does.
+ */
+export async function fetchGeneratorStorage<T>(address: string): Promise<T | null> {
+    const [origin, factories] = await Promise.all([fetchOrigin<T>(address), knownFactories()]);
+    return origin && factories.includes(origin.creator) ? origin.storage : null;
+}
+
+/** Those of `generators` our factories made. Throws when that could not be read. */
+export async function madeByFactories(generators: string[]): Promise<Set<string>> {
+    if (generators.length === 0) return new Set();
+    const [creators, factories] = await Promise.all([
+        fetchOriginators(generators),
+        knownFactories(),
+    ]);
+    return new Set([...creators].filter(([, by]) => factories.includes(by)).map(([a]) => a));
 }
 
 /** Where a new listing or offer goes. */

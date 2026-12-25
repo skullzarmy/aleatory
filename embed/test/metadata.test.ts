@@ -1,5 +1,6 @@
 import assert from "node:assert";
-import { decodeCode } from "../src/indexer/code.js";
+import { gzipSync } from "node:zlib";
+import { decodeCode, MAX_GENERATOR_BYTES } from "../src/indexer/code.js";
 import { extractPieceMetadata } from "../src/indexer/metadata.js";
 
 export async function runMetadataTests() {
@@ -38,6 +39,17 @@ export async function runMetadataTests() {
     const hex = Buffer.from(rawHtml, "utf8").toString("hex");
     const decoded = await decodeCode(hex, "identity");
     assert.strictEqual(decoded, rawHtml);
+
+    // 5. Code decoding (gzip), up to the ceiling and not past it
+    const accented = "<p>é✓</p>".repeat(20_000);
+    assert.strictEqual(await decodeCode(gzipSync(accented).toString("hex"), "gzip"), accented);
+    const full = " ".repeat(MAX_GENERATOR_BYTES);
+    assert.strictEqual(await decodeCode(gzipSync(full).toString("hex"), "gzip"), full);
+    await assert.rejects(
+        decodeCode(gzipSync(`${full} `).toString("hex"), "gzip"),
+        /unpacks past/,
+        "source past the ceiling must be refused",
+    );
 
     console.log("  ok: Metadata extraction and code decoder verified");
 }

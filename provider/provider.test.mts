@@ -9,7 +9,15 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BATCH, contractActivities, pendingIn, TzktRateLimitError } from "./provider.mts";
+import { gzipSync } from "node:zlib";
+import {
+    BATCH,
+    contractActivities,
+    pendingIn,
+    TzktRateLimitError,
+    UnrenderableCodeError,
+} from "./provider.mts";
+import { MAX_GENERATOR_BYTES } from "../src/lib/plan";
 import { formatBrowserErrors, render } from "./render.mts";
 import {
     isStuck,
@@ -128,6 +136,37 @@ async function main() {
                             { accountId: "acct", apiToken: "tok" },
                         ),
                     /render failed \(422\): \[6002\] Waiting for selector `\[data-alea-ready\]` failed/,
+                );
+            } finally {
+                globalThis.fetch = realFetch;
+            }
+        });
+
+        await check("pendingIn refuses gzip source that unpacks past the ceiling", async () => {
+            const realFetch = globalThis.fetch;
+            const stored = (code: string) => () =>
+                Promise.resolve(
+                    Response.json({
+                        administrator: "tz1ae2d1BJt7YUqaaec6Xenh3mBqS7VjSZtK",
+                        next_token_id: "0",
+                        art: {
+                            code: gzipSync(code).toString("hex"),
+                            code_encoding: "gzip",
+                            code_uri: "",
+                            code_sealed: true,
+                            code_hash: createHash("sha256").update(code, "utf8").digest("hex"),
+                            pending_metadata: utf8Hex("ipfs://QmPending"),
+                        },
+                    }),
+                );
+            const full = " ".repeat(MAX_GENERATOR_BYTES);
+            try {
+                globalThis.fetch = stored(full);
+                assert.deepEqual(await pendingIn("KT1FNsrFeER6SQyFHfQ2zJqDvEts3CBkKSD1"), []);
+                globalThis.fetch = stored(`${full} `);
+                await assert.rejects(
+                    () => pendingIn("KT1FNsrFeER6SQyFHfQ2zJqDvEts3CBkKSD1"),
+                    UnrenderableCodeError,
                 );
             } finally {
                 globalThis.fetch = realFetch;
