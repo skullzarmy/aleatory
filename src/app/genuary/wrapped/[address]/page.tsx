@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowRight, Download } from "lucide-react";
 import { Avatar } from "@/components/account/Avatar";
+import { ByViewer } from "@/components/genuary/ByViewer";
 import { CupAddressDisplay } from "@/components/genuary/CupAddressDisplay";
 import { OwnPageLink } from "@/components/genuary/OwnPageLink";
 import { WrappedPoster } from "@/components/genuary/WrappedPoster";
@@ -27,9 +28,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
     const { address } = await params;
     if (!isAddress(address)) return { title: "Wrapped not found" };
     const label = (await resolveName(address).catch(() => null)) ?? shortAddress(address);
-    const title = `${label}'s Genuary 2027, wrapped`;
-    const description =
-        "A month of generative art on Aleatory: days, streak, favorite artist and Collector's Cup finish.";
+    const title = `${label}'s Genuary Wrapped`;
+    const description = `See ${label}'s whole Genuary 2027 on ${BRAND.name} in one picture.`;
     return {
         title,
         description,
@@ -60,7 +60,7 @@ export default async function WrappedPage({ params }: { params: Params }) {
                         Genuary 2027 · Wrapped
                     </p>
                     <h1 className="break-words text-2xl font-bold tracking-tight text-foreground sm:text-4xl">
-                        {label}&apos;s Genuary
+                        {label}&apos;s Genuary Wrapped
                     </h1>
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                         <CupAddressDisplay
@@ -72,15 +72,15 @@ export default async function WrappedPage({ params }: { params: Params }) {
                         <OwnPageLink
                             shown={address}
                             path="/genuary/wrapped"
-                            own="See your month"
-                            start="Find your month"
+                            own="See my Wrapped"
+                            start="Find my Wrapped"
                         />
                     </div>
                 </header>
 
                 {degraded && (
                     <p role="status" className="text-sm text-muted-foreground">
-                        The chain is slow to answer. The numbers settle here once it does.
+                        Tezos is running slow. These numbers may still change.
                     </p>
                 )}
 
@@ -121,7 +121,15 @@ export default async function WrappedPage({ params }: { params: Params }) {
                                                 )}
                                             </p>
                                             <p className="mt-1 text-sm text-muted-foreground">
-                                                {fact.detail}
+                                                {fact.ownDetail ? (
+                                                    <ByViewer
+                                                        wallet={address}
+                                                        own={fact.ownDetail}
+                                                        others={fact.detail}
+                                                    />
+                                                ) : (
+                                                    fact.detail
+                                                )}
                                             </p>
                                         </div>
                                     </li>
@@ -140,7 +148,7 @@ export default async function WrappedPage({ params }: { params: Params }) {
                             </h2>
                             <ShareButtons
                                 url={`${siteUrl()}/genuary/wrapped/${address}`}
-                                text={`${label}'s Genuary 2027 on ${BRAND.name}: ${headline.figure} ${headline.line}`}
+                                text={`${label}'s Genuary Wrapped: ${headline.figure} ${headline.line}`}
                                 hashtags={["#genuary", "#genuary2027"]}
                             />
                             <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
@@ -150,13 +158,17 @@ export default async function WrappedPage({ params }: { params: Params }) {
                                     className={`inline-flex min-h-[44px] items-center gap-2 rounded text-sm font-semibold text-genuary underline underline-offset-4 hover:opacity-80 ${FOCUS}`}
                                 >
                                     <Download className="h-4 w-4" aria-hidden />
-                                    Save the picture
+                                    Save image
                                 </a>
                                 <Link
                                     href={`/genuary/stamps/${address}`}
                                     className={`inline-flex min-h-[44px] items-center gap-2 rounded text-sm font-semibold text-genuary underline underline-offset-4 hover:opacity-80 ${FOCUS}`}
                                 >
-                                    See the stamp card
+                                    <ByViewer
+                                        wallet={address}
+                                        own="See my stamp card"
+                                        others="See the stamp card"
+                                    />
                                     <ArrowRight className="h-4 w-4" aria-hidden />
                                 </Link>
                             </div>
@@ -164,16 +176,14 @@ export default async function WrappedPage({ params }: { params: Params }) {
                     </>
                 ) : (
                     <div className="rounded-2xl border border-dashed border-border bg-card-background p-8 text-center">
-                        <p className="text-lg font-semibold text-foreground">
-                            This wallet&apos;s Genuary is still a blank page.
-                        </p>
+                        <p className="text-lg font-semibold text-foreground">No Genuary here yet</p>
                         <p className="mt-2 text-sm text-muted-foreground">
-                            31 days of entries are here to explore.{" "}
+                            There are 31 days of art to explore.{" "}
                             <Link
                                 href="/genuary"
                                 className={`rounded font-semibold text-foreground underline underline-offset-4 hover:text-genuary ${FOCUS}`}
                             >
-                                See the entries
+                                Start exploring
                             </Link>
                         </p>
                     </div>

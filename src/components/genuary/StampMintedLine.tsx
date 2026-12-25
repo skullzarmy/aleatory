@@ -27,9 +27,10 @@ export function StampMintedLine({ stamp }: { stamp: MintStamp }) {
     if (address && stamp.artists.includes(address)) return null;
 
     const { day, seed, gold } = stamp;
-    let earned = `A stamp for Day ${day}.`;
-    if (progress?.collected.includes(day)) earned = `Day ${day} is on your stamp card.`;
-    else if (gold) earned = `Gold stamp: a Day ${day} piece, collected on Day ${day}.`;
+    const earned =
+        gold && !progress?.collected.includes(day)
+            ? `Gold stamp! You collected Day ${day} on Day ${day}.`
+            : `Day ${day} stamped!`;
     return (
         <div className="mt-3 flex items-center gap-4 rounded-md border border-genuary/40 bg-genuary-soft px-3 py-2.5 text-genuary-soft-foreground">
             <span className="block w-16 shrink-0 rounded-lg bg-[#15171b] p-1.5 sm:w-20">
@@ -45,16 +46,16 @@ export function StampMintedLine({ stamp }: { stamp: MintStamp }) {
                 <span className="block font-semibold">{earned}</span>
                 {progress && (
                     <span className="block">
-                        {daysStamped(progress, day)} of {GENUARY_DAYS} days on your stamp card.
+                        That&apos;s {daysStamped(progress, day)} of {GENUARY_DAYS} days.
                     </span>
                 )}
                 <Link
                     href={address ? `/genuary/stamps/${address}` : "/genuary/stamps"}
                     className="font-medium underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                    See your card
+                    See my card
                 </Link>
-                , where it settles within a few minutes.
+                <span className="mt-0.5 block text-xs">New stamps show up in a few minutes.</span>
             </p>
         </div>
     );

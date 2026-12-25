@@ -143,7 +143,7 @@ function Stage({
             <div className="absolute inset-0 flex items-center justify-center">
                 <div
                     role="img"
-                    aria-label={byline || "Loading the first piece"}
+                    aria-label={byline || "Loading"}
                     className="relative aspect-square w-[min(100vw,100dvh)] overflow-hidden"
                 >
                     {show.scenes.map((scene) => (
@@ -160,9 +160,7 @@ function Stage({
 
             {!shown && (
                 <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-white">
-                    {show.stalled
-                        ? "The chain is slow to answer. The show starts by itself once it does."
-                        : "Loading the first piece"}
+                    {show.stalled ? "Tezos is running slow. Your show will start soon." : "Loading"}
                 </p>
             )}
 
@@ -202,7 +200,7 @@ function Stage({
                                     href={`/generator/${shown.entry.address}`}
                                     className="mt-1 inline-block rounded text-sm underline underline-offset-4 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                                 >
-                                    Open the generator
+                                    See this piece&apos;s generator
                                 </Link>
                             </>
                         )}
@@ -212,11 +210,11 @@ function Stage({
                         aria-label="Theater controls"
                         className={`flex shrink-0 items-center gap-1 self-center rounded-full border border-white/25 bg-black/70 p-1 sm:self-end ${fade}`}
                     >
-                        <Control label="Previous piece" onClick={show.previous}>
+                        <Control label="Previous" onClick={show.previous}>
                             <ChevronLeft className="h-5 w-5" aria-hidden />
                         </Control>
                         <Control
-                            label={paused ? "Keep the show moving" : "Stay on this piece"}
+                            label={paused ? "Keep playing" : "Pause on this piece"}
                             onClick={show.togglePaused}
                         >
                             {paused ? (
@@ -225,7 +223,7 @@ function Stage({
                                 <Pause className="h-5 w-5" aria-hidden />
                             )}
                         </Control>
-                        <Control label="Next piece" onClick={show.next}>
+                        <Control label="Next" onClick={show.next}>
                             <ChevronRight className="h-5 w-5" aria-hidden />
                         </Control>
                         <Control
@@ -248,7 +246,7 @@ function Stage({
                             </Control>
                         )}
                         <DialogPrimitive.Close asChild>
-                            <Control label="Leave the theater">
+                            <Control label="Exit theater">
                                 <X className="h-5 w-5" aria-hidden />
                             </Control>
                         </DialogPrimitive.Close>
@@ -264,7 +262,14 @@ function Stage({
  * Artist code costs the viewer's processor and moves on its own, so it waits
  * for a press.
  */
-export function Theater({ entries }: { entries: readonly TheaterEntry[] }) {
+export function Theater({
+    entries,
+    ended,
+}: {
+    entries: readonly TheaterEntry[];
+    /** The event is over, and with it new entries. */
+    ended: boolean;
+}) {
     const [mode, setMode] = useState<"order" | "shuffle" | null>(null);
     const stageRef = useRef<HTMLDivElement>(null);
     const covers = entries.filter((e) => e.coverUrl).slice(0, 8);
@@ -291,7 +296,8 @@ export function Theater({ entries }: { entries: readonly TheaterEntry[] }) {
                 </div>
                 <div className="relative z-10 m-4 flex flex-col items-center gap-4 rounded-2xl border border-border bg-background p-6 text-center shadow-xl sm:p-8">
                     <p className="text-sm font-medium text-foreground">
-                        {entries.length} {entries.length === 1 ? "entry" : "entries"} in the show
+                        {entries.length} {entries.length === 1 ? "piece" : "pieces"}
+                        {ended ? "" : " and counting"}
                     </p>
                     <div className="flex flex-col gap-3 sm:flex-row">
                         <button
@@ -300,7 +306,7 @@ export function Theater({ entries }: { entries: readonly TheaterEntry[] }) {
                             className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-md bg-genuary px-6 py-3 text-base font-semibold text-genuary-foreground transition-opacity hover:opacity-90 ${FOCUS}`}
                         >
                             <Play className="h-5 w-5 fill-current" aria-hidden />
-                            Start the show
+                            Play
                         </button>
                         <button
                             type="button"

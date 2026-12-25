@@ -112,11 +112,11 @@ export interface WrappedHeadline {
 }
 
 /** Null for a wallet that sat the event out. */
-export function wrappedHeadline({ card, cup, streak }: Wrapped): WrappedHeadline | null {
+export function wrappedHeadline({ card, cup, made, streak }: Wrapped): WrappedHeadline | null {
     if (card.madeCount === GENUARY_DAYS) {
         return {
             figure: `${GENUARY_DAYS}`,
-            line: "days, and something made on every one",
+            line: `days.${made.entries === GENUARY_DAYS ? ` ${GENUARY_DAYS} pieces.` : ""} Every single one.`,
             saidBy: ["days", "streak", "made"],
         };
     }
@@ -143,6 +143,8 @@ export interface WrappedFact {
     readonly label: string;
     readonly value: string;
     readonly detail: string;
+    /** The detail as the wallet's own page says it to its owner. */
+    readonly ownDetail?: string;
 }
 
 /** Every fact worth its tile, in the order the page and the picture give them. */
@@ -165,7 +167,7 @@ export function wrappedFacts(
             key: "streak",
             label: "Longest streak",
             value: `${streak} days`,
-            detail: "Making or collecting on the day itself",
+            detail: "Showing up day after day",
         });
     }
     if (made.entries > 0) {
@@ -176,7 +178,7 @@ export function wrappedFacts(
             detail:
                 made.pieces > 0
                     ? `${plural(made.pieces, "piece")} collected by ${plural(made.collectors, "wallet")}`
-                    : "On chain for good",
+                    : "On Tezos forever",
         });
     }
     if (collected.pieces > 0) {
@@ -184,7 +186,7 @@ export function wrappedFacts(
             key: "collected",
             label: "Collected",
             value: plural(collected.pieces, "piece"),
-            detail: `From ${plural(collected.artists, "artist")}`,
+            detail: `By ${plural(collected.artists, "artist")}`,
         });
     }
     if (favorite && favoriteName) {
@@ -193,6 +195,7 @@ export function wrappedFacts(
             label: "Favorite artist",
             value: favoriteName,
             detail: `${plural(favorite.pieces, "piece")} collected`,
+            ownDetail: `You collected ${favorite.pieces} of their pieces`,
         });
     }
     if (cup) {

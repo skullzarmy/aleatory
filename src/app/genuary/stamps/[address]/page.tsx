@@ -27,7 +27,10 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
     if (!isAddress(address)) return { title: "Stamp card not found" };
     const label = (await resolveName(address).catch(() => null)) ?? shortAddress(address);
     const title = `${label}'s Genuary 2027 stamp card`;
-    const description = "31 days, two stamps a day, each drawn from the piece that earned it.";
+    const ended =
+        getGenuaryClockState(getGenuaryNow().getTime(), getGenuaryWindowStartIso()).phase ===
+        "after";
+    const description = `${ended ? title : `${label} is filling a Genuary 2027 stamp card`} on ${BRAND.name}. Two stamps a day, 31 days.`;
     return {
         title,
         description,
@@ -57,7 +60,7 @@ export default async function StampCardPage({ params }: { params: Params }) {
 
     const today = clock.phase === "live" ? clock.day : null;
     const ended = clock.phase === "after";
-    const { startDate, windowEndDate } = getCupWindowDates(windowStartIso);
+    const { startDate, windowEndDay } = getCupWindowDates(windowStartIso);
 
     return (
         <LastGood>
@@ -81,8 +84,8 @@ export default async function StampCardPage({ params }: { params: Params }) {
                             <OwnPageLink
                                 shown={address}
                                 path="/genuary/stamps"
-                                own="Open your card"
-                                start="Start your own card"
+                                own="Go to my card"
+                                start="Start my card"
                             />
                         </div>
                     </div>
@@ -98,19 +101,26 @@ export default async function StampCardPage({ params }: { params: Params }) {
 
                 {degraded && (
                     <p role="status" className="text-sm text-muted-foreground">
-                        The chain is slow to answer. New stamps appear here once it does.
+                        Tezos is running slow. New stamps will show up here soon.
                     </p>
                 )}
 
                 <div className={today === null ? "" : "grid gap-4 lg:grid-cols-2"}>
-                    <StampClaim card={card} opens={windowEndDate} ended={ended} />
-                    {today !== null && <StampGoals goals={stampGoals(card, today)} />}
+                    <StampClaim card={card} name={label} opens={windowEndDay} ended={ended} />
+                    {today !== null && (
+                        <StampGoals
+                            wallet={address}
+                            name={label}
+                            today={today}
+                            goals={stampGoals(card, today)}
+                        />
+                    )}
                 </div>
 
                 <section aria-label="The card" className="space-y-3">
                     {clock.phase === "before" && (
                         <p className="text-sm font-medium text-foreground">
-                            The first stamps land {startDate} at 00:00 UTC.
+                            First stamps drop {startDate} at 00:00 UTC.
                         </p>
                     )}
                     <StampSheet
@@ -130,7 +140,7 @@ export default async function StampCardPage({ params }: { params: Params }) {
                     </h2>
                     <ShareButtons
                         url={`${siteUrl()}/genuary/stamps/${address}`}
-                        text={`${label}'s Genuary 2027 stamp card on ${BRAND.name}: ${card.stampedDays} of ${GENUARY_DAYS} days, ${card.goldCount} gold`}
+                        text={`${label} has stamped ${card.stampedDays} of ${GENUARY_DAYS} days of Genuary on ${BRAND.name}${card.goldCount > 0 ? `, ${card.goldCount} of them gold` : ""}.`}
                         hashtags={["#genuary", "#genuary2027"]}
                     />
                 </section>

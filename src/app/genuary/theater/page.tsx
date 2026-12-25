@@ -10,8 +10,7 @@ import { getGenuaryNow, getGenuaryWindowStartIso } from "@/lib/genuary-store";
 
 export const dynamic = "force-dynamic";
 
-const DESCRIPTION =
-    "Every Genuary 2027 entry on Aleatory, running live, one after another. Put it on the big screen and let it play.";
+const DESCRIPTION = "Every Genuary 2027 piece, playing live on one big screen.";
 
 export const metadata: Metadata = {
     alternates: { canonical: "/genuary/theater" },
@@ -38,31 +37,32 @@ export default async function GenuaryTheaterPage() {
                     Genuary 2027
                 </p>
                 <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-5xl">
-                    Theater
+                    Genuary Theater
                 </h1>
                 <p className="max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                    Every Genuary entry, running live, one after another. Each turn is a fresh
-                    version nobody has seen before. Put it on the big screen and let it play.
+                    Every Genuary piece, live and full screen. Every time one plays, it&apos;s a
+                    version nobody has seen before.
                 </p>
             </header>
 
             {entries.length > 0 ? (
-                <Theater entries={entries} />
+                <Theater entries={entries} ended={clock.phase === "after"} />
             ) : (
                 <div className="rounded-2xl border border-dashed border-border bg-card-background p-8 text-center sm:p-12">
                     <p className="text-lg font-semibold text-foreground">
                         {clock.phase === "before"
-                            ? `Doors open ${getCupWindowDates(windowStartIso).startDate} at 00:00 UTC.`
-                            : "The first entry opens the show."}
+                            ? `The show starts ${getCupWindowDates(windowStartIso).startDate} at 00:00 UTC.`
+                            : "The show starts with the first piece."}
                     </p>
                     <p className="mt-2 text-sm text-muted-foreground">
-                        Entries take the stage as soon as they are published.{" "}
+                        Want yours up here?{" "}
                         <Link
                             href="/genuary#how-to-enter"
                             className="font-medium text-foreground underline underline-offset-4 hover:text-genuary"
                         >
-                            How to enter
+                            Enter Genuary
                         </Link>
+                        .
                     </p>
                 </div>
             )}

@@ -10,7 +10,7 @@ export function StampCardBand({
     opens,
     ended,
 }: {
-    /** The UTC date claiming opens, as `February 1, 2027`. */
+    /** The UTC date claiming opens, as `February 1`. */
     opens: string;
     ended: boolean;
 }) {
@@ -26,18 +26,20 @@ export function StampCardBand({
                         id="genuary-stamps-heading"
                         className="text-2xl font-semibold tracking-tight sm:text-3xl"
                     >
-                        {ended ? "Your month in stamps" : "Fill your stamp card"}
+                        {ended
+                            ? "Your card is almost ready"
+                            : "Two stamps a day. How many can you get?"}
                     </h2>
                     <p className="text-sm leading-relaxed text-[#d5d9e2] sm:text-base">
                         {ended
-                            ? `January's stamps are all in place. A card with ${STAMPS_TO_CLAIM} stamps or more becomes a collectible, claimed on the card's own page.`
-                            : `Two stamps a day: one for making, one for collecting. Past days stay open all month, and collecting on the day itself turns the stamp gold. With ${STAMPS_TO_CLAIM} stamps or more, your card becomes a collectible you can claim from ${opens}.`}
+                            ? `Got ${STAMPS_TO_CLAIM}+ stamps? Your free claim opens soon.`
+                            : `Make something, get a stamp. Collect something, get another. Collect it the same day and it turns gold. Get ${STAMPS_TO_CLAIM}+ stamps, then come back ${opens} for your free claim!`}
                     </p>
                     <Link
                         href="/genuary/stamps"
                         className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-[#ff6b47] px-5 py-2.5 text-sm font-semibold text-[#17181c] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#15171b]"
                     >
-                        See your card
+                        See my card
                     </Link>
                 </div>
                 <div aria-hidden className="flex items-center justify-center pb-2 pr-2">

@@ -50,6 +50,8 @@ export function getCupWindowDates(windowStartIso: string): {
     readonly lastDayDate: string;
     /** The date the event is over, at 00:00 UTC. */
     readonly windowEndDate: string;
+    /** The same date without its year, as `February 1`. */
+    readonly windowEndDay: string;
     readonly publishDate: string;
     readonly windowStartIso: string;
     readonly windowEndIso: string;
@@ -63,6 +65,7 @@ export function getCupWindowDates(windowStartIso: string): {
         startDate: formatUtcLongDate(normStart),
         lastDayDate: formatUtcLongDate(lastDayIso),
         windowEndDate: formatUtcLongDate(normEnd),
+        windowEndDay: formatUtcLongDate(normEnd).split(",")[0],
         publishDate: formatUtcLongDate(publishIso),
         windowStartIso: normStart,
         windowEndIso: normEnd,

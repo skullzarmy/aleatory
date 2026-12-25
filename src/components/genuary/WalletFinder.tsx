@@ -8,6 +8,9 @@ import { useWallet } from "@/context/WalletContext";
 const FOCUS =
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
+const NOT_FOUND = "We couldn't find that wallet. Try a tz address or a .tez name.";
+const FAILED = "Something went wrong. Try again.";
+
 /** Opens the connected wallet's page under `path`, or anybody's by address or .tez name. */
 export function WalletFinder({
     path,
@@ -36,14 +39,14 @@ export function WalletFinder({
             const res = await fetch(
                 `/api/genuary/participation?q=${encodeURIComponent(query.trim())}`,
             );
-            const body = (await res.json()) as { data?: { address?: string } };
+            const body = (await res.json()) as { reason?: string; data?: { address?: string } };
             if (body.data?.address) {
                 router.push(`${path}/${body.data.address}`);
                 return;
             }
-            setMessage("Enter a Tezos address or a .tez name that points to one.");
+            setMessage(body.reason ? NOT_FOUND : FAILED);
         } catch {
-            setMessage("Could not look that up right now. Try again.");
+            setMessage(FAILED);
         } finally {
             setBusy(false);
         }
@@ -72,7 +75,7 @@ export function WalletFinder({
                     htmlFor={`${id}-wallet`}
                     className="block text-sm font-semibold text-foreground"
                 >
-                    Look up any wallet
+                    Look up a wallet
                 </label>
                 <div className="flex flex-col gap-2.5 sm:flex-row">
                     <input

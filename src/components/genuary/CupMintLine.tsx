@@ -7,6 +7,7 @@ import { useLive } from "@/components/LiveRefresh";
 import { cupPreviewLine, cupSettledLine } from "@/lib/genuary-cup-copy";
 import type { CupMintEffect } from "@/lib/genuary-cup-projection";
 import type { OpenEntry } from "@/lib/genuary-cup-visibility";
+import { useStampProgress } from "./useStampProgress";
 
 async function fetchEffect(query: Record<string, string>): Promise<CupMintEffect | null> {
     try {
@@ -30,13 +31,19 @@ const LINK =
  */
 export function CupMintLine({
     generator,
+    artists,
     wallet,
     entry,
 }: {
     generator: string;
+    /** Artists of the entry, whose own pieces earn no Collected stamp. */
+    artists: readonly string[];
     wallet: string | null;
     entry: OpenEntry;
 }) {
+    const progress = useStampProgress(wallet);
+    const stamped =
+        wallet !== null && (artists.includes(wallet) || progress?.collected.includes(entry.day));
     const [line, setLine] = useState<string | null>(null);
     const latest = useRef(0);
 
@@ -63,18 +70,18 @@ export function CupMintLine({
             <div className="min-w-0 space-y-0.5">
                 {/* Two lines from the start, so the mint button below holds still when the place lands. */}
                 <p className="min-h-[2lh] text-sm font-semibold">
-                    {line ?? "Minting this counts toward the Collector's Cup."}
+                    {line ?? "Every piece you collect moves you up the Collector's Cup."}
                 </p>
                 <p className="text-xs">
                     <Link href="/genuary/cup" className={LINK}>
                         Collector&apos;s Cup
                     </Link>{" "}
-                    estimate from the latest count. Network fees count on top.
+                    estimate. Network fees count too.
                 </p>
                 <p className="text-xs">
-                    {entry.gold
-                        ? `Collected today, its Day ${entry.day} stamp is gold on your `
-                        : `It also fills Day ${entry.day} on your `}
+                    {stamped
+                        ? `Day ${entry.day} is already on your `
+                        : `You'll also get a ${entry.gold ? "gold " : ""}Day ${entry.day} stamp on your `}
                     <Link
                         href={wallet ? `/genuary/stamps/${wallet}` : "/genuary/stamps"}
                         className={LINK}
@@ -121,7 +128,7 @@ export function CupMintedLine({ generator, tokenId }: { generator: string; token
             <span>
                 {line}{" "}
                 <Link href="/genuary/cup" className={LINK}>
-                    See the leaderboard
+                    See the Collector&apos;s Cup
                 </Link>
             </span>
         </p>

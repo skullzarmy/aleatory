@@ -1,26 +1,33 @@
 /** What a stamp card is for: how stamps are earned, what comes next, and the claim. */
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { GENUARY_DAYS } from "@/lib/genuary";
 import {
     earnedStamps,
     STAMPS_TO_CLAIM,
     type StampCard,
     type StampGoal,
 } from "@/lib/genuary-stamps";
+import { ByViewer } from "./ByViewer";
 import { StampArt, StampSlot } from "./StampArt";
 
 const FOCUS =
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 const PANEL = "rounded-2xl border border-border bg-card-background";
 
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
 /** Where the card stands against the claim, and when to come back for it. */
 export function StampClaim({
     card,
+    name,
     opens,
     ended,
 }: {
     card: StampCard;
-    /** The UTC date claiming opens, as `February 1, 2027`. */
+    name: string;
+    /** The UTC date claiming opens, as `February 1`. */
     opens: string;
     ended: boolean;
 }) {
@@ -28,10 +35,32 @@ export function StampClaim({
     const stamps = earned.length;
     const left = STAMPS_TO_CLAIM - stamps;
     const ready = left <= 0;
-    let status = `${left} more ${left === 1 ? "stamp makes" : "stamps make"} this card ready to claim.`;
-    if (ready && ended) status = `All set, with ${stamps} stamps.`;
-    else if (ready) status = `All set for ${opens}, with ${stamps} stamps and counting.`;
-    else if (ended) status = `This card closed the month with ${stamps} of ${STAMPS_TO_CLAIM}.`;
+    const say = (own: string, others: string) => (
+        <ByViewer wallet={card.wallet} own={own} others={others} />
+    );
+
+    let body: ReactNode = `Get ${STAMPS_TO_CLAIM}+ stamps, then come back ${opens} for your free claim!`;
+    let status: ReactNode = `${plural(left, "more stamp")} to go`;
+    if (ended && ready) {
+        const soon = "Your free claim opens soon, right here on this page.";
+        body = say(
+            `You did it. ${soon}`,
+            `${name} did it. The free claim opens soon, right here on this page.`,
+        );
+        status = `${stamps} stamps. Nice work.`;
+    } else if (ended) {
+        body = say(
+            "Thanks for playing. Your stamps are here to stay.",
+            "These stamps are here to stay.",
+        );
+        const count = plural(stamps, "stamp");
+        status = say(`You finished with ${count}.`, `${name} finished with ${count}.`);
+    } else if (ready) {
+        status = say(
+            "You've got it. Every stamp from here makes your card better.",
+            `${name} has it. Every stamp from here makes the card better.`,
+        );
+    }
 
     return (
         <section
@@ -42,13 +71,12 @@ export function StampClaim({
                 id="stamp-claim-heading"
                 className="text-lg font-semibold tracking-tight text-foreground sm:text-xl"
             >
-                This card becomes a collectible
+                {ended && !ready ? "That's a wrap on January" : "Turn this card into an NFT"}
             </h2>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                {ended
-                    ? "The month is complete and every stamp is in place. Claiming happens right here on this page: one click, one per wallet."
-                    : `Come back on ${opens} at 00:00 UTC and claim it right here: one click, one per wallet, yours on chain with every stamp on it.`}
-            </p>
+            <p className="mt-2 text-base font-medium leading-relaxed text-foreground">{body}</p>
+            {!ended && (
+                <p className="mt-1 text-sm text-muted-foreground">Opens {opens} at 00:00 UTC.</p>
+            )}
             <div className="mt-auto pt-5">
                 <div
                     aria-hidden
@@ -69,7 +97,7 @@ export function StampClaim({
                 <p className="mt-2.5 text-sm font-semibold text-foreground">{status}</p>
                 {!ready && !ended && (
                     <p className="mt-0.5 text-sm text-muted-foreground">
-                        Any {STAMPS_TO_CLAIM} count, Made and Collected together.
+                        Made and Collected stamps both count.
                     </p>
                 )}
             </div>
@@ -77,35 +105,45 @@ export function StampClaim({
     );
 }
 
-const entries = (n: number) => `${n} ${n === 1 ? "entry" : "entries"}`;
-
-function goalCopy(goal: StampGoal): { title: string; text: string; href: string; link: string } {
+function goalCopy(
+    goal: StampGoal,
+    wallet: string,
+): { title: string; text: ReactNode; href: string; link: string } {
     const day = `Day ${goal.day}`;
     const dayHref = `/genuary?day=${goal.day}#day-section`;
     if (goal.kind === "made") {
         return {
-            title: `Make ${day}`,
-            text: "Publish an entry before 00:00 UTC for today's Made stamp.",
+            title: `Make something for ${day}`,
+            text: "Publish before 00:00 UTC to get today's stamp.",
             href: `/studio/new?genuary=${String(goal.day).padStart(2, "0")}`,
             link: "Open Studio",
         };
     }
     if (goal.kind === "gold") {
         return {
-            title: "Today's gold is open",
+            title: "Go for gold",
             text:
-                goal.entryCount > 0
-                    ? goal.entryCount === 1
-                        ? `Collect the first ${day} entry before 00:00 UTC.`
-                        : `Collect one of the ${entries(goal.entryCount)} for ${day} before 00:00 UTC.`
-                    : `Collect any ${day} entry before 00:00 UTC. New ones show up here as artists publish.`,
+                goal.entryCount === 1
+                    ? `Collect the first ${day} piece before 00:00 UTC.`
+                    : `Collect a ${day} piece before 00:00 UTC. ${
+                          goal.entryCount > 0
+                              ? `${goal.entryCount} to choose from.`
+                              : "The first ones are on the way."
+                      }`,
             href: dayHref,
             link: `See ${day}`,
         };
     }
+    const choice = `${day} has ${plural(goal.entryCount, "piece")} to choose from.`;
     return {
-        title: `${goal.daysOpen} past ${goal.daysOpen === 1 ? "day" : "days"} to fill`,
-        text: `${day} has ${entries(goal.entryCount)} to pick from, and counts all month.`,
+        title: "Missed a day? Go back for it.",
+        text: (
+            <ByViewer
+                wallet={wallet}
+                own={`You have ${plural(goal.daysOpen, "open day")}. ${choice}`}
+                others={choice}
+            />
+        ),
         href: dayHref,
         link: `See ${day}`,
     };
@@ -120,23 +158,38 @@ function GoalArt({ goal }: { goal: StampGoal }) {
 }
 
 /** The stamps within reach right now, the most pressing first. */
-export function StampGoals({ goals }: { goals: readonly StampGoal[] }) {
+export function StampGoals({
+    wallet,
+    name,
+    today,
+    goals,
+}: {
+    wallet: string;
+    name: string;
+    today: number;
+    goals: readonly StampGoal[];
+}) {
+    const next = today < GENUARY_DAYS ? `Day ${today + 1} opens at 00:00 UTC.` : "What a month.";
     return (
         <section aria-labelledby="stamp-goals-heading" className={`${PANEL} p-5 sm:p-6`}>
             <h2
                 id="stamp-goals-heading"
                 className="text-lg font-semibold tracking-tight text-foreground sm:text-xl"
             >
-                Next up
+                What&apos;s next
             </h2>
             {goals.length === 0 ? (
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                    Every stamp open today is on the card. A new day opens at 00:00 UTC.
+                    <ByViewer
+                        wallet={wallet}
+                        own={`You're all caught up. ${next}`}
+                        others={`${name} is all caught up. ${next}`}
+                    />
                 </p>
             ) : (
                 <ul className="mt-3 space-y-1">
                     {goals.map((goal) => {
-                        const { title, text, href, link } = goalCopy(goal);
+                        const { title, text, href, link } = goalCopy(goal, wallet);
                         return (
                             <li key={goal.kind}>
                                 <Link
@@ -169,7 +222,7 @@ export function StampGoals({ goals }: { goals: readonly StampGoal[] }) {
 }
 
 /** The dark backing a stamp is drawn for, at the size of a list row. */
-function GoalArtFrame({ children }: { children: React.ReactNode }) {
+function GoalArtFrame({ children }: { children: ReactNode }) {
     return <span className="block w-14 shrink-0 rounded-lg bg-[#15171b] p-1.5">{children}</span>;
 }
 
@@ -177,17 +230,17 @@ const LEGEND = [
     {
         art: { kind: "made", day: 1, seed: "legend-made" },
         title: "Made",
-        text: "Publish an entry on the day. Its seal is pressed over that day's corner.",
+        text: "Publish a Genuary piece on its day.",
     },
     {
         art: { kind: "collected", day: 14, seed: "legend-collected" },
         title: "Collected",
-        text: "Collect a piece another artist made for that day, any time in January. Mints, buys and accepted offers all count.",
+        text: "Collect another artist's piece from that day, any time in January.",
     },
     {
         art: { kind: "collected", day: 14, seed: "legend-gold", gold: true },
         title: "Gold",
-        text: "Collect it on the day itself, before 00:00 UTC.",
+        text: "Collect it on the day itself.",
     },
 ] as const;
 
@@ -199,7 +252,7 @@ export function StampLegend() {
                 id="stamp-legend-heading"
                 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
             >
-                Two stamps a day
+                How to get stamps
             </h2>
             <ul className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3">
                 {LEGEND.map((item) => (

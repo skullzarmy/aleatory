@@ -8,7 +8,7 @@ import { Avatar } from "@/components/account/Avatar";
 import { AutoList } from "@/components/feed/AutoGrid";
 import { useLive } from "@/components/LiveRefresh";
 import { TimeAgo } from "@/components/TimeAgo";
-import { ordinal } from "@/lib/genuary-cup-copy";
+import { behindText, ordinal, tez } from "@/lib/genuary-cup-copy";
 import type { CupFeedItem } from "@/lib/genuary-cup-feed";
 import { formatTezFixed, shortAddress } from "@/lib/utils";
 
@@ -29,18 +29,17 @@ function moveText(item: CupFeedItem): string {
     const place = ordinal(item.rankAfter);
     if (item.tookLead) {
         const from = item.tookLead.from;
-        if (from === null) return "First on the board.";
-        const lead = formatTezFixed(item.tookLead.byMutez);
-        const ahead = Number(lead) > 0 ? `, ${lead} ꜩ ahead` : "";
-        return `Took 1st from ${item.leadFromName ?? shortAddress(from)}${ahead}.`;
+        if (from === null) return "First on the board!";
+        const lead = tez(item.tookLead.byMutez);
+        const by = lead ? `, up by ${lead}` : "";
+        return `Took 1st place from ${item.leadFromName ?? shortAddress(from)}${by}!`;
     }
-    const behind = item.behindMutez === null ? "0" : formatTezFixed(item.behindMutez);
-    const gap = Number(behind) > 0 ? `, ${behind} ꜩ from ${ordinal(item.rankAfter - 1)}` : "";
-    if (item.rankBefore === null) return `Joins the board in ${place}${gap}.`;
+    const gap = behindText(item.rankAfter, item.behindMutez);
+    if (item.rankBefore === null) return `Joined in ${place}${gap}.`;
     if (item.rankAfter < item.rankBefore) {
-        return `Up from ${ordinal(item.rankBefore)} to ${place}${gap}.`;
+        return `Climbed from ${ordinal(item.rankBefore)} to ${place}${gap}.`;
     }
-    return item.rankAfter === 1 ? "Extends the lead." : `Holds ${place}${gap}.`;
+    return item.rankAfter === 1 ? "Pulling further ahead." : `Still in ${place}${gap}.`;
 }
 
 /** The place at a glance. The sentence beside it says the same in words. */
@@ -141,11 +140,12 @@ export function CupFeed({ initial, live }: { initial: readonly CupFeedItem[]; li
                     id="cup-feed-heading"
                     className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
                 >
-                    Play-by-play
+                    Live from the Cup
                 </h2>
                 {live && (
                     <button
                         type="button"
+                        aria-label={paused ? "Resume live updates" : "Pause live updates"}
                         onClick={() => setPaused(!paused)}
                         className={`inline-flex min-h-[44px] items-center gap-2 rounded-md border border-border bg-card-background px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent ${FOCUS}`}
                     >
@@ -154,15 +154,14 @@ export function CupFeed({ initial, live }: { initial: readonly CupFeedItem[]; li
                         ) : (
                             <Pause className="h-4 w-4" aria-hidden />
                         )}
-                        {paused ? "Resume updates" : "Pause updates"}
+                        {paused ? "Resume" : "Pause"}
                     </button>
                 )}
             </div>
 
             {items.length === 0 ? (
                 <p className="mt-4 rounded-xl border border-dashed border-border bg-card-background p-6 text-sm text-muted-foreground">
-                    Every counted mint, buy and lead change shows up here. The first Genuary collect
-                    opens the board.
+                    The race starts with the first Genuary piece collected. It could be yours.
                 </p>
             ) : (
                 <AutoList className="mt-4 space-y-2.5">
@@ -178,7 +177,7 @@ export function CupFeed({ initial, live }: { initial: readonly CupFeedItem[]; li
                     onClick={() => setShowAll(true)}
                     className={`mt-4 inline-flex min-h-[44px] items-center rounded-md border border-border bg-card-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent ${FOCUS}`}
                 >
-                    Show the latest {items.length}
+                    Show more
                 </button>
             )}
         </section>

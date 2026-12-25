@@ -15,17 +15,17 @@ export function WrappedBand() {
                         id="genuary-wrapped-heading"
                         className="text-2xl font-semibold tracking-tight sm:text-3xl"
                     >
-                        Genuary, wrapped
+                        Your Genuary Wrapped is here
                     </h2>
                     <p className="text-sm leading-relaxed text-[#d5d9e2] sm:text-base">
-                        Your days, your longest streak, the artist you kept coming back to and where
-                        you finished in the Collector&apos;s Cup, in one picture to share.
+                        See your streaks, your favorite artist and where you finished in the
+                        Collector&apos;s Cup.
                     </p>
                     <Link
                         href="/genuary/wrapped"
                         className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-[#ff6b47] px-5 py-2.5 text-sm font-semibold text-[#17181c] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#15171b]"
                     >
-                        See your month
+                        See my Wrapped
                     </Link>
                 </div>
                 <div

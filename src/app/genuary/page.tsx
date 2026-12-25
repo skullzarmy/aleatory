@@ -100,7 +100,7 @@ export default async function GenuaryPage({
     const showRules = GENUARY.showRules;
     const showCup = isCupVisible();
     const showGlobe = isGlobeSectionVisible(now.getTime());
-    const claimOpens = getCupWindowDates(windowStartIso).windowEndDate;
+    const claimOpens = getCupWindowDates(windowStartIso).windowEndDay;
 
     // Before Day 1 UTC: show the pre-event signage page with early prompts section.
     if (clock.phase === "before") {

@@ -70,7 +70,7 @@ function DayTile({
 
     let caption = date;
     if (collected) caption = collected.gold ? "Gold" : "Collected";
-    else if (standing === "today") caption = day.entryCount > 0 ? "Gold is open" : "Today";
+    else if (standing === "today") caption = day.entryCount > 0 ? "Go for gold" : "Today";
     else if (earnable) caption = entries(day.entryCount);
     else if (made) caption = "Made";
 

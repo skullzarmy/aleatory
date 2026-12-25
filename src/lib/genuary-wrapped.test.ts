@@ -159,7 +159,12 @@ test("the headline picks the rarest thing the month did", () => {
     const won = { standings: [standing(1, ALICE)], final: true };
     assert.equal(
         wrappedHeadline(month(ALICE, { entries: everyDay, ...won }))?.line,
-        "days, and something made on every one",
+        "days. 31 pieces. Every single one.",
+    );
+    assert.equal(
+        wrappedHeadline(month(ALICE, { entries: [...everyDay, entry("E31", 1, [ALICE])] }))?.line,
+        "days. Every single one.",
+        "with a second piece on a day, the count of pieces is another number",
     );
     const five = everyDay.slice(0, 5);
     assert.deepEqual(wrappedHeadline(month(ALICE, { entries: five, ...won })), {
@@ -190,7 +195,7 @@ test("facts say only what happened, in the singular when it happened once", () =
     assert.deepEqual(Object.keys(facts), ["days", "made", "collected", "cup"]);
     assert.equal(facts.made.value, "1 entry");
     assert.equal(facts.made.detail, "1 piece collected by 1 wallet");
-    assert.equal(facts.collected.detail, "From 1 artist");
+    assert.equal(facts.collected.detail, "By 1 artist");
     assert.equal(facts.cup.value, "2nd of 2");
     assert.equal(facts.cup.detail, "Final count on February 8, 2027");
     assert.deepEqual(wrappedFacts(month(ALICE, {}), names), []);

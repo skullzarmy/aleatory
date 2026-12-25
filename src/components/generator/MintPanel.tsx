@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useWallet } from "@/context/WalletContext";
-import { fetchMintedTokenId, OpRevertedError } from "@/lib/tzkt";
+import { creatorsFromStorage, fetchMintedTokenId, OpRevertedError } from "@/lib/tzkt";
 import { tzktLink } from "@/lib/config";
 import { formatTez, shortAddress } from "@/lib/utils";
 import { fetchGeneratorPreflight, type Generator } from "@/lib/generator";
@@ -237,6 +237,7 @@ export function MintPanel({
                     {openEntry && (
                         <CupMintLine
                             generator={generator.address}
+                            artists={creatorsFromStorage(generator.collab, generator.artist) ?? []}
                             wallet={address}
                             entry={openEntry}
                         />

@@ -2,15 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { WalletFinder } from "@/components/genuary/WalletFinder";
 import { BRAND } from "@/lib/config";
+import { getGenuaryClockState } from "@/lib/genuary";
 import { getCupWindowDates, isWrappedOpen } from "@/lib/genuary-cup-visibility";
 import { sampleStampCard } from "@/lib/genuary-stamps";
-import { getGenuaryWindowStartIso } from "@/lib/genuary-store";
+import { getGenuaryNow, getGenuaryWindowStartIso } from "@/lib/genuary-store";
 import { stampPile } from "@/lib/genuary-wrapped";
 
 export const dynamic = "force-dynamic";
 
-const DESCRIPTION =
-    "Every wallet's Genuary 2027 in one picture: days, longest streak, favorite artist and Collector's Cup finish.";
+const DESCRIPTION = "Your whole Genuary in one picture, ready to share.";
 
 export const metadata: Metadata = {
     alternates: { canonical: "/genuary/wrapped" },
@@ -26,7 +26,9 @@ export const metadata: Metadata = {
 
 export default function GenuaryWrappedPage() {
     const open = isWrappedOpen();
-    const opens = getCupWindowDates(getGenuaryWindowStartIso()).windowEndDate;
+    const windowStartIso = getGenuaryWindowStartIso();
+    const opens = getCupWindowDates(windowStartIso).windowEndDate;
+    const live = getGenuaryClockState(getGenuaryNow().getTime(), windowStartIso).phase === "live";
     return (
         <div className="mx-auto max-w-6xl space-y-12 px-4 py-10 sm:py-14">
             <div className="grid gap-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-end lg:gap-12">
@@ -35,32 +37,33 @@ export default function GenuaryWrappedPage() {
                         Genuary 2027
                     </p>
                     <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-5xl">
-                        Wrapped
+                        Genuary Wrapped
                     </h1>
                     <p className="text-base leading-relaxed text-foreground sm:text-lg">
-                        Your month in one picture: the days you showed up, your longest streak, the
-                        artist you kept coming back to and your Collector&apos;s Cup finish.
+                        Your streaks. Your favorite artist. Your Collector&apos;s Cup finish. Your
+                        whole January, in one picture made to share.
                     </p>
                 </header>
                 {open ? (
                     <WalletFinder
                         path="/genuary/wrapped"
-                        own="See your month"
-                        connectLabel="Connect to see your month"
+                        own="See my Wrapped"
+                        connectLabel="Connect to see my Wrapped"
                         open="Open"
                     />
                 ) : (
                     <div className="space-y-2 rounded-2xl border border-border bg-card-background p-5 sm:p-6">
                         <p className="text-lg font-semibold tracking-tight text-foreground">
-                            Opens {opens} at 00:00 UTC
+                            Yours drops {opens} at 00:00 UTC
                         </p>
                         <p className="text-sm leading-relaxed text-muted-foreground">
-                            Every day you make or collect goes in.{" "}
+                            Everything you make and collect {live ? "this month" : "in January"}{" "}
+                            goes in it. Follow along on your{" "}
                             <Link
                                 href="/genuary/stamps"
                                 className="font-semibold text-foreground underline underline-offset-4 hover:text-genuary"
                             >
-                                Follow it on your stamp card
+                                stamp card
                             </Link>
                             .
                         </p>
