@@ -172,8 +172,10 @@ class FakeTzkt {
             return new Response(null, { status: 204 });
         }
         if (path === "/v1/contracts/events") {
-            const wanted = q.get("contract.in")?.split(",") ?? [];
-            if (q.get("tag") !== "mint") return page([]);
+            const wanted = (q.get("contract.in") ?? q.get("contract") ?? "").split(",");
+            if (q.get("tag") !== "mint" || (q.get("payload.token_id") ?? "0") !== "0") {
+                return page([]);
+            }
             return page(
                 this.generators()
                     .filter((g) => wanted.includes(g.address))
@@ -194,7 +196,13 @@ class FakeTzkt {
         }
         if (path === "/v1/operations/transactions" && q.has("id.in")) {
             const ids = (q.get("id.in") ?? "").split(",").map(Number);
-            return page(ids.map((id) => ({ id, hash: operation(`mint ${id}`) })));
+            return page(
+                ids.map((id) => ({
+                    id,
+                    hash: operation(`mint ${id}`),
+                    timestamp: noon(id),
+                })),
+            );
         }
         return page([]);
     };
@@ -282,6 +290,21 @@ async function main() {
         site.resetRedisClientForTesting();
         Object.assign(chain, { head: END_LEVEL + 10, down: null }, over);
     };
+
+    await test("a mint is on its collector's card as soon as the chain has it", async () => {
+        fresh();
+        const generator = generatorOf(3);
+        assert.equal((await site.readStampCard(ALICE)).card.collectedCount, 0);
+        assert.equal(await site.stampMint(generator, "7"), null, "a token nobody has minted");
+        const minted = await site.stampMint(generator, "0");
+        assert.equal(minted?.wallet, ALICE);
+        assert.equal(minted?.earned, true);
+        assert.deepEqual(minted?.progress, { made: [], collected: [3] });
+        const { card } = await site.readStampCard(ALICE);
+        assert.equal(card.days[2].collected?.gold, true);
+        assert.equal(card.days[2].collected?.seed, operation("mint 3"));
+        assert.deepEqual(await site.walletCollects(ALICE), {}, "the record a claim reads waits");
+    });
 
     await test("claiming opens as the event ends, and only with a contract", async () => {
         fresh();
