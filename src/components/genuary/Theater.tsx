@@ -109,6 +109,9 @@ function Stage({ entries, shuffled }: { entries: readonly TheaterEntry[]; shuffl
     }
 
     const up = awake || paused || !shown;
+    const fade = `transition-opacity duration-300 motion-reduce:transition-none group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:opacity-100 ${
+        up ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+    }`;
     const byline = shown ? `${shown.entry.name} by ${shown.entry.artists.join(" and ")}` : "";
 
     return (
@@ -162,38 +165,43 @@ function Stage({ entries, shuffled }: { entries: readonly TheaterEntry[]; shuffl
             </p>
 
             <div
-                className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/85 to-transparent px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-16 text-white transition-opacity duration-300 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 motion-reduce:transition-none sm:px-6 ${
-                    up ? "opacity-100" : "pointer-events-none opacity-0"
-                }`}
                 onPointerMove={wake}
+                className="group pointer-events-none absolute inset-x-0 bottom-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-16 text-white sm:px-6"
             >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
-                    <div className="min-w-0">
+                <div
+                    aria-hidden
+                    className={`absolute inset-0 bg-gradient-to-t from-black via-black/85 to-transparent [@media(min-aspect-ratio:3/2)]:hidden ${fade}`}
+                />
+                <div className="relative flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
+                    {/* On a wide screen the credit stands beside the piece, so it stays up. */}
+                    <div
+                        className={`min-w-0 [@media(min-aspect-ratio:3/2)]:pointer-events-auto [@media(min-aspect-ratio:3/2)]:max-w-[calc((100vw-100dvh)/2-2.5rem)] [@media(min-aspect-ratio:3/2)]:opacity-100 ${fade}`}
+                    >
                         {shown && (
                             <>
                                 <p className="font-mono text-xs font-semibold uppercase tracking-wider text-white/85">
                                     Day {shown.entry.day}
                                     {shown.entry.theme ? ` · ${shown.entry.theme}` : ""}
                                 </p>
-                                <p className="mt-0.5 line-clamp-2 break-words text-lg font-semibold sm:text-2xl">
+                                <p className="mt-0.5 line-clamp-2 break-words text-lg font-semibold sm:text-2xl [@media(min-aspect-ratio:3/2)]:line-clamp-4">
                                     {shown.entry.name}
                                 </p>
-                                <p className="truncate text-sm text-white/85">
-                                    by {shown.entry.artists.join(" and ")} ·{" "}
-                                    <Link
-                                        href={`/generator/${shown.entry.address}`}
-                                        className="rounded underline underline-offset-4 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                                    >
-                                        Open the generator
-                                    </Link>
+                                <p className="break-words text-sm text-white/85">
+                                    by {shown.entry.artists.join(" and ")}
                                 </p>
+                                <Link
+                                    href={`/generator/${shown.entry.address}`}
+                                    className="mt-1 inline-block rounded text-sm underline underline-offset-4 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                                >
+                                    Open the generator
+                                </Link>
                             </>
                         )}
                     </div>
                     <div
                         role="toolbar"
                         aria-label="Theater controls"
-                        className="flex shrink-0 items-center gap-1 self-center rounded-full border border-white/25 bg-black/70 p-1 sm:self-end"
+                        className={`flex shrink-0 items-center gap-1 self-center rounded-full border border-white/25 bg-black/70 p-1 sm:self-end ${fade}`}
                     >
                         <Control label="Previous piece" onClick={show.previous}>
                             <ChevronLeft className="h-5 w-5" aria-hidden />
