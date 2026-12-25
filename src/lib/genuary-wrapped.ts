@@ -222,13 +222,17 @@ export function stampPile(card: StampCard, width: number, height: number): strin
     for (let c = 2; c <= stamps.length; c++) if (roomIn(c) > roomIn(columns)) columns = c;
     const cell = { w: width / columns, h: height / Math.ceil(stamps.length / columns) };
     const room = roomIn(columns);
+    // A big pile overlaps freely; in a small one every day and star can be read.
+    const crowd = Math.min(1, stamps.length / 20);
     const placed = stamps.map((stamp, i) => {
         const row = Math.floor(i / columns);
         // A short last row is centered under the ones above it.
         const inRow = Math.min(columns, stamps.length - row * columns);
         const nudge = (salt: string) =>
-            ((hashSeed(`${salt}:${stamp.kind}:${stamp.seed}`) % 1000) / 1000 - 0.5) * room * 0.16;
-        const size = room * (stamp.kind === "made" ? 0.92 : 1.1);
+            ((hashSeed(`${salt}:${stamp.kind}:${stamp.seed}`) % 1000) / 1000 - 0.5) *
+            room *
+            (0.05 + 0.11 * crowd);
+        const size = room * (stamp.kind === "made" ? 0.92 : 0.94 + 0.16 * crowd);
         return {
             stamp,
             size,
