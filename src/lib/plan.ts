@@ -27,6 +27,13 @@
 export const MAX_INLINE_CODE_BYTES = 32_768 - 6_000;
 
 /**
+ * The largest source, decoded, that the site or the render provider will open.
+ * gzip packs about a thousand to one, so storage of any size can unpack to far
+ * more than either has memory for.
+ */
+export const MAX_GENERATOR_BYTES = 5 * 1024 * 1024;
+
+/**
  * One chunk of a walked generator. The same ceiling applies, less room for the
  * call around the bytes, which is far smaller than a deploy's: an entrypoint
  * name, a contract address and the signature.

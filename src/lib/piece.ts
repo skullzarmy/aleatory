@@ -9,14 +9,15 @@ import {
     fetchToken,
     fetchOwner,
     fetchMintOperation,
-    fetchStorage,
     fetchGeneratorMeta,
     type TokenMetadata,
     type GeneratorMeta,
 } from "./tzkt";
 import { fetchProvider } from "./providers";
+import { fetchGeneratorStorage } from "./router";
 import { cacheWrap } from "./cache";
 import { normalizeCollab } from "./collab";
+import { MAX_GENERATOR_BYTES } from "./plan";
 import {
     bytesToString,
     convertIpfsToGatewayUrl,
@@ -47,10 +48,7 @@ export interface Piece {
     name: string;
     description?: string;
     generatorName?: string;
-    /**
-     * Who the generator credits. One name for a solo generator, and the
-     * minter as a last resort when the generator's storage cannot be read.
-     */
+    /** Who the generator credits. One name for a solo generator. */
     artists: string[];
     owner?: string;
     /** The buy operation hash. This is the seed. */
@@ -84,7 +82,8 @@ export interface Piece {
 
 /**
  * The generator, decoded, from contract storage. `identity` is the normal case;
- * `gzip` is for a generator that would not otherwise fit one operation.
+ * `gzip` is for a generator that would not otherwise fit one operation, and the
+ * size it unpacks to is whatever its author wrote, so it is read up to a ceiling.
  */
 export async function decodeCode(hex: string, encoding: string): Promise<string> {
     const clean = hex.replace(/^0x/, "");
@@ -97,7 +96,25 @@ export async function decodeCode(hex: string, encoding: string): Promise<string>
     const stream = new Blob([bytes as unknown as BlobPart])
         .stream()
         .pipeThrough(new DecompressionStream("gzip"));
-    return await new Response(stream).text();
+    return readText(stream, MAX_GENERATOR_BYTES);
+}
+
+/** A stream as text, given up on once it passes `max` bytes. */
+async function readText(stream: ReadableStream<Uint8Array>, max: number): Promise<string> {
+    const reader = stream.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    let bytes = 0;
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return text + decoder.decode();
+        bytes += value.byteLength;
+        if (bytes > max) {
+            await reader.cancel().catch(() => {});
+            throw new Error(`the source unpacks past ${max} bytes`);
+        }
+        text += decoder.decode(value, { stream: true });
+    }
 }
 
 /** ALEATORY-001 §9.2, the check a viewer makes for the same reason a renderer does. */
@@ -119,8 +136,8 @@ export function renderUrl(codeUri: string, seed?: string, params?: string): stri
 }
 
 /**
- * Null when the indexer has no such token. Throws when a read the page cannot
- * stand without fails: the mint operation holds the seed and storage holds the
+ * Null when the indexer has no such token, or its contract is not a generator
+ * our factories made. Throws when a read the page cannot stand without fails: the mint operation holds the seed and storage holds the
  * code, and a null for either reads as a piece still arriving.
  */
 export async function fetchPiece(contract: string, tokenId: string): Promise<Piece | null> {
@@ -143,9 +160,10 @@ async function fetchPieceLive(contract: string, tokenId: string): Promise<Piece 
     const [owner, mint, storage, generatorMeta] = await Promise.all([
         fetchOwner(contract, tokenId).catch(() => null),
         fetchMintOperation(contract, tokenId),
-        fetchStorage<GeneratorStorage>(contract),
+        fetchGeneratorStorage<GeneratorStorage>(contract),
         fetchGeneratorMeta(contract).catch((): GeneratorMeta => ({})),
     ]);
+    if (!storage) return null;
 
     // The token's own metadata pointer, off chain state, which is what decides
     // whether a piece has been rendered. The provider's queue rule is the same
@@ -153,7 +171,7 @@ async function fetchPieceLive(contract: string, tokenId: string): Promise<Piece 
     const tokenUri = (await fetchTokenUris(contract).catch(() => new Map<string, string>())).get(
         tokenId,
     );
-    const pendingDoc = storage ? bytesToString(storage.art.pending_metadata) : "";
+    const pendingDoc = bytesToString(storage.art.pending_metadata);
     const isRenderedOnChain = Boolean(tokenUri && pendingDoc && tokenUri !== pendingDoc);
 
     let m = token.metadata;
@@ -176,17 +194,13 @@ async function fetchPieceLive(contract: string, tokenId: string): Promise<Piece 
     }
     // sp.string on chain, so it needs no decoding. `pending_metadata` below is
     // sp.bytes and does.
-    const codeUri = storage ? storage.art.code_uri : "";
-    const code = storage
-        ? await decodeCode(storage.art.code, storage.art.code_encoding).catch(() => "")
-        : "";
+    const codeUri = storage.art.code_uri;
+    const code = await decodeCode(storage.art.code, storage.art.code_encoding).catch(() => "");
 
-    const royalties = storage
-        ? Object.entries(storage.art.royalties).map(([address, bps]) => ({
-              address,
-              bps: parseInt(String(bps), 10),
-          }))
-        : [];
+    const royalties = Object.entries(storage.art.royalties).map(([address, bps]) => ({
+        address,
+        bps: parseInt(String(bps), 10),
+    }));
 
     const isRendered = isRenderedOnChain && Boolean(m?.aleaProvider);
     // A pending document carries the generator's cover as its displayUri.
@@ -227,9 +241,7 @@ async function fetchPieceLive(contract: string, tokenId: string): Promise<Piece 
         name,
         description: m?.description,
         generatorName,
-        artists: storage
-            ? normalizeCollab(storage).collab.confirmed
-            : [token.firstMinter?.address].filter((a): a is string => Boolean(a)),
+        artists: normalizeCollab(storage).collab.confirmed,
         owner: owner ?? undefined,
         seed: mint?.hash,
         mintedAt: mint?.timestamp ?? token.firstTime,
@@ -239,10 +251,10 @@ async function fetchPieceLive(contract: string, tokenId: string): Promise<Piece 
         params: mint?.params || m?.aleaParams,
         code,
         codeUri,
-        codeHash: storage?.art.code_hash ?? "",
-        codeVerified: await sourceMatches(code, storage?.art.code_hash ?? ""),
-        editionSize: storage ? parseInt(storage.sale.edition_size, 10) : 0,
-        minted: storage ? parseInt(storage.next_token_id, 10) : 0,
+        codeHash: storage.art.code_hash ?? "",
+        codeVerified: await sourceMatches(code, storage.art.code_hash ?? ""),
+        editionSize: parseInt(storage.sale.edition_size, 10),
+        minted: parseInt(storage.next_token_id, 10),
         imageUrl: display ? ipfsImageUrl(display) : undefined,
         provider: m?.aleaProvider,
         providerName,
