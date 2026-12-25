@@ -36,7 +36,7 @@ import {
 import { fetchGenuaryEntries, type GenuaryChainEntry } from "@/lib/genuary-chain";
 import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
 import { activeCupWinner } from "@/lib/genuary-cup-core.mjs";
-import { getCupWindowDates, isCupVisible } from "@/lib/genuary-cup-visibility";
+import { cupRace, getCupWindowDates, isCupVisible } from "@/lib/genuary-cup-visibility";
 import {
     getAllDrawResults,
     getAllPayouts,
@@ -102,6 +102,7 @@ export default async function GenuaryPage({
     const showCup = isCupVisible();
     const showGlobe = isGlobeSectionVisible(now.getTime());
     const claimOpens = getCupWindowDates(windowStartIso).windowEndDay;
+    const race = cupRace(now.getTime(), windowStartIso);
 
     // Before Day 1 UTC: show the pre-event signage page with early prompts section.
     if (clock.phase === "before") {
@@ -135,6 +136,7 @@ export default async function GenuaryPage({
                                 count={cupState.data}
                                 finalResult={cupState.finalResult}
                                 nameMap={cupNameMap}
+                                race={race}
                             />
                         ) : null
                     }
@@ -277,6 +279,7 @@ export default async function GenuaryPage({
                     count={cupState.data}
                     finalResult={cupState.finalResult}
                     nameMap={cupNameMap}
+                    live={race.live}
                 />
             )}
 
@@ -600,6 +603,7 @@ export default async function GenuaryPage({
                             count={cupState.data}
                             finalResult={cupState.finalResult}
                             nameMap={cupNameMap}
+                            race={race}
                         />
                     ) : null
                 }

@@ -13,6 +13,23 @@ export function isCupOpen(): boolean {
     return isCupVisible() && clock.phase === "live";
 }
 
+/** Where the Cup stands against the clock. */
+export interface CupRace {
+    readonly live: boolean;
+    /** How long there is to win it, or null once it is over. */
+    readonly note: string | null;
+}
+
+export function cupRace(nowMs: number, windowStartIso: string): CupRace {
+    const { startDate, windowEndIso } = getCupWindowDates(windowStartIso);
+    const clock = getGenuaryClockState(nowMs, windowStartIso);
+    if (clock.phase === "before") return { live: false, note: `Starts ${startDate.split(",")[0]}` };
+    if (clock.phase === "after") return { live: false, note: null };
+    // Days turn at 00:00 UTC, so the last one is the day that says so.
+    const days = Math.ceil((Date.parse(windowEndIso) - nowMs) / 86_400_000);
+    return { live: true, note: days <= 1 ? "Ends today!" : `${days} days left` };
+}
+
 /** A Genuary entry while its mints count, for the lines beside a Mint button. */
 export interface OpenEntry {
     readonly day: number;

@@ -12,7 +12,7 @@ import {
     type CupGeneratorInput,
     type CupRawTransaction,
 } from "./genuary-cup-core.mjs";
-import { cupPreviewLine, cupSettledLine, ordinal } from "./genuary-cup-copy";
+import { type CupLine, cupPreviewLine, cupSettledLine, ordinal } from "./genuary-cup-copy";
 import { cupFeed } from "./genuary-cup-feed";
 import { cupMintEffect, cupPlace, type CupMintEffect } from "./genuary-cup-projection";
 import { createPrng } from "./genuary-art";
@@ -72,81 +72,67 @@ function effect(
     });
 }
 
-const preview = (e: CupMintEffect | null, connected = true) => e && cupPreviewLine(e, connected);
-const settled = (e: CupMintEffect | null) => e && cupSettledLine(e);
+const said = (cup: CupLine | null) => cup && [cup.line, cup.under].filter(Boolean).join(" ");
+const preview = (e: CupMintEffect | null) => said(e && cupPreviewLine(e));
+const settled = (e: CupMintEffect | null) => said(e && cupSettledLine(e));
 
 console.log("\nCollector's Cup on the mint panel\n");
 
-test("an empty board: anybody's first mint takes 1st, with no margin to name", () => {
-    const e = effect([], mint(ALICE, 5));
-    assert.equal(preview(e), "Collect this to take 1st place.");
-    assert.equal(settled(e), "You just took 1st place!");
-    assert.equal(preview(effect([], mint("", 5)), false), "Collect this and you're in 1st place.");
+test("a mint that takes the lead says so, on an empty board and past a leader", () => {
+    for (const [e, under] of [
+        [effect([], mint(ALICE, 5)), ""],
+        [effect([], mint("", 5)), ""],
+        [
+            effect([mint(BOB, 5), mint(ALICE, 2)], mint(ALICE, 5)),
+            " 2nd is only 2.00 tez behind you.",
+        ],
+    ] as const) {
+        assert.equal(preview(e), "Mint this and take the lead!");
+        assert.equal(settled(e), `You're winning the 400 tez!${under}`);
+    }
 });
 
-test("a mint that passes the leader names the margin", () => {
-    const e = effect([mint(BOB, 5), mint(ALICE, 2)], mint(ALICE, 5));
-    assert.equal(preview(e), "Collect this to take 1st place. You'd lead by 2.00 ꜩ.");
+test("the leader is never told they would take the lead they hold", () => {
+    const e = effect([mint(ALICE, 5), mint(BOB, 1)], mint(ALICE, 5));
+    assert.equal(preview(e), "You're winning! Mint this and pull further ahead.");
+    assert.equal(settled(e), "Still winning the 400 tez! 2nd is only 9.00 tez behind you.");
     assert.equal(
-        settled(e),
-        "You just took 1st place! You lead by 2.00 ꜩ.",
-        "and says so once it has landed",
-    );
-});
-
-test("the leader sees the lead grow, alone on the board or not", () => {
-    assert.equal(
-        preview(effect([mint(ALICE, 5), mint(BOB, 1)], mint(ALICE, 5))),
-        "You're in 1st! Collect this to lead by 9.00 ꜩ.",
-    );
-    assert.equal(
-        preview(effect([mint(ALICE, 5)], mint(ALICE, 5))),
-        "You're in 1st! Collect this to stay there.",
-    );
-    assert.equal(
-        settled(effect([mint(ALICE, 5), mint(BOB, 1)], mint(ALICE, 5))),
-        "Still in 1st! You lead by 9.00 ꜩ.",
+        settled(effect([mint(ALICE, 5)], mint(ALICE, 5))),
+        "Still winning the 400 tez!",
+        "with nobody behind there is no gap to name",
     );
 });
 
-test("climbing, joining and holding each say where and how far", () => {
+test("climbing, joining and holding each say what the mint does", () => {
     const board = [mint(BOB, 20), mint(CAROL, 10), mint(ALICE, 1), mint(ADMIN, 5)];
-    assert.equal(
-        preview(effect(board, mint(ALICE, 6))),
-        "Collect this to climb from 4th to 3rd, just 3.00 ꜩ behind 2nd.",
-    );
-    assert.equal(
-        settled(effect(board, mint(ALICE, 6))),
-        "You jumped from 4th to 3rd! 3.00 ꜩ to 2nd.",
-    );
-    assert.equal(
-        preview(effect(board, mint(ALICE, 1))),
-        "You're in 4th. Collect this to get within 3.00 ꜩ of 3rd.",
-    );
-    assert.equal(settled(effect(board, mint(ALICE, 1))), "You're in 4th, just 3.00 ꜩ behind 3rd.");
+    const climb = effect(board, mint(ALICE, 6));
+    assert.equal(preview(climb), "Mint this and steal 3rd place!");
+    assert.equal(settled(climb), "You just stole 3rd place! 3.01 more tez and 2nd is yours.");
+    const hold = effect(board, mint(ALICE, 1));
+    assert.equal(preview(hold), "4.01 more tez steals 3rd place!");
+    assert.equal(settled(hold), "You're in the race at 4th! 3.01 more tez and 3rd is yours.");
     const newcomer = "tz1KqTpEZ7Yob7QbPE4Hy4Wo8fHG8LhKxZSx";
-    assert.equal(
-        preview(effect(board, mint(newcomer, 3))),
-        "Collect this to jump in at 4th, just 2.00 ꜩ behind 3rd.",
-    );
-    assert.equal(
-        settled(effect(board, mint(newcomer, 3))),
-        "You're on the board in 4th, just 2.00 ꜩ behind 3rd.",
-    );
-    assert.equal(
-        preview(effect(board, mint("", 3)), false),
-        "Collect this and you're in 4th place, just 2.00 ꜩ behind 3rd.",
-    );
+    for (const wallet of [newcomer, ""]) {
+        const joins = effect(board, mint(wallet, 3));
+        assert.equal(preview(joins), "Mint this and you're in the race at 4th!");
+        assert.equal(settled(joins), "You're in the race at 4th! 2.01 more tez and 3rd is yours.");
+    }
 });
 
-test("a tie leaves the earlier collector ahead, and never reads as taking 1st", () => {
-    const e = effect([mint(BOB, 5)], mint(ALICE, 5));
-    assert.equal(e?.counts && e.after.rank, 2);
-    assert.equal(preview(e), "Collect this to jump in at 2nd.");
-    assert.equal(
-        preview(effect([mint(BOB, 5), mint(ALICE, 2)], mint(ALICE, 3))),
-        "You're in 2nd. Collect this to tie 1st.",
-    );
+test("the amount that takes the next place really takes it, from a tie as well", () => {
+    const amount = (text: string | null) => Number(text?.match(/([\d.]+) more tez/)?.[1]);
+    const board = [mint(BOB, 5)];
+    const tied = effect(board, mint(ALICE, 5));
+    assert.equal(tied?.counts && tied.after.rank, 2);
+    assert.equal(settled(tied), "You're in the race at 2nd! 0.01 more tez and 1st is yours.");
+    for (const spent of [5, 4.995, 4.994999, 4.46, 1]) {
+        const first = mint(ALICE, spent);
+        const after = amount(settled(effect(board, first)));
+        const before = amount(preview(effect([...board, first], mint(ALICE, 0))));
+        assert.equal(before, after, "the same gap, seen from either side of the mint");
+        const then = effect([...board, first], mint(ALICE, after));
+        assert.equal(then?.counts && then.after.rank, 1, `${spent} and ${after}`);
+    }
 });
 
 test("a collector's own generator is outside their total, by credit or by admin role", () => {

@@ -1,21 +1,13 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
-import { genuaryDayDate } from "@/lib/genuary";
 import type { StampCard, StampDay } from "@/lib/genuary-stamps";
+import { ALBUM, ALBUM_FOCUS } from "./album";
 import { StampArt, StampSlot } from "./StampArt";
 
-/** The sheet is dark in both themes, so its focus ring is its own. */
-const FOCUS =
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#15171b]";
 const LIFT = "transition-transform duration-200 motion-safe:hover:-translate-y-0.5";
 /** A stamp comes down onto the sheet, one after another. */
 const PRESS =
     "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-125 motion-safe:fill-mode-backwards motion-safe:duration-300";
-
-function shortDate(windowStartIso: string, day: number): string {
-    const { monthShort, date } = genuaryDayDate(day, windowStartIso);
-    return `${monthShort} ${date}`;
-}
 
 /** Where a day stands against the clock, for a stamp it does not have yet. */
 type Standing = "today" | "open" | "waiting";
@@ -41,7 +33,12 @@ function Place({
         </>
     );
     return href ? (
-        <Link href={href} title={label} className={`${className} ${LIFT} ${FOCUS}`} style={style}>
+        <Link
+            href={href}
+            title={label}
+            className={`${className} ${LIFT} ${ALBUM_FOCUS}`}
+            style={style}
+        >
             {inside}
         </Link>
     ) : (
@@ -51,28 +48,23 @@ function Place({
     );
 }
 
-const entries = (n: number) => `${n} ${n === 1 ? "entry" : "entries"}`;
+const pieces = (n: number) => `${n} ${n === 1 ? "piece" : "pieces"}`;
 
 function DayTile({
     day,
     standing,
-    date,
     linked,
 }: {
     day: StampDay;
     standing: Standing;
-    date: string;
     linked: boolean;
 }) {
     const { made, collected } = day;
     const delay = { animationDelay: `${day.day * 22}ms` };
     const earnable = standing !== "waiting" && day.entryCount > 0;
 
-    let caption = date;
-    if (collected) caption = collected.gold ? "Gold" : "Collected";
-    else if (standing === "today") caption = day.entryCount > 0 ? "Go for gold" : "Today";
-    else if (earnable) caption = entries(day.entryCount);
-    else if (made) caption = "Made";
+    // A stamp speaks for itself, and so does a day with nothing to do yet.
+    const caption = !earnable || collected ? "" : standing === "today" ? "Earn gold" : "Earn it";
 
     return (
         <li className="min-w-0">
@@ -98,8 +90,10 @@ function DayTile({
                         href={earnable ? `/genuary?day=${day.day}#day-section` : null}
                         label={
                             earnable
-                                ? `Collected stamp open: ${entries(day.entryCount)} to pick from`
-                                : "Collected stamp open"
+                                ? `${caption}: ${pieces(day.entryCount)} to pick from`
+                                : standing === "today"
+                                  ? "Today"
+                                  : "No stamp yet"
                         }
                         className="block rounded-sm"
                     >
@@ -119,10 +113,8 @@ function DayTile({
             </div>
             <p
                 aria-hidden
-                className={`mt-2 truncate text-center text-[11px] leading-4 sm:text-xs ${
-                    standing === "today" && !collected
-                        ? "font-semibold text-[#ffb8a3]"
-                        : "text-[#c3c8d4]"
+                className={`mt-2 h-4 truncate text-center text-xs font-semibold leading-4 sm:text-sm ${
+                    standing === "today" ? "text-[#ffb8a3]" : "text-white"
                 }`}
             >
                 {caption}
@@ -154,14 +146,12 @@ export function StampSheet({
     card,
     today,
     ended,
-    windowStartIso,
     sample = false,
 }: {
     card: StampCard;
     /** The live event day, or null outside the event. */
     today: number | null;
     ended: boolean;
-    windowStartIso: string;
     /** An example, drawn as one picture with nothing to press. */
     sample?: boolean;
 }) {
@@ -177,7 +167,7 @@ export function StampSheet({
                     ? "A sample of a finished stamp card: 31 stamps, some of them gold, with seals pressed over the corners"
                     : undefined
             }
-            className="rounded-2xl border border-white/20 bg-[#15171b] p-4 shadow-xl sm:p-6 lg:p-8"
+            className={`rounded-2xl p-4 shadow-xl sm:p-6 lg:p-8 ${ALBUM}`}
         >
             <div
                 aria-hidden={sample || undefined}
@@ -189,7 +179,6 @@ export function StampSheet({
                             key={day.day}
                             day={day}
                             standing={ended ? "waiting" : standing(day.day)}
-                            date={shortDate(windowStartIso, day.day)}
                             linked={!sample}
                         />
                     ))}

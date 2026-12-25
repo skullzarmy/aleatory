@@ -64,6 +64,8 @@ export default async function Image({ params }: { params: Promise<{ address: str
     const width = COLUMNS * CELL.width;
     const height = Math.ceil(days.length / COLUMNS) * CELL.height;
     const label = name ?? shortAddress(address);
+    const stamps = read ? read.card.madeCount + read.card.collectedCount : 0;
+    const gold = read?.card.goldCount ?? 0;
 
     return new ImageResponse(
         <div
@@ -107,8 +109,8 @@ export default async function Image({ params }: { params: Promise<{ address: str
             )}
             <div style={{ display: "flex", fontSize: 28, color: "#d4d4d8" }}>
                 {read
-                    ? `${read.card.stampedDays} of ${days.length} days · ${read.card.madeCount} made · ${read.card.collectedCount} collected · ${read.card.goldCount} gold`
-                    : "31 days, two stamps a day"}
+                    ? `${stamps} ${stamps === 1 ? "stamp" : "stamps"}${gold > 0 ? `, ${gold} gold` : ""}`
+                    : "Genuary 2027 stamp card"}
             </div>
         </div>,
         size,

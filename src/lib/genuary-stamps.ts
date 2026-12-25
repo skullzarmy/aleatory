@@ -10,8 +10,7 @@ import { GENUARY_DAYS } from "./genuary";
 import { genuaryEntryDayCore } from "./genuary-draw-core.mjs";
 import type { Collect } from "./genuary-stamp-ledger";
 
-/** Stamps a card needs to be claimed as a collectible once the event is over. */
-export const STAMPS_TO_CLAIM = 7;
+export { STAMPS_TO_CLAIM } from "./genuary-stamp-progress";
 
 export interface StampEntry {
     readonly address: string;
@@ -137,37 +136,24 @@ export function earnedStamps(card: StampCard): EarnedStamp[] {
     ]);
 }
 
-/** The next stamps a card can earn today, the most pressing first. */
-export type StampGoal =
-    | { readonly kind: "gold"; readonly day: number; readonly entryCount: number }
-    | { readonly kind: "made"; readonly day: number }
-    | {
-          readonly kind: "fill";
-          /** The unfilled past day with the most to pick from. */
-          readonly day: number;
-          readonly entryCount: number;
-          readonly daysOpen: number;
-      };
+/** What a card's owner can do for it today. */
+export interface StampMoves {
+    /** Today's gold stamp: on the card, there to collect, or waiting for somebody's first piece. */
+    readonly gold: "stamped" | "open" | "waiting";
+    /** Nothing made for today yet. */
+    readonly make: boolean;
+    /** The latest day gone by without a Collected stamp that has pieces to pick from. */
+    readonly missed: number | null;
+}
 
-export function stampGoals(card: StampCard, today: number): StampGoal[] {
-    const goals: StampGoal[] = [];
+export function stampMoves(card: StampCard, today: number): StampMoves {
     const now = card.days[today - 1];
-    if (now && !now.collected) {
-        goals.push({ kind: "gold", day: today, entryCount: now.entryCount });
-    }
-    if (now && !now.made) goals.push({ kind: "made", day: today });
-
-    const open = card.days.filter((d) => d.day < today && !d.collected && d.entryCount > 0);
-    if (open.length > 0) {
-        const richest = open.reduce((a, b) => (b.entryCount > a.entryCount ? b : a));
-        goals.push({
-            kind: "fill",
-            day: richest.day,
-            entryCount: richest.entryCount,
-            daysOpen: open.length,
-        });
-    }
-    return goals;
+    const missed = card.days.findLast((d) => d.day < today && !d.collected && d.entryCount > 0);
+    return {
+        gold: now?.collected ? "stamped" : now?.entryCount ? "open" : "waiting",
+        make: !now?.made,
+        missed: missed?.day ?? null,
+    };
 }
 
 /** A finished card to show what a month of stamps looks like. No wallet's card. */

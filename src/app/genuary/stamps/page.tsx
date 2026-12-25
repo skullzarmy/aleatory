@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { ALBUM, STAMP_GAME } from "@/components/genuary/album";
 import { ClaimLine } from "@/components/genuary/ClaimLine";
-import { StampLegend } from "@/components/genuary/StampGuide";
 import { StampSheet } from "@/components/genuary/StampSheet";
+import { StampTrio } from "@/components/genuary/StampTrio";
 import { WalletFinder } from "@/components/genuary/WalletFinder";
 import { BRAND } from "@/lib/config";
 import { getGenuaryClockState } from "@/lib/genuary";
@@ -12,7 +13,7 @@ import { getGenuaryNow, getGenuaryWindowStartIso } from "@/lib/genuary-store";
 
 export const dynamic = "force-dynamic";
 
-const DESCRIPTION = "Make art. Collect art. Fill your card. 31 days of Genuary, two stamps a day.";
+const DESCRIPTION = STAMP_GAME;
 
 export const metadata: Metadata = {
     alternates: { canonical: "/genuary/stamps" },
@@ -33,45 +34,50 @@ export default function GenuaryStampsPage() {
     const claiming = claimsAreOpen();
     return (
         <div className="mx-auto max-w-6xl space-y-12 px-4 py-10 sm:py-14">
-            <div className="grid gap-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-end lg:gap-12">
-                <header className="space-y-4">
-                    <p className="font-mono text-xs font-semibold uppercase tracking-widest text-genuary">
-                        Genuary 2027
-                    </p>
-                    <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-5xl">
-                        Fill your stamp card
-                    </h1>
-                    <p className="text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
-                        Make something, get a stamp. Collect something, get another. Every stamp is
-                        drawn from the art behind it, so no two cards look alike.
-                    </p>
-                    <p className="text-pretty text-base font-semibold leading-relaxed text-foreground sm:text-lg">
-                        <ClaimLine opens={opens} ended={ended} claiming={claiming} />
-                    </p>
-                </header>
-                <WalletFinder
-                    path="/genuary/stamps"
-                    own={claiming ? "Claim my card" : "Open my card"}
-                    connectLabel="Connect to see my card"
-                    open="Open card"
-                />
+            <div className="grid gap-8 lg:grid-cols-2 lg:items-center lg:gap-14">
+                <div className="min-w-0 space-y-6">
+                    <header className="space-y-5">
+                        <p className="font-mono text-xs font-semibold uppercase tracking-widest text-genuary">
+                            Genuary 2027
+                        </p>
+                        <h1 className="text-balance text-4xl font-bold tracking-tight text-foreground sm:text-6xl">
+                            {claiming
+                                ? "Your stamp card is ready"
+                                : ended
+                                  ? "Your card is almost ready"
+                                  : "Fill your stamp card"}
+                        </h1>
+                        {!ended && (
+                            <p className="text-pretty text-lg text-foreground sm:text-xl">
+                                {STAMP_GAME}
+                            </p>
+                        )}
+                        <p className="text-pretty text-lg font-bold text-genuary sm:text-xl">
+                            <ClaimLine opens={opens} ended={ended} claiming={claiming} />
+                        </p>
+                    </header>
+                    <WalletFinder
+                        path="/genuary/stamps"
+                        own={claiming ? "Claim my card" : "See my card"}
+                        connectLabel={ended ? "Connect to see my card" : "Start my card"}
+                        open="Open card"
+                    />
+                </div>
+                <div
+                    className={`order-first rounded-2xl bg-[radial-gradient(30rem_24rem_at_60%_50%,#7a2c1a,transparent)] px-4 lg:order-last ${ALBUM}`}
+                >
+                    <StampTrio />
+                </div>
             </div>
             <section aria-labelledby="stamp-sample-heading" className="space-y-4">
                 <h2
                     id="stamp-sample-heading"
-                    className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+                    className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl"
                 >
-                    Here&apos;s a full card
+                    {ended ? "Here's a full card" : "Yours could look like this"}
                 </h2>
-                <StampSheet
-                    card={sampleStampCard()}
-                    today={null}
-                    ended
-                    windowStartIso={windowStartIso}
-                    sample
-                />
+                <StampSheet card={sampleStampCard()} today={null} ended sample />
             </section>
-            <StampLegend />
         </div>
     );
 }

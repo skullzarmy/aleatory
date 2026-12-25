@@ -8,13 +8,15 @@ import assert from "node:assert/strict";
 import { renderSlot, renderStamp } from "./genuary-stamp-art";
 import {
     foldCollects,
+    latestCollects,
+    noteCollect,
     walletCollects,
     type Collect,
     type CollectRow,
     type LedgerSource,
 } from "./genuary-stamp-ledger";
-import { daysStamped, stampProgress } from "./genuary-stamp-progress";
-import { sampleStampCard, stampCard, stampGoals, type StampEntry } from "./genuary-stamps";
+import { mergeProgress, stampCount, stampProgress } from "./genuary-stamp-progress";
+import { sampleStampCard, stampCard, stampMoves, type StampEntry } from "./genuary-stamps";
 import { resetGenuaryStoreForTesting } from "./genuary-store";
 
 const ALICE = "tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb";
@@ -149,24 +151,32 @@ async function main() {
             collects: { G7: collect(7, "s") },
         });
         assert.deepEqual([c.madeCount, c.collectedCount, c.stampedDays], [1, 1, 1]);
-        const progress = stampProgress(c);
-        assert.equal(daysStamped(progress), 1);
-        assert.equal(daysStamped(progress, 7), 1);
-        assert.equal(daysStamped(progress, 8), 2);
+        assert.equal(stampCount(stampProgress(c)), 2);
     });
 
-    await test("the next goals are today's stamps, then the richest open past day", () => {
-        const entries = [entry("A", 1), entry("B", 2), entry("C", 2), entry("D", 3)];
-        assert.deepEqual(stampGoals(card({ entries }), 3), [
-            { kind: "gold", day: 3, entryCount: 1 },
-            { kind: "made", day: 3 },
-            { kind: "fill", day: 2, entryCount: 2, daysOpen: 2 },
-        ]);
-        const done = card({
-            entries: [entry("MINE", 1, [ALICE]), entry("A", 1)],
-            collects: { A: collect(1, "s") },
+    await test("two reads of a card come to every stamp in either", () => {
+        const both = mergeProgress(
+            { made: [3], collected: [1, 3] },
+            { made: [], collected: [1, 9] },
+        );
+        assert.deepEqual(both, { made: [3], collected: [1, 3, 9] });
+        assert.equal(stampCount(both), 4);
+    });
+
+    await test("what to do next: today's gold, today's art, and the nearest day missed", () => {
+        const entries = [entry("A", 1), entry("B", 1), entry("C", 2), entry("D", 3)];
+        assert.deepEqual(stampMoves(card({ entries }), 3), {
+            gold: "open",
+            make: true,
+            missed: 2,
         });
-        assert.deepEqual(stampGoals(done, 1), []);
+        const collected = card({ entries, collects: { C: collect(3, "s"), D: collect(3, "s") } });
+        assert.deepEqual(stampMoves(collected, 3), { gold: "stamped", make: true, missed: 1 });
+    });
+
+    await test("a day with nothing to collect is never offered, today or before", () => {
+        const mine = card({ entries: [entry("OWN", 2, [ALICE]), entry("MINE", 3, [ALICE])] });
+        assert.deepEqual(stampMoves(mine, 3), { gold: "waiting", make: false, missed: null });
     });
 
     await test("the sample's counts match its days", () => {
@@ -235,6 +245,24 @@ async function main() {
         resetGenuaryStoreForTesting();
         await Promise.all([foldCollects(chain, START), foldCollects(chain, START)]);
         assert.deepEqual([await seeds(ALICE), await seeds(BOB)], alone);
+    });
+
+    await test("a mint is on the card at once, and the record has the last word", async () => {
+        resetGenuaryStoreForTesting();
+        const chain = new FakeChain();
+        chain.add(10, ALICE, "G1", "one");
+        await foldCollects(chain, START);
+        const mint = { wallet: ALICE, tokenId: "4", at: START };
+        await noteCollect({ ...mint, generator: "G1", seed: "again" }, START);
+        await noteCollect({ ...mint, generator: "G2", seed: "new" }, START);
+        const latest = await latestCollects(ALICE, START);
+        assert.deepEqual([latest.G1.seed, latest.G2.seed], ["one", "new"]);
+        // A claim is written from the record, which has yet to see that block.
+        assert.deepEqual(await seeds(ALICE), { G1: "one" });
+        chain.add(20, ALICE, "G2", "first");
+        await foldCollects(chain, START);
+        assert.equal((await latestCollects(ALICE, START)).G2.seed, "first");
+        assert.deepEqual(await latestCollects(BOB, START), {});
     });
 
     await test("a stamp is drawn from its seed alone and carries nothing outside itself", () => {

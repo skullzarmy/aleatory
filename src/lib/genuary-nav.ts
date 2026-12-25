@@ -15,15 +15,15 @@ export interface GenuaryNavLink {
     href: string;
     label: string;
     active: boolean;
-    /** Days stamped on the connected wallet's card, on the Stamp card tab. */
-    stampedDays?: number;
+    /** Stamps on the connected wallet's card, on the Stamp card tab. */
+    stamps?: number;
 }
 
 /** The connected wallet's stamp card, which the Stamp card tab then opens. */
 export interface OwnCard {
     wallet: string;
     /** Null until it is known. */
-    stampedDays: number | null;
+    stamps: number | null;
 }
 
 /** Pages that belong to the Rules tab and carry the rule documents row. */
@@ -84,7 +84,7 @@ export function genuaryNavTabs(
             href: ownCard ? `/genuary/stamps/${ownCard.wallet}` : "/genuary/stamps",
             label: "Stamp card",
             active: isUnder(path, "/genuary/stamps"),
-            stampedDays: ownCard?.stampedDays ?? undefined,
+            stamps: ownCard?.stamps ?? undefined,
         },
         {
             href: "/genuary/theater",

@@ -2,8 +2,17 @@
 import { after } from "next/server";
 import { GENUARY_DAYS } from "./genuary";
 import { fetchCutoffBlock, fetchGenuaryEntries } from "./genuary-chain";
-import { FINALITY } from "./genuary-cup-chain";
-import { foldCollects, foldIsDue, recordedThrough, walletCollects } from "./genuary-stamp-ledger";
+import { fetchMintTransaction, FINALITY } from "./genuary-cup-chain";
+import { genuaryEntryDayCore } from "./genuary-draw-core.mjs";
+import {
+    foldCollects,
+    foldIsDue,
+    latestCollects,
+    noteCollect,
+    recordedThrough,
+    walletCollects,
+} from "./genuary-stamp-ledger";
+import { type MintedStamp, stampProgress } from "./genuary-stamp-progress";
 import { stampCard, type StampCard } from "./genuary-stamps";
 import {
     getAllDrawResults,
@@ -41,7 +50,7 @@ export async function readStampCard(wallet: string): Promise<{
     const [snapshot, results, collects] = await Promise.all([
         fetchGenuaryEntries(),
         safePublicRead("stamps:results", () => getAllDrawResults(), {}),
-        safePublicRead(`stamps:${wallet}`, () => walletCollects(wallet, windowStartIso), {}),
+        safePublicRead(`stamps:${wallet}`, () => latestCollects(wallet, windowStartIso), {}),
     ]);
     const maxDay = revealedThroughDay(getGenuaryNow());
     return {
@@ -54,6 +63,33 @@ export async function readStampCard(wallet: string): Promise<{
         }),
         degraded: Boolean(snapshot.partial) || results.degraded || collects.degraded,
     };
+}
+
+/**
+ * Puts a mint that just landed on its collector's card, and answers with the
+ * card as it now stands. Null until the chain's indexer has the mint. The mint
+ * is read from the chain, so all a caller can do is ask for what is true.
+ */
+export async function stampMint(generator: string, tokenId: string): Promise<MintedStamp | null> {
+    const windowStartIso = getGenuaryWindowStartIso();
+    const [mint, snapshot] = await Promise.all([
+        fetchMintTransaction(generator, tokenId),
+        fetchGenuaryEntries(),
+    ]);
+    if (!mint) return null;
+    const { wallet, opHash: seed, timestamp: at } = mint;
+    if (
+        !wallet.startsWith("KT1") &&
+        genuaryEntryDayCore(at, windowStartIso) !== null &&
+        snapshot.entries.some((e) => e.address === generator)
+    ) {
+        await noteCollect({ wallet, generator, tokenId, seed, at }, windowStartIso);
+    }
+    const { card, degraded } = await readStampCard(wallet);
+    const earned = card.days.find(
+        ({ collected }) => collected?.generator === generator && collected.tokenId === tokenId,
+    );
+    return { wallet, earned: earned !== undefined, progress: stampProgress(card), degraded };
 }
 
 export type FinalCard =

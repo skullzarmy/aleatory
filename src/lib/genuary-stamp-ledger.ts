@@ -47,6 +47,8 @@ export interface CollectRow extends Collect {
 
 const VERSION = 1;
 const REFRESH_SECONDS = 120;
+/** How long a mint noted ahead of the record is kept, which is long past the record catching up. */
+const NOTED_SECONDS = 3_600;
 
 function keyOf(windowStartIso: string, rest: string): string {
     return `${getGenuaryStorePrefix()}stamps:v${VERSION}:${windowStartIso.slice(0, 10)}:${rest}`;
@@ -58,6 +60,39 @@ export async function walletCollects(
 ): Promise<Record<string, Collect>> {
     const saved = await hgetAll(keyOf(windowStartIso, wallet));
     return saved as Record<string, Collect>;
+}
+
+/**
+ * Notes a mint its collector is looking at now, so the card holds its stamp
+ * before the block is final. It sits beside the record and never in it: the
+ * record wins as soon as it has read that block, and a claim reads only that.
+ */
+export async function noteCollect(
+    { wallet, generator, tokenId, seed, at }: CollectRow,
+    windowStartIso: string = getGenuaryWindowStartIso(),
+): Promise<void> {
+    await hsetMissing(
+        [
+            {
+                key: keyOf(windowStartIso, `noted:${wallet}`),
+                field: generator,
+                value: { tokenId, seed, at } satisfies Collect,
+            },
+        ],
+        NOTED_SECONDS,
+    );
+}
+
+/** The record, with what was minted since it was last read. */
+export async function latestCollects(
+    wallet: string,
+    windowStartIso: string = getGenuaryWindowStartIso(),
+): Promise<Record<string, Collect>> {
+    const [noted, saved] = await Promise.all([
+        hgetAll(keyOf(windowStartIso, `noted:${wallet}`)),
+        walletCollects(wallet, windowStartIso),
+    ]);
+    return { ...(noted as Record<string, Collect>), ...saved };
 }
 
 export interface LedgerSource {

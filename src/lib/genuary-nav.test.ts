@@ -51,7 +51,7 @@ test("Wrapped takes the tab after Overview once it opens, on your own month when
     const flags = { ...ALL, showWrapped: true };
     const [, tab] = genuaryNavTabs("/genuary/wrapped/tz1abc", flags);
     assert.deepEqual(tab, { href: "/genuary/wrapped", label: "Wrapped", active: true });
-    const own = { wallet: "tz1me", stampedDays: 3 };
+    const own = { wallet: "tz1me", stamps: 3 };
     assert.equal(genuaryNavTabs("/genuary", flags, own)[1].href, "/genuary/wrapped/tz1me");
 });
 
@@ -148,19 +148,20 @@ test("the bar renders aria-current on the active tab only", () => {
 });
 
 test("a connected wallet's tab opens its own card and says how full it is", () => {
-    const view = (stampedDays: number | null) =>
+    const view = (stamps: number | null) =>
         renderToStaticMarkup(
             createElement(GenuaryNavView, {
                 pathname: "/genuary",
                 ...ALL,
-                ownCard: { wallet: "tz1abc", stampedDays },
+                ownCard: { wallet: "tz1abc", stamps },
             }),
         );
     assert.match(view(12), /href="\/genuary\/stamps\/tz1abc"/);
-    assert.match(view(12), /12 of 31 days stamped/);
-    assert.match(view(0), /0 of 31 days stamped/);
-    assert.doesNotMatch(view(null), /days stamped/);
-    assert.doesNotMatch(render("/genuary"), /days stamped/);
+    assert.match(view(12), />12<span class="sr-only"> stamps</);
+    assert.match(view(1), />1<span class="sr-only"> stamp</);
+    assert.match(view(0), />0<span class="sr-only"> stamps</);
+    assert.doesNotMatch(view(null), / stamps?</);
+    assert.doesNotMatch(render("/genuary"), / stamps?</);
 });
 
 test("a rules page renders the rules row with its own current link", () => {

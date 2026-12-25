@@ -1,11 +1,26 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { StampProgress } from "@/lib/genuary-stamp-progress";
+import { mergeProgress, type StampProgress } from "@/lib/genuary-stamp-progress";
 
-/** The days a wallet's stamp card holds, or null until they are known. */
-export function useStampProgress(wallet: string | null): StampProgress | null {
-    const [read, setRead] = useState<{ wallet: string; progress: StampProgress } | null>(null);
+/**
+ * Cards read since this tab opened. A mint is on its card at once, and the
+ * answer below can be half a minute old, so the two are read together.
+ */
+const seen = new Map<string, StampProgress>();
+
+export function rememberProgress(wallet: string, progress: StampProgress): StampProgress {
+    const before = seen.get(wallet);
+    const now = before ? mergeProgress(before, progress) : progress;
+    seen.set(wallet, now);
+    return now;
+}
+
+/** The days a wallet's stamp card holds: undefined while it is read, null when it can't be. */
+export function useStampProgress(wallet: string | null): StampProgress | null | undefined {
+    const [read, setRead] = useState<{ wallet: string; progress: StampProgress | null } | null>(
+        null,
+    );
 
     useEffect(() => {
         if (!wallet) return;
@@ -14,17 +29,16 @@ export function useStampProgress(wallet: string | null): StampProgress | null {
             .then((res) =>
                 res.ok ? (res.json() as Promise<StampProgress & { degraded: boolean }>) : null,
             )
+            // A mark that undercounts is worse than one that waits.
+            .then((p) => (p && !p.degraded ? rememberProgress(wallet, p) : null))
+            .catch(() => null)
             .then((progress) => {
-                // A mark that undercounts is worse than one that waits.
-                if (live && progress && !progress.degraded) setRead({ wallet, progress });
-            })
-            .catch(() => {
-                /* the mark stays off until the next visit */
+                if (live) setRead({ wallet, progress });
             });
         return () => {
             live = false;
         };
     }, [wallet]);
 
-    return read && read.wallet === wallet ? read.progress : null;
+    return read && read.wallet === wallet ? read.progress : undefined;
 }

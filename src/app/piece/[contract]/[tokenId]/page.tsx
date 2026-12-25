@@ -27,7 +27,7 @@ import { PieceJsonLd } from "@/components/JsonLd";
 import { isAddress } from "@/lib/tzkt";
 import { getGenuaryEntryDays } from "@/lib/genuary-chain";
 import { genuaryEntryDay } from "@/lib/genuary";
-import { isCupOpen } from "@/lib/genuary-cup-visibility";
+import { getCupWindowDates, isCupOpen } from "@/lib/genuary-cup-visibility";
 import { getGenuaryWindowStartIso } from "@/lib/genuary-store";
 import { GenuaryEntryNote } from "@/components/genuary/GenuaryEntryBadge";
 import type { Piece } from "@/lib/piece";
@@ -127,6 +127,9 @@ export default async function PiecePage({ params }: { params: Params }) {
                   seed: piece.seed,
                   gold: mintDay === genuaryDay,
                   artists: piece.artists,
+                  opens: isCupOpen()
+                      ? getCupWindowDates(getGenuaryWindowStartIso()).windowEndDay
+                      : null,
               }
             : null;
     const royaltyTotal = piece.royalties.reduce((n, r) => n + r.bps, 0);

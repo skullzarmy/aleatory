@@ -75,15 +75,17 @@ export function JustMinted({
                         <span>Dismiss</span>
                     </button>
                 </div>
-                <p className="mt-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                {/* What the mint won comes first. The stamp holds its place while both load. */}
+                <div className="grid lg:auto-cols-fr lg:grid-flow-col lg:gap-4">
+                    {stamp && (
+                        <StampMintedLine stamp={stamp} generator={contract} tokenId={tokenId} />
+                    )}
+                    {cupOpen && <CupMintedLine generator={contract} tokenId={tokenId} />}
+                </div>
+                <p className="mt-3 text-xs leading-relaxed text-muted-foreground sm:text-sm">
                     Nobody has seen this before. It is drawn from the generator in the contract and
                     the seed your signature just fixed, and this page is where it lives from now on.
                 </p>
-                {/* The stamp is known at once, so it holds first place while the Cup line loads. */}
-                <div className="grid md:auto-cols-fr md:grid-flow-col md:gap-3">
-                    {stamp && <StampMintedLine stamp={stamp} />}
-                    {cupOpen && <CupMintedLine generator={contract} tokenId={tokenId} />}
-                </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                     {remaining !== 0 && (
                         <Link

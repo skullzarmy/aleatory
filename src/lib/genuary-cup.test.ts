@@ -35,7 +35,7 @@ import {
     type CupGeneratorInput,
     type CupRawTransaction,
 } from "./genuary-cup-core.mjs";
-import { getCupWindowDates, isCupVisible, isRulesVisible } from "./genuary-cup-visibility";
+import { cupRace, getCupWindowDates, isCupVisible, isRulesVisible } from "./genuary-cup-visibility";
 import { appendAuditLog, getPublicChangesLog, resetGenuaryStoreForTesting } from "./genuary-store";
 import { shortAddress } from "./utils";
 
@@ -1346,24 +1346,30 @@ async function run() {
                 count: emptyCount,
                 finalResult: null,
                 nameMap: new Map(),
+                race: { live: true, note: "6 days left" },
             }),
         );
         assert.ok(bandEmpty.includes('id="collectors-cup"'));
         assert.ok(bandEmpty.includes("Collector&#x27;s Cup"));
         assert.ok(bandEmpty.includes("400 XTZ"));
-        assert.ok(bandEmpty.includes("For the biggest collector of Genuary art."));
+        assert.ok(bandEmpty.includes("400 tez."));
+        assert.ok(bandEmpty.includes("6 days left"));
+        assert.ok(bandEmpty.includes("One winner. Biggest collector takes it all!"));
+        assert.ok(bandEmpty.includes("Get in the race"));
+        const bandBefore = renderToStaticMarkup(
+            createElement(CollectorsCupBand, {
+                count: emptyCount,
+                finalResult: null,
+                nameMap: new Map(),
+                race: { live: false, note: "Starts January 1" },
+            }),
+        );
+        assert.equal(bandBefore.includes("Get in the race"), false, "nothing to collect yet");
         assert.ok(
             bandEmpty.includes(
-                "Every tez you spend collecting Genuary 2027 pieces on Aleatory in January counts. The wallet with the highest total takes 400 XTZ. The chain keeps score, and every wallet is counted automatically.",
+                "Every tez you spend collecting Genuary 2027 pieces on Aleatory in January counts. The wallet with the highest total takes 400 XTZ and a permanent",
             ),
         );
-        assert.ok(bandEmpty.includes("Mint Genuary pieces from other artists."));
-        assert.ok(
-            bandEmpty.includes(
-                "Buy them on Aleatory&#x27;s marketplace, or have your offers accepted.",
-            ),
-        );
-        assert.ok(bandEmpty.includes("Top the leaderboard when January ends."));
         assert.ok(bandEmpty.includes('href="https://fafolab.xyz"'));
         assert.ok(bandEmpty.includes('rel="noopener noreferrer"'));
         assert.ok(bandEmpty.includes('href="/genuary/cup"'));
@@ -1382,6 +1388,18 @@ async function run() {
         );
     });
 
+    await test("the Cup counts its last days in UTC and stops when it is over", () => {
+        const start = "2027-01-01T00:00:00.000Z";
+        const at = (iso: string) => cupRace(Date.parse(iso), start);
+        assert.deepEqual(at("2026-12-31T23:59:59Z"), { live: false, note: "Starts January 1" });
+        assert.equal(at("2027-01-01T00:00:00Z").note, "31 days left");
+        assert.equal(at("2027-01-26T09:00:00Z").note, "6 days left");
+        assert.equal(at("2027-01-30T23:59:59Z").note, "2 days left");
+        assert.equal(at("2027-01-31T00:00:00Z").note, "Ends today!");
+        assert.equal(at("2027-01-31T23:59:59Z").note, "Ends today!");
+        assert.deepEqual(at("2027-02-01T00:00:00Z"), { live: false, note: null });
+    });
+
     await test("CollectorsCupStrip renders live (empty & leading) and closing (finalized winner) states and is wired under Today/Closing cards", async () => {
         const emptyCount = computeCollectorsCup({
             windowStartIso: "2027-01-01T00:00:00.000Z",
@@ -1398,16 +1416,13 @@ async function run() {
                 count: emptyCount,
                 finalResult: null,
                 nameMap: new Map(),
+                live: true,
             }),
         );
-        assert.ok(liveEmpty.includes("Collector&#x27;s Cup · 400 XTZ"));
-        assert.ok(
-            liveEmpty.includes(
-                "The board is wide open. Your first Genuary collect puts you on it.",
-            ),
-        );
+        assert.ok(liveEmpty.includes("on the line. Winner takes all!"));
+        assert.ok(liveEmpty.includes("The lead is wide open. Take it!"));
         assert.ok(liveEmpty.includes('href="/genuary/cup"'));
-        assert.ok(liveEmpty.includes("See the leaderboard"));
+        assert.ok(liveEmpty.includes("See the race"));
 
         // 2. Live leading state (resolved .tez name and short-address fallback)
         const liveCount = computeCollectorsCup({
@@ -1439,18 +1454,20 @@ async function run() {
                 count: liveCount,
                 finalResult: null,
                 nameMap: new Map([[W_ALICE, "alice.tez"]]),
+                live: true,
             }),
         );
-        assert.ok(liveNamed.includes("Leading: alice.tez · 42.15 ꜩ"));
+        assert.ok(liveNamed.includes("alice.tez is winning with 42.15 tez."));
 
         const liveShort = renderToStaticMarkup(
             createElement(CollectorsCupStrip, {
                 count: liveCount,
                 finalResult: null,
                 nameMap: new Map(),
+                live: true,
             }),
         );
-        assert.ok(liveShort.includes(`Leading: ${shortAddress(W_ALICE)} · 42.15 ꜩ`));
+        assert.ok(liveShort.includes(`${shortAddress(W_ALICE)} is winning with 42.15 tez.`));
 
         // 3. Closing phase with finalized winner
         const finalRec: CupFinalResult = {
@@ -1467,10 +1484,12 @@ async function run() {
                 count: finalRec,
                 finalResult: finalRec,
                 nameMap: new Map([[W_ALICE, "alice.tez"]]),
+                live: false,
             }),
         );
         assert.ok(closingWinner.includes("alice.tez won the Collector&#x27;s Cup."));
-        assert.equal(closingWinner.includes("Leading:"), false);
+        assert.equal(closingWinner.includes("is winning"), false);
+        assert.equal(closingWinner.includes("on the line"), false);
 
         // 4. Verify src/app/genuary/page.tsx renders CollectorsCupStrip directly under GenuaryTodayCard / GenuaryClosingCard gated by showCup
         const pageSrc = readFileSync("src/app/genuary/page.tsx", "utf8");

@@ -96,7 +96,7 @@ function sealPath(size: number, radius: number, scallops: number): string {
 }
 
 /** Five points, for the mark that says gold without the color. */
-function starPath(cx: number, cy: number, radius: number): string {
+export function starPath(cx: number, cy: number, radius: number): string {
     return `M${Array.from({ length: 10 }, (_, i) => {
         const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
         const r = i % 2 === 0 ? radius : radius * 0.45;

@@ -8,7 +8,7 @@ import { Avatar } from "@/components/account/Avatar";
 import { AutoList } from "@/components/feed/AutoGrid";
 import { useLive } from "@/components/LiveRefresh";
 import { TimeAgo } from "@/components/TimeAgo";
-import { behindText, ordinal, tez } from "@/lib/genuary-cup-copy";
+import { CUP_PRIZE, ordinal } from "@/lib/genuary-cup-copy";
 import type { CupFeedItem } from "@/lib/genuary-cup-feed";
 import { formatTezFixed, shortAddress } from "@/lib/utils";
 
@@ -18,28 +18,13 @@ const POLL_SECONDS = 30;
 const FOCUS =
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
-const VERB: Record<CupFeedItem["kind"], string> = {
-    mint: "minted",
-    buy: "bought",
-    offer: "won an offer on",
-};
-
-/** What the collect did to the board, in one short sentence. */
+/** What the collect did to the board, after the collector's name. */
 function moveText(item: CupFeedItem): string {
+    if (item.tookLead) return "took the lead!";
     const place = ordinal(item.rankAfter);
-    if (item.tookLead) {
-        const from = item.tookLead.from;
-        if (from === null) return "First on the board!";
-        const lead = tez(item.tookLead.byMutez);
-        const by = lead ? `, up by ${lead}` : "";
-        return `Took 1st place from ${item.leadFromName ?? shortAddress(from)}${by}!`;
-    }
-    const gap = behindText(item.rankAfter, item.behindMutez);
-    if (item.rankBefore === null) return `Joined in ${place}${gap}.`;
-    if (item.rankAfter < item.rankBefore) {
-        return `Climbed from ${ordinal(item.rankBefore)} to ${place}${gap}.`;
-    }
-    return item.rankAfter === 1 ? "Pulling further ahead." : `Still in ${place}${gap}.`;
+    if (item.rankBefore === null) return `joined the race at ${place}`;
+    if (item.rankAfter < item.rankBefore) return `stole ${place} place`;
+    return `spent ${formatTezFixed(item.totalMutez)} tez`;
 }
 
 /** The place at a glance. The sentence beside it says the same in words. */
@@ -68,33 +53,29 @@ function FeedRow({ item }: { item: CupFeedItem }) {
         >
             <Avatar address={item.wallet} size={32} fallback={item.walletName ?? undefined} />
             <div className="min-w-0 flex-1 space-y-0.5">
-                <p className="break-words text-sm leading-relaxed text-foreground">
-                    <Link
-                        href={`/genuary/cup/wallet/${item.wallet}`}
-                        title={item.wallet}
-                        className={`rounded font-semibold underline decoration-border underline-offset-4 hover:text-genuary ${FOCUS}`}
-                    >
-                        {item.walletName ?? shortAddress(item.wallet)}
-                    </Link>{" "}
-                    {VERB[item.kind]}{" "}
+                <p className="flex items-center gap-1.5 text-base font-semibold text-foreground sm:text-lg">
+                    {lead && <Trophy className="h-5 w-5 shrink-0 text-genuary" aria-hidden />}
+                    <span className="min-w-0 break-words">
+                        <Link
+                            href={`/genuary/cup/wallet/${item.wallet}`}
+                            title={item.wallet}
+                            className={`rounded underline decoration-border underline-offset-4 hover:text-genuary ${FOCUS}`}
+                        >
+                            {item.walletName ?? shortAddress(item.wallet)}
+                        </Link>{" "}
+                        {moveText(item)}
+                    </span>
+                </p>
+                <p className="break-words text-sm text-muted-foreground">
                     <Link
                         href={`/piece/${item.generator}/${item.tokenId}`}
                         className={`rounded underline decoration-border underline-offset-4 hover:text-genuary ${FOCUS}`}
                     >
                         {item.generatorName} #{Number(item.tokenId) + 1}
-                    </Link>{" "}
-                    for{" "}
-                    <span className="whitespace-nowrap font-mono tabular-nums">
-                        {formatTezFixed(item.totalMutez)} ꜩ
-                    </span>
-                </p>
-                <p
-                    className={`flex items-center gap-1.5 text-sm ${
-                        lead ? "font-semibold text-foreground" : "text-muted-foreground"
-                    }`}
-                >
-                    {lead && <Trophy className="h-4 w-4 shrink-0 text-genuary" aria-hidden />}
-                    {moveText(item)}
+                    </Link>
+                    {/* A row that led with the amount has said it. */}
+                    {(lead || item.rankBefore === null || item.rankAfter < item.rankBefore) &&
+                        ` for ${formatTezFixed(item.totalMutez)} tez`}
                 </p>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-0.5">
@@ -140,7 +121,7 @@ export function CupFeed({ initial, live }: { initial: readonly CupFeedItem[]; li
                     id="cup-feed-heading"
                     className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
                 >
-                    Live from the Cup
+                    The race for {CUP_PRIZE}
                 </h2>
                 {live && (
                     <button

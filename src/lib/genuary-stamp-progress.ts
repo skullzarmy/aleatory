@@ -7,10 +7,23 @@
  */
 import type { StampCard } from "./genuary-stamps";
 
+/** Stamps a card needs to be claimed as a collectible once the event is over. */
+export const STAMPS_TO_CLAIM = 7;
+
 /** The days a card holds, small enough to send to every Genuary page. */
 export interface StampProgress {
     readonly made: readonly number[];
     readonly collected: readonly number[];
+}
+
+/** What a mint that just landed did for its collector's card. */
+export interface MintedStamp {
+    readonly wallet: string;
+    /** The day had no Collected stamp before, so this piece is the one on it. */
+    readonly earned: boolean;
+    readonly progress: StampProgress;
+    /** True when the card may be behind, so its count is not worth saying. */
+    readonly degraded: boolean;
 }
 
 export function stampProgress(card: StampCard): StampProgress {
@@ -20,9 +33,14 @@ export function stampProgress(card: StampCard): StampProgress {
     };
 }
 
-/** The "12" of "12 of 31", counting `alsoCollected` when it is not on the card yet. */
-export function daysStamped(progress: StampProgress, alsoCollected?: number): number {
-    const days = new Set([...progress.made, ...progress.collected]);
-    if (alsoCollected !== undefined) days.add(alsoCollected);
-    return days.size;
+/** Every stamp on the card, of both kinds. */
+export function stampCount({ made, collected }: StampProgress): number {
+    return made.length + collected.length;
+}
+
+/** Two reads of one card. A card only gains stamps, so between them they have it all. */
+export function mergeProgress(a: StampProgress, b: StampProgress): StampProgress {
+    const both = (x: readonly number[], y: readonly number[]) =>
+        [...new Set([...x, ...y])].sort((m, n) => m - n);
+    return { made: both(a.made, b.made), collected: both(a.collected, b.collected) };
 }

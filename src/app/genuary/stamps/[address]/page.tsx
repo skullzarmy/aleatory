@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { STAMP_GAME } from "@/components/genuary/album";
 import { ClaimCard } from "@/components/genuary/ClaimCard";
 import { CupAddressDisplay } from "@/components/genuary/CupAddressDisplay";
 import { OwnPageLink } from "@/components/genuary/OwnPageLink";
-import { StampClaim, StampGoals, StampLegend } from "@/components/genuary/StampGuide";
+import { StampHero } from "@/components/genuary/StampHero";
 import { StampSheet } from "@/components/genuary/StampSheet";
 import { LastGood } from "@/components/LastGood";
 import { LiveRefresh } from "@/components/LiveRefresh";
@@ -17,7 +18,7 @@ import type { ClaimState } from "@/lib/genuary-claim-state";
 import { STAMP_CARD_CONTRACT } from "@/lib/genuary-claims";
 import { getCupWindowDates } from "@/lib/genuary-cup-visibility";
 import { readStampCard } from "@/lib/genuary-stamp-card";
-import { earnedStamps, stampGoals, STAMPS_TO_CLAIM } from "@/lib/genuary-stamps";
+import { earnedStamps, STAMPS_TO_CLAIM } from "@/lib/genuary-stamps";
 import { isTezosWalletAddress } from "@/lib/genuary-draw-core.mjs";
 import { getGenuaryNow, getGenuaryWindowStartIso } from "@/lib/genuary-store";
 import { resolveName } from "@/lib/identity";
@@ -36,7 +37,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
     const ended =
         getGenuaryClockState(getGenuaryNow().getTime(), getGenuaryWindowStartIso()).phase ===
         "after";
-    const description = `${ended ? title : `${label} is filling a Genuary 2027 stamp card`} on ${BRAND.name}. Two stamps a day, 31 days.`;
+    const description = `${ended ? title : `${label} is filling a Genuary 2027 stamp card`} on ${BRAND.name}. ${STAMP_GAME}`;
     return {
         title,
         description,
@@ -87,37 +88,29 @@ export default async function StampCardPage({ params }: { params: Params }) {
         <LastGood>
             <LiveRefresh seconds={120} />
             <div className="mx-auto max-w-6xl space-y-8 px-4 py-10 sm:space-y-10 sm:py-12">
-                <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
-                    <div className="min-w-0 space-y-3">
-                        <p className="font-mono text-xs font-semibold uppercase tracking-widest text-genuary">
-                            Genuary 2027 · Stamp card
-                        </p>
-                        <h1 className="break-words text-2xl font-bold tracking-tight text-foreground sm:text-4xl">
-                            {label}&apos;s stamp card
-                        </h1>
-                        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                            <CupAddressDisplay
-                                address={address}
-                                name={name}
-                                linkTarget="wallet"
-                                withAvatar
-                            />
+                <header className="min-w-0 space-y-3">
+                    <p className="font-mono text-xs font-semibold uppercase tracking-widest text-genuary">
+                        Genuary 2027 · Stamp card
+                    </p>
+                    <h1 className="break-words text-2xl font-bold tracking-tight text-foreground sm:text-4xl">
+                        {label}&apos;s stamp card
+                    </h1>
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                        <CupAddressDisplay
+                            address={address}
+                            name={name}
+                            linkTarget="wallet"
+                            withAvatar
+                        />
+                        {claimable && (
                             <OwnPageLink
                                 shown={address}
                                 path="/genuary/stamps"
-                                own="Go to my card"
-                                start="Start my card"
+                                own="See my card"
+                                start="See my card"
                             />
-                        </div>
+                        )}
                     </div>
-                    <p className="text-foreground">
-                        <span className="font-mono text-5xl font-bold leading-none tabular-nums sm:text-6xl">
-                            {card.stampedDays}
-                        </span>{" "}
-                        <span className="text-lg font-medium text-muted-foreground">
-                            of {GENUARY_DAYS} days
-                        </span>
-                    </p>
                 </header>
 
                 {degraded && (
@@ -137,17 +130,13 @@ export default async function StampCardPage({ params }: { params: Params }) {
                         share={share}
                     />
                 ) : (
-                    <div className={today === null ? "" : "grid gap-4 lg:grid-cols-2"}>
-                        <StampClaim card={card} name={label} opens={windowEndDay} ended={ended} />
-                        {today !== null && (
-                            <StampGoals
-                                wallet={address}
-                                name={label}
-                                today={today}
-                                goals={stampGoals(card, today)}
-                            />
-                        )}
-                    </div>
+                    <StampHero
+                        card={card}
+                        name={label}
+                        today={today}
+                        opens={windowEndDay}
+                        ended={ended}
+                    />
                 )}
 
                 <section aria-label="The card" className="space-y-3">
@@ -156,12 +145,7 @@ export default async function StampCardPage({ params }: { params: Params }) {
                             First stamps drop {startDate} at 00:00 UTC.
                         </p>
                     )}
-                    <StampSheet
-                        card={card}
-                        today={today}
-                        ended={ended}
-                        windowStartIso={windowStartIso}
-                    />
+                    <StampSheet card={card} today={today} ended={ended} />
                 </section>
 
                 {card.stampedDays > 0 && (
@@ -175,7 +159,6 @@ export default async function StampCardPage({ params }: { params: Params }) {
                         {share}
                     </section>
                 )}
-                <StampLegend />
             </div>
         </LastGood>
     );

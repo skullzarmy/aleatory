@@ -4,9 +4,12 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Trophy } from "lucide-react";
 import { useLive } from "@/components/LiveRefresh";
-import { cupPreviewLine, cupSettledLine } from "@/lib/genuary-cup-copy";
+import { type CupLine, cupPreviewLine, cupSettledLine } from "@/lib/genuary-cup-copy";
 import type { CupMintEffect } from "@/lib/genuary-cup-projection";
 import type { OpenEntry } from "@/lib/genuary-cup-visibility";
+import { ALBUM, ALBUM_FOCUS, ALBUM_LINK } from "./album";
+import { CupStakes } from "./CupStakes";
+import { StampArt, StampSlot } from "./StampArt";
 import { useStampProgress } from "./useStampProgress";
 
 async function fetchEffect(query: Record<string, string>): Promise<CupMintEffect | null> {
@@ -21,13 +24,14 @@ async function fetchEffect(query: Record<string, string>): Promise<CupMintEffect
     }
 }
 
-const LINK =
-    "font-medium underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+/** A small heading that names what is being won, and opens it. */
+const NAME = `inline-flex min-h-[24px] items-center rounded font-mono text-[11px] font-semibold uppercase tracking-wider text-[#ffb7a4] underline-offset-4 hover:underline ${ALBUM_FOCUS}`;
 
 /**
- * Where this mint would put the collector in the Collector's Cup, above the
- * Mint button. It opens on a line that is true for everybody, and falls back to
- * it whenever the standings cannot be read.
+ * What this mint wins, above the Mint button: a stamp, and a place in the
+ * Collector's Cup. Each is only shown when it is true for the wallet that is
+ * here. The Cup's
+ * prize is there from the start, and the place joins it once the standings are read.
  */
 export function CupMintLine({
     generator,
@@ -42,21 +46,22 @@ export function CupMintLine({
     entry: OpenEntry;
 }) {
     const progress = useStampProgress(wallet);
-    const stamped =
-        wallet !== null && (artists.includes(wallet) || progress?.collected.includes(entry.day));
-    const [line, setLine] = useState<string | null>(null);
+    const reading = wallet !== null && progress === undefined;
+    const stamps =
+        wallet === null ||
+        (!artists.includes(wallet) &&
+            (reading || (progress !== null && !progress?.collected.includes(entry.day))));
+    const [cup, setCup] = useState<CupLine | null>(null);
     const latest = useRef(0);
 
     const load = useCallback(async () => {
         const mine = ++latest.current;
         const effect = await fetchEffect(wallet ? { generator, wallet } : { generator });
-        if (mine === latest.current) {
-            setLine(effect ? cupPreviewLine(effect, wallet !== null) : null);
-        }
+        if (mine === latest.current) setCup(effect ? cupPreviewLine(effect) : null);
     }, [generator, wallet]);
 
     useEffect(() => {
-        setLine(null);
+        setCup(null);
         void load();
         return () => {
             latest.current++;
@@ -65,31 +70,57 @@ export function CupMintLine({
     useLive(() => void load(), 60);
 
     return (
-        <div className="flex items-start gap-2.5 rounded-md border border-genuary/40 bg-genuary-soft px-3 py-2.5 text-genuary-soft-foreground">
-            <Trophy className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            <div className="min-w-0 space-y-1">
-                {/* Two lines from the start, so the mint button below holds still when the place lands. */}
-                <p className="min-h-[2lh] text-sm font-semibold">
-                    {line ?? "Every piece you collect moves you up the Collector's Cup."}
-                </p>
-                <p className="text-pretty text-xs">
-                    <Link href="/genuary/cup" className={LINK}>
-                        Collector&apos;s Cup
-                    </Link>{" "}
-                    estimate. Network fees count too.
-                </p>
-                <p className="text-pretty text-xs">
-                    {stamped
-                        ? `Day ${entry.day} is already on your `
-                        : `You'll also get a ${entry.gold ? "gold " : ""}Day ${entry.day} stamp on your `}
-                    <Link
-                        href={wallet ? `/genuary/stamps/${wallet}` : "/genuary/stamps"}
-                        className={LINK}
-                    >
-                        stamp card
-                    </Link>
-                    .
-                </p>
+        <div
+            className={`rounded-xl bg-[radial-gradient(16rem_12rem_at_18%_20%,#7a2c1a,transparent)] ${ALBUM}`}
+        >
+            {stamps && (
+                <div className="flex items-center gap-4 border-b border-white/20 px-4 pb-4 pt-3">
+                    <span className="-mt-6 block w-28 shrink-0">
+                        {reading ? (
+                            <StampSlot day={entry.day} tone="open" sealed={false} />
+                        ) : (
+                            <StampArt
+                                kind="collected"
+                                day={entry.day}
+                                seed={generator}
+                                gold={entry.gold}
+                                className="w-full -rotate-6 motion-safe:animate-in motion-safe:zoom-in-75 motion-safe:duration-300"
+                            />
+                        )}
+                    </span>
+                    <div className={`min-w-0 ${reading ? "invisible" : ""}`}>
+                        <p className="text-balance text-xl font-bold leading-tight">
+                            {entry.gold
+                                ? "Mint this today and earn a gold stamp!"
+                                : `Mint this and earn the Day ${entry.day} stamp!`}
+                        </p>
+                        <Link
+                            href={wallet ? `/genuary/stamps/${wallet}` : "/genuary/stamps"}
+                            className={`mt-1 ${NAME}`}
+                        >
+                            {wallet ? "See my card" : "Start my card"}
+                        </Link>
+                    </div>
+                </div>
+            )}
+            <div className="p-4">
+                {/* A mint that doesn't count has no prize to talk about. */}
+                {cup?.racing !== false && <CupStakes />}
+                {/* Room for two lines, so the mint button below holds still when the place lands. */}
+                <div className="mt-2 min-h-[2.75rem] text-base leading-snug">
+                    {cup && <p className="text-balance font-bold text-[#ffd9a0]">{cup.line}</p>}
+                    {cup?.under && <p className="text-[#d5d9e2]">{cup.under}</p>}
+                </div>
+                <Link
+                    href="/genuary/cup"
+                    title="Places are an estimate. Network fees count too."
+                    className={`mt-1 ${NAME}`}
+                >
+                    Collector&apos;s Cup
+                    <span className="sr-only">
+                        . Places are an estimate. Network fees count too.
+                    </span>
+                </Link>
             </div>
         </div>
     );
@@ -99,9 +130,9 @@ export function CupMintLine({
 const SETTLE_TRIES = 6;
 const SETTLE_WAIT_MS = 10_000;
 
-/** How the mint that just landed moved its collector, on the piece's own page. */
+/** Where the mint that just landed put its collector, on the piece's own page. */
 export function CupMintedLine({ generator, tokenId }: { generator: string; tokenId: string }) {
-    const [line, setLine] = useState<string | null>(null);
+    const [cup, setCup] = useState<CupLine | null>(null);
 
     useEffect(() => {
         let live = true;
@@ -109,7 +140,7 @@ export function CupMintedLine({ generator, tokenId }: { generator: string; token
         async function load(tries: number) {
             const effect = await fetchEffect({ generator, token: tokenId });
             if (!live) return;
-            if (effect) setLine(cupSettledLine(effect));
+            if (effect) setCup(cupSettledLine(effect));
             else if (tries > 1) {
                 timer = window.setTimeout(() => void load(tries - 1), SETTLE_WAIT_MS);
             }
@@ -121,16 +152,22 @@ export function CupMintedLine({ generator, tokenId }: { generator: string; token
         };
     }, [generator, tokenId]);
 
-    if (!line) return null;
+    if (!cup) return null;
     return (
-        <p className="mt-3 flex items-center gap-4 rounded-md border border-genuary/40 bg-genuary-soft px-3 py-2.5 text-sm font-semibold text-genuary-soft-foreground">
-            <Trophy className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            <span>
-                <span className="block">{line}</span>
-                <Link href="/genuary/cup" className={LINK}>
+        <div
+            className={`mt-4 flex items-center gap-5 rounded-xl p-5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500 ${ALBUM}`}
+        >
+            <Trophy className="h-16 w-16 shrink-0 text-[#f7d774]" strokeWidth={1.5} aria-hidden />
+            <div className="min-w-0 space-y-2">
+                <CupStakes />
+                <p className="text-balance text-xl font-bold leading-tight text-[#ffd9a0] sm:text-2xl">
+                    {cup.line}
+                </p>
+                {cup.under && <p className="text-base text-[#d5d9e2]">{cup.under}</p>}
+                <Link href="/genuary/cup" className={ALBUM_LINK}>
                     See the Collector&apos;s Cup
                 </Link>
-            </span>
-        </p>
+            </div>
+        </div>
     );
 }

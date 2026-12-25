@@ -652,13 +652,17 @@ export async function hsetFields(
 /** Sets each field its hash does not hold yet, in one round trip. The first write stands. */
 export async function hsetMissing(
     writes: readonly { readonly key: string; readonly field: string; readonly value: unknown }[],
+    seconds?: number,
 ): Promise<void> {
     if (writes.length === 0) return;
     const redis = getActiveRedis();
     if (redis) {
         try {
             const pipe = redis.pipeline();
-            for (const w of writes) pipe.hsetnx(w.key, w.field, JSON.stringify(w.value));
+            for (const w of writes) {
+                pipe.hsetnx(w.key, w.field, JSON.stringify(w.value));
+                if (seconds !== undefined) pipe.expire(w.key, seconds);
+            }
             await pipe.exec();
             return;
         } catch (err) {

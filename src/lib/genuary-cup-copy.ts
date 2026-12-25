@@ -1,6 +1,7 @@
 /** The words for a `CupMintEffect`. Kept off the counting core so client code can import it. */
 import type { CupExclusionCode } from "./genuary-cup-core.mjs";
 import type { CupMintEffect, CupPlace } from "./genuary-cup-projection";
+import { GENUARY } from "./genuary";
 import { formatTezFixed } from "./utils";
 
 export function ordinal(n: number): string {
@@ -16,13 +17,26 @@ export function tez(mutez: string | null): string | null {
     return Number(text) > 0 ? `${text} ꜩ` : null;
 }
 
-/** ", just 2.40 ꜩ behind 1st" and the like, or nothing when there is no gap to name. */
-export function behindText(rank: number, behindMutez: string | null): string {
-    const behind = tez(behindMutez);
-    return behind ? `, just ${behind} behind ${ordinal(rank - 1)}` : "";
+/** The prize as it is said out loud: "400 tez". */
+export const CUP_PRIZE = GENUARY.prizes.cupPool.replace("XTZ", "tez");
+
+/** What the Cup says about a mint: the news, and what comes next if anything. */
+export interface CupLine {
+    readonly line: string;
+    readonly under: string | null;
+    /** The mint counts, so the prize is worth naming beside it. */
+    readonly racing: boolean;
 }
 
-const gap = (place: CupPlace) => behindText(place.rank, place.behindMutez);
+/**
+ * The tez that takes the place above. A tie leaves the earlier collector ahead,
+ * so it is the first hundredth of a tez that is more than the gap.
+ */
+function toPass({ behindMutez }: CupPlace): string {
+    const hundredths = BigInt(behindMutez ?? 0) / 10_000n + 1n;
+    return `${formatTezFixed(hundredths * 10_000n)} more tez`;
+}
+const above = ({ rank }: CupPlace) => ordinal(rank - 1);
 
 const NOT_COUNTED: Partial<Record<CupExclusionCode, string>> = {
     "own-generator": "This one's yours, so it doesn't count toward your Cup score.",
@@ -33,44 +47,45 @@ const NOT_COUNTED: Partial<Record<CupExclusionCode, string>> = {
 };
 
 /** Before the signature. Null when there is nothing true and useful to say. */
-export function cupPreviewLine(effect: CupMintEffect, connected: boolean): string | null {
-    if (!effect.counts) return NOT_COUNTED[effect.code] ?? null;
+export function cupPreviewLine(effect: CupMintEffect): CupLine | null {
+    if (!effect.counts) {
+        const line = NOT_COUNTED[effect.code];
+        return line ? { line, under: null, racing: false } : null;
+    }
     const { before, after } = effect;
-    const place = ordinal(after.rank);
-    const lead = tez(after.leadMutez);
-
-    if (!connected) return `Collect this and you're in ${place} place${gap(after)}.`;
+    const say = (line: string, under: string | null = null) => ({ line, under, racing: true });
     if (after.rank === 1) {
-        if (before?.rank === 1) {
-            return `You're in 1st! Collect this to ${lead ? `lead by ${lead}` : "stay there"}.`;
-        }
-        return `Collect this to take 1st place.${lead ? ` You'd lead by ${lead}.` : ""}`;
+        return before?.rank === 1
+            ? say("You're winning!", "Mint this and pull further ahead.")
+            : say("Mint this and take the lead!");
     }
-    if (!before) return `Collect this to jump in at ${place}${gap(after)}.`;
+    if (!before) return say(`Mint this and you're in the race at ${ordinal(after.rank)}!`);
     if (after.rank < before.rank) {
-        return `Collect this to climb from ${ordinal(before.rank)} to ${place}${gap(after)}.`;
+        return say(`Mint this and steal ${ordinal(after.rank)} place!`);
     }
-    const behind = tez(after.behindMutez);
-    const next = ordinal(after.rank - 1);
-    return `You're in ${place}. Collect this to ${behind ? `get within ${behind} of` : "tie"} ${next}.`;
+    // Counted from where they stand now, since this mint is part of getting there.
+    return say(`${toPass(before)} steals ${above(before)} place!`);
 }
 
 /** After the mint has landed. Null for a mint the Cup leaves out. */
-export function cupSettledLine(effect: CupMintEffect): string | null {
+export function cupSettledLine(effect: CupMintEffect): CupLine | null {
     if (!effect.counts) return null;
     const { before, after } = effect;
-    const place = ordinal(after.rank);
-
     if (after.rank === 1) {
-        const lead = tez(after.leadMutez);
-        const news = before?.rank === 1 ? "Still in 1st!" : "You just took 1st place!";
-        return lead ? `${news} You lead by ${lead}.` : news;
+        const lead = tez(after.leadMutez)?.replace("ꜩ", "tez");
+        return {
+            line: `${before?.rank === 1 ? "Still" : "You're"} winning the ${CUP_PRIZE}!`,
+            under: lead ? `2nd is only ${lead} behind you.` : null,
+            racing: true,
+        };
     }
-    if (!before) return `You're on the board in ${place}${gap(after)}.`;
-    if (after.rank < before.rank) {
-        const behind = tez(after.behindMutez);
-        const jump = `You jumped from ${ordinal(before.rank)} to ${place}!`;
-        return behind ? `${jump} ${behind} to ${ordinal(after.rank - 1)}.` : jump;
-    }
-    return `You're in ${place}${gap(after)}.`;
+    const place = ordinal(after.rank);
+    return {
+        line:
+            before && after.rank < before.rank
+                ? `You just stole ${place} place!`
+                : `You're in the race at ${place}!`,
+        under: `${toPass(after)} and ${above(after)} is yours.`,
+        racing: true,
+    };
 }
