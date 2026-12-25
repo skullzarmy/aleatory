@@ -201,7 +201,7 @@ export function StampLegend() {
             >
                 Two stamps a day
             </h2>
-            <ul className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+            <ul className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3">
                 {LEGEND.map((item) => (
                     <li key={item.title} className={`${PANEL} flex items-center gap-4 p-4`}>
                         <span className="block w-20 shrink-0 rounded-xl bg-[#15171b] p-2">
