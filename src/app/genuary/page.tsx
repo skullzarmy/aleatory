@@ -481,6 +481,8 @@ export default async function GenuaryPage({
                 )}
             </section>
 
+            <StampCardBand opens={claimOpens} ended={clock.phase === "after"} />
+
             {/* Weekly picks and grand prize */}
             <section
                 aria-labelledby="genuary-picks-heading"
@@ -580,7 +582,6 @@ export default async function GenuaryPage({
 
             {showGlobe && <GlobeSection />}
 
-            <StampCardBand opens={claimOpens} ended={clock.phase === "after"} />
             <ParticipationTracker />
             <HowToEnter dayTag={dayTag} />
             <PrizesSection

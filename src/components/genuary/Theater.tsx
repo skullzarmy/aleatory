@@ -9,6 +9,7 @@ import {
     useState,
     type ComponentProps,
     type KeyboardEvent,
+    type RefObject,
 } from "react";
 import {
     ChevronLeft,
@@ -71,11 +72,18 @@ function Control({ label, children, ...props }: { label: string } & ComponentPro
     );
 }
 
-function Stage({ entries, shuffled }: { entries: readonly TheaterEntry[]; shuffled: boolean }) {
+function Stage({
+    entries,
+    shuffled,
+    ref: stageRef,
+}: {
+    entries: readonly TheaterEntry[];
+    shuffled: boolean;
+    ref: RefObject<HTMLDivElement | null>;
+}) {
     const show = useTheater(entries, shuffled);
     const { shown, paused } = show;
     const [awake, setAwake] = useState(true);
-    const stageRef = useRef<HTMLDivElement>(null);
     const { isFullscreen, canFullscreen, toggleFullscreen } = useFullscreen(stageRef);
     useWakeLock();
 
@@ -117,8 +125,9 @@ function Stage({ entries, shuffled }: { entries: readonly TheaterEntry[]; shuffl
     return (
         <div
             ref={stageRef}
+            tabIndex={-1}
             onKeyDown={onKeyDown}
-            className={`relative h-full w-full overflow-hidden bg-black ${up ? "" : "cursor-none"}`}
+            className={`relative outline-none h-full w-full overflow-hidden bg-black ${up ? "" : "cursor-none"}`}
         >
             {shown?.entry.coverUrl && (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -257,6 +266,7 @@ function Stage({ entries, shuffled }: { entries: readonly TheaterEntry[]; shuffl
  */
 export function Theater({ entries }: { entries: readonly TheaterEntry[] }) {
     const [mode, setMode] = useState<"order" | "shuffle" | null>(null);
+    const stageRef = useRef<HTMLDivElement>(null);
     const covers = entries.filter((e) => e.coverUrl).slice(0, 8);
 
     return (
@@ -305,7 +315,14 @@ export function Theater({ entries }: { entries: readonly TheaterEntry[] }) {
             </div>
 
             <DialogPrimitive.Portal>
-                <DialogPrimitive.Content className="fixed inset-0 z-50 bg-black focus:outline-none">
+                <DialogPrimitive.Content
+                    // A control holding focus keeps the controls up, so the stage takes it.
+                    onOpenAutoFocus={(e) => {
+                        e.preventDefault();
+                        stageRef.current?.focus();
+                    }}
+                    className="fixed inset-0 z-50 bg-black focus:outline-none"
+                >
                     <DialogPrimitive.Title className="sr-only">
                         Genuary 2027 theater
                     </DialogPrimitive.Title>
@@ -313,7 +330,7 @@ export function Theater({ entries }: { entries: readonly TheaterEntry[] }) {
                         Every Genuary entry running live, one after another. The left and right
                         arrows change the piece, the space bar holds it, and Escape leaves.
                     </DialogPrimitive.Description>
-                    <Stage entries={entries} shuffled={mode === "shuffle"} />
+                    <Stage ref={stageRef} entries={entries} shuffled={mode === "shuffle"} />
                 </DialogPrimitive.Content>
             </DialogPrimitive.Portal>
         </DialogPrimitive.Root>
