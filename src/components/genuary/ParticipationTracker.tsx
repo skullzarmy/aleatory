@@ -127,6 +127,13 @@ export function ParticipationTracker() {
                                 className="font-medium text-foreground underline underline-offset-4 hover:text-genuary"
                             >
                                 View wallet
+                            </Link>{" "}
+                            or{" "}
+                            <Link
+                                href={`/genuary/stamps/${encodeURIComponent(state.address)}`}
+                                className="font-medium text-foreground underline underline-offset-4 hover:text-genuary"
+                            >
+                                open its stamp card
                             </Link>
                         </p>
                     )}
@@ -145,6 +152,13 @@ export function ParticipationTracker() {
                                     className="font-mono font-medium text-foreground underline underline-offset-4 hover:text-genuary"
                                 >
                                     {state.data.address}
+                                </Link>{" "}
+                                ·{" "}
+                                <Link
+                                    href={`/genuary/stamps/${encodeURIComponent(state.data.address)}`}
+                                    className="font-medium text-foreground underline underline-offset-4 hover:text-genuary"
+                                >
+                                    Stamp card
                                 </Link>
                             </p>
                         </div>

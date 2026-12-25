@@ -3,13 +3,18 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useWallet } from "@/context/WalletContext";
+import { GENUARY_DAYS } from "@/lib/genuary";
 import {
     type GenuaryNavFlags,
     type GenuaryNavLink,
+    type OwnCard,
     genuaryNavTabs,
     genuaryRulesLinks,
     isGenuaryRulesPath,
 } from "@/lib/genuary-nav";
+import { daysStamped } from "@/lib/genuary-stamps";
+import { useStampProgress } from "./useStampProgress";
 
 const SCROLL_ROW =
     "flex min-w-0 snap-x items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
@@ -44,6 +49,16 @@ function TabLink({ link }: { link: GenuaryNavLink }) {
             }`}
         >
             {link.label}
+            {link.stampedDays !== undefined && (
+                <span className="ml-2 rounded-full border border-genuary/50 bg-genuary-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none tabular-nums text-genuary-soft-foreground">
+                    <span aria-hidden>
+                        {link.stampedDays}/{GENUARY_DAYS}
+                    </span>
+                    <span className="sr-only">
+                        {link.stampedDays} of {GENUARY_DAYS} days stamped
+                    </span>
+                </span>
+            )}
         </Link>
     );
 }
@@ -64,9 +79,10 @@ export function GenuaryNavView({
     pathname,
     showCup,
     showRules,
-}: GenuaryNavFlags & { pathname: string | null }) {
+    ownCard = null,
+}: GenuaryNavFlags & { pathname: string | null; ownCard?: OwnCard | null }) {
     const flags = { showCup, showRules };
-    const tabs = genuaryNavTabs(pathname, flags);
+    const tabs = genuaryNavTabs(pathname, flags, ownCard);
     const rulesLinks = isGenuaryRulesPath(pathname) ? genuaryRulesLinks(pathname, flags) : null;
     const tabsRef = useCenterActive(pathname);
     const rulesRef = useCenterActive(pathname);
@@ -124,5 +140,10 @@ export function GenuaryNavView({
 /** One shared bar for every Genuary 2027 page, active state from the URL. */
 export function GenuaryNav(props: GenuaryNavFlags) {
     const pathname = usePathname();
-    return <GenuaryNavView pathname={pathname} {...props} />;
+    const { address } = useWallet();
+    const progress = useStampProgress(address);
+    const ownCard = address
+        ? { wallet: address, stampedDays: progress && daysStamped(progress) }
+        : null;
+    return <GenuaryNavView pathname={pathname} ownCard={ownCard} {...props} />;
 }

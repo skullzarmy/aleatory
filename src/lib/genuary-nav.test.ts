@@ -32,6 +32,8 @@ test("tabs come in order with their labels", () => {
         [
             ["Overview", "/genuary"],
             ["Collector's Cup", "/genuary/cup"],
+            ["Stamp card", "/genuary/stamps"],
+            ["Theater", "/genuary/theater"],
             ["Rules", "/genuary/rules"],
             ["Changes log", "/genuary/changes"],
         ],
@@ -41,7 +43,7 @@ test("tabs come in order with their labels", () => {
 test("the Cup tab follows showCup", () => {
     assert.deepEqual(
         genuaryNavTabs("/genuary", NONE).map((t) => t.label),
-        ["Overview", "Rules", "Changes log"],
+        ["Overview", "Stamp card", "Theater", "Rules", "Changes log"],
     );
 });
 
@@ -59,6 +61,9 @@ test("exactly one tab is active on each Genuary route", () => {
         ["/genuary/draw/7", "Overview"],
         ["/genuary/cup", "Collector's Cup"],
         ["/genuary/cup/wallet/tz1abc", "Collector's Cup"],
+        ["/genuary/stamps", "Stamp card"],
+        ["/genuary/stamps/tz1abc", "Stamp card"],
+        ["/genuary/theater", "Theater"],
         ["/genuary/rules", "Rules"],
         ["/genuary/cup/rules", "Rules"],
         ["/docs/genuary-tags", "Rules"],
@@ -129,6 +134,22 @@ test("the bar renders aria-current on the active tab only", () => {
     assert.match(html, /aria-label="Genuary 2027"/);
     assert.match(html, /href="\/genuary#how-to-enter"/);
     assert.doesNotMatch(html, /Genuary 2027 rules/);
+});
+
+test("a connected wallet's tab opens its own card and says how full it is", () => {
+    const view = (stampedDays: number | null) =>
+        renderToStaticMarkup(
+            createElement(GenuaryNavView, {
+                pathname: "/genuary",
+                ...ALL,
+                ownCard: { wallet: "tz1abc", stampedDays },
+            }),
+        );
+    assert.match(view(12), /href="\/genuary\/stamps\/tz1abc"/);
+    assert.match(view(12), /12 of 31 days stamped/);
+    assert.match(view(0), /0 of 31 days stamped/);
+    assert.doesNotMatch(view(null), /days stamped/);
+    assert.doesNotMatch(render("/genuary"), /days stamped/);
 });
 
 test("a rules page renders the rules row with its own current link", () => {

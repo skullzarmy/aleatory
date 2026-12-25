@@ -7,6 +7,7 @@ import { AutoList } from "@/components/feed/AutoGrid";
 import { GeneratorCard } from "@/components/generator/GeneratorCard";
 import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
 import { PrizeGroupHeading } from "@/components/genuary/PrizeGroupHeading";
+import { StampCardBand } from "@/components/genuary/StampCardBand";
 import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
 import { DayGrid } from "@/components/genuary/DayGrid";
 import { GenuaryFaq } from "@/components/genuary/GenuaryFaq";
@@ -33,7 +34,7 @@ import {
 import { fetchGenuaryEntries, type GenuaryChainEntry } from "@/lib/genuary-chain";
 import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
 import { activeCupWinner } from "@/lib/genuary-cup-core.mjs";
-import { isCupVisible } from "@/lib/genuary-cup-visibility";
+import { getCupWindowDates, isCupVisible } from "@/lib/genuary-cup-visibility";
 import {
     getAllDrawResults,
     getAllPayouts,
@@ -98,6 +99,7 @@ export default async function GenuaryPage({
     const showRules = GENUARY.showRules;
     const showCup = isCupVisible();
     const showGlobe = isGlobeSectionVisible(now.getTime());
+    const claimOpens = getCupWindowDates(windowStartIso).windowEndDate;
 
     // Before Day 1 UTC: show the pre-event signage page with early prompts section.
     if (clock.phase === "before") {
@@ -121,6 +123,7 @@ export default async function GenuaryPage({
                     showCup={showCup}
                 />
                 <WhoItsForSection />
+                <StampCardBand opens={claimOpens} ended={false} />
                 <PrizesSection
                     totalPoolLine={totalPoolLine}
                     showRules={showRules}
@@ -316,12 +319,22 @@ export default async function GenuaryPage({
                             </>
                         )}
                     </div>
-                    <Link
-                        href={`/genuary/draw/${selectedDay}`}
-                        className="text-sm font-medium text-genuary underline underline-offset-4 hover:opacity-80"
-                    >
-                        Draw details
-                    </Link>
+                    <span className="flex flex-wrap gap-x-5 gap-y-1">
+                        {snapshot.entries.length > 0 && (
+                            <Link
+                                href="/genuary/theater"
+                                className="text-sm font-medium text-genuary underline underline-offset-4 hover:opacity-80"
+                            >
+                                Watch in the theater
+                            </Link>
+                        )}
+                        <Link
+                            href={`/genuary/draw/${selectedDay}`}
+                            className="text-sm font-medium text-genuary underline underline-offset-4 hover:opacity-80"
+                        >
+                            Draw details
+                        </Link>
+                    </span>
                 </div>
 
                 {/* Daily draw status banner */}
@@ -567,6 +580,7 @@ export default async function GenuaryPage({
 
             {showGlobe && <GlobeSection />}
 
+            <StampCardBand opens={claimOpens} ended={clock.phase === "after"} />
             <ParticipationTracker />
             <HowToEnter dayTag={dayTag} />
             <PrizesSection

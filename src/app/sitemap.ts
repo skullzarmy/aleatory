@@ -83,6 +83,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
             ...bridgeSteps,
             [`${base}/bridge/glossary`, "monthly", 0.6],
             [`${base}${GENUARY.route}`, "daily", 0.9],
+            [`${base}${GENUARY.route}/theater`, "daily", 0.7],
+            [`${base}${GENUARY.route}/stamps`, "weekly", 0.6],
             [`${base}/docs`, "monthly", 0.7],
             [`${base}/docs/interface`, "monthly", 0.6],
             [`${base}/docs/libraries`, "monthly", 0.6],

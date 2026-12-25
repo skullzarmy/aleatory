@@ -13,6 +13,15 @@ export interface GenuaryNavLink {
     href: string;
     label: string;
     active: boolean;
+    /** Days stamped on the connected wallet's card, on the Stamp card tab. */
+    stampedDays?: number;
+}
+
+/** The connected wallet's stamp card, which the Stamp card tab then opens. */
+export interface OwnCard {
+    wallet: string;
+    /** Null until it is known. */
+    stampedDays: number | null;
 }
 
 /** Pages that belong to the Rules tab and carry the rule documents row. */
@@ -43,6 +52,7 @@ export function isGenuaryRulesPath(pathname: string | null | undefined): boolean
 export function genuaryNavTabs(
     pathname: string | null | undefined,
     { showCup, showRules }: GenuaryNavFlags,
+    ownCard?: OwnCard | null,
 ): GenuaryNavLink[] {
     const path = clean(pathname);
     const rules = isGenuaryRulesPath(path);
@@ -61,6 +71,17 @@ export function genuaryNavTabs(
         });
     }
     tabs.push(
+        {
+            href: ownCard ? `/genuary/stamps/${ownCard.wallet}` : "/genuary/stamps",
+            label: "Stamp card",
+            active: isUnder(path, "/genuary/stamps"),
+            stampedDays: ownCard?.stampedDays ?? undefined,
+        },
+        {
+            href: "/genuary/theater",
+            label: "Theater",
+            active: isUnder(path, "/genuary/theater"),
+        },
         {
             href: showRules ? "/genuary/rules" : "/docs/genuary-tags",
             label: "Rules",

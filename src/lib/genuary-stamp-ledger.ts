@@ -1,0 +1,212 @@
+/**
+ * The saved half of the stamp cards: who collected from which entry first, read
+ * off the chain once and kept in the event store.
+ *
+ * One hash per wallet, one field per generator, holding that wallet's first
+ * collect from it. A second hash records the block each generator has been read
+ * up to. What a collect means (its day, gold, whose piece it was, whether the
+ * entry still stands) is decided when a card is drawn, so a blocklist or tag
+ * change needs no rewrite here.
+ *
+ * The chain stays the truth. Every write is "set if missing" in block order, so
+ * reading a stretch twice, or from two instances at once, lands on the same
+ * record, and a generator's mark moves only after its rows are saved. Raising
+ * `VERSION` rebuilds everything from the first block of the event.
+ */
+import { fetchGenuaryEntries } from "./genuary-chain";
+import {
+    CHUNK_SIZE,
+    chunkArray,
+    cupRead,
+    fetchPaginatedEvents,
+    fetchTransactionsByIds,
+    type TzktEventRow,
+} from "./genuary-cup-chain";
+import { eventWindowEndIso } from "./genuary-draw-core.mjs";
+import {
+    claimTurn,
+    getGenuaryStorePrefix,
+    getGenuaryWindowStartIso,
+    hgetAll,
+    hsetFields,
+    hsetMissing,
+    StoreUnavailableError,
+} from "./genuary-store";
+import { lineage } from "./router";
+
+/** A wallet's first collect from one generator. */
+export interface Collect {
+    readonly tokenId: string;
+    /** The operation that minted the piece, which is its seed. */
+    readonly seed: string;
+    readonly at: string;
+}
+
+export interface CollectRow extends Collect {
+    readonly wallet: string;
+    readonly generator: string;
+}
+
+const VERSION = 1;
+const REFRESH_SECONDS = 120;
+/** Blocks a Tezos head can still replace. */
+const FINALITY = 2;
+
+function keyOf(windowStartIso: string, rest: string): string {
+    return `${getGenuaryStorePrefix()}stamps:v${VERSION}:${windowStartIso.slice(0, 10)}:${rest}`;
+}
+
+export async function walletCollects(
+    wallet: string,
+    windowStartIso: string = getGenuaryWindowStartIso(),
+): Promise<Record<string, Collect>> {
+    const saved = await hgetAll(keyOf(windowStartIso, wallet));
+    return saved as Record<string, Collect>;
+}
+
+export interface LedgerSource {
+    /** Every generator whose collects the cards may need. */
+    generators(): Promise<string[]>;
+    /** The newest block no reorganization can replace. */
+    finalizedLevel(): Promise<number>;
+    /** Collects from `generators` after `afterLevel` (null for all) up to `toLevel`, oldest first. */
+    collects(
+        generators: readonly string[],
+        afterLevel: number | null,
+        toLevel: number,
+    ): Promise<CollectRow[]>;
+}
+
+/**
+ * Brings the record up to the newest final block. Generators at the same mark
+ * are read together, and one that is new to the event starts from its first
+ * day. Any failed read throws before that group's mark moves, so the next turn
+ * reads the same stretch again.
+ */
+export async function foldCollects(
+    source: LedgerSource = chainSource,
+    windowStartIso: string = getGenuaryWindowStartIso(),
+): Promise<void> {
+    const marksKey = keyOf(windowStartIso, "read-to");
+    const [generators, toLevel, marks] = await Promise.all([
+        source.generators(),
+        source.finalizedLevel(),
+        hgetAll(marksKey),
+    ]);
+
+    const groups = new Map<number | null, string[]>();
+    for (const generator of generators) {
+        const mark = marks[generator];
+        const after = typeof mark === "number" ? mark : null;
+        if (after !== null && after >= toLevel) continue;
+        groups.set(after, [...(groups.get(after) ?? []), generator]);
+    }
+
+    for (const [after, group] of groups) {
+        for (const chunk of chunkArray(group, CHUNK_SIZE)) {
+            const rows = await source.collects(chunk, after, toLevel);
+            const first = new Map<string, CollectRow>();
+            for (const row of rows) {
+                const id = `${row.wallet}:${row.generator}`;
+                if (!first.has(id)) first.set(id, row);
+            }
+            await hsetMissing(
+                [...first.values()].map(({ wallet, generator, tokenId, seed, at }) => ({
+                    key: keyOf(windowStartIso, wallet),
+                    field: generator,
+                    value: { tokenId, seed, at } satisfies Collect,
+                })),
+            );
+            await hsetFields(marksKey, Object.fromEntries(chunk.map((g) => [g, toLevel])));
+        }
+    }
+}
+
+let askedAt = 0;
+
+/**
+ * Whether this caller should fold now. One does in every two minutes, whatever
+ * the traffic, and an instance that just asked does not ask the store again.
+ */
+export async function foldIsDue(): Promise<boolean> {
+    const now = Date.now();
+    if (now - askedAt < (REFRESH_SECONDS * 1000) / 2) return false;
+    askedAt = now;
+    return claimTurn(keyOf(getGenuaryWindowStartIso(), "turn"), REFRESH_SECONDS);
+}
+
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+const chainSource: LedgerSource = {
+    async generators() {
+        return (await fetchGenuaryEntries()).entries.map((e) => e.address);
+    },
+
+    async finalizedLevel() {
+        const head = await cupRead<{ level?: number }>("/v1/head");
+        if (typeof head.level !== "number") {
+            throw new StoreUnavailableError("TzKT sent no head level");
+        }
+        return head.level - FINALITY;
+    },
+
+    async collects(generators, afterLevel, toLevel) {
+        const windowStartIso = getGenuaryWindowStartIso();
+        const windowEndIso = eventWindowEndIso(windowStartIso);
+        const markets = (await lineage()).marketplaces.map((m) => m.address);
+        if (markets.length === 0) throw new StoreUnavailableError("No marketplace is known");
+
+        const from =
+            afterLevel === null
+                ? `timestamp.ge=${encodeURIComponent(windowStartIso)}`
+                : `level.gt=${afterLevel}`;
+        const range = `${from}&level.le=${toLevel}&timestamp.lt=${encodeURIComponent(windowEndIso)}`;
+        const wanted = new Set(generators);
+        const [mints, allSales] = await Promise.all([
+            fetchPaginatedEvents(`contract.in=${generators.join(",")}&tag=mint&${range}`),
+            fetchPaginatedEvents(`contract.in=${markets.join(",")}&tag=sale&${range}`),
+        ]);
+        const sales = allSales.filter(
+            (ev) =>
+                wanted.has(text(ev.payload?.collection)) &&
+                ev.payload?.buyer !== ev.payload?.seller,
+        );
+
+        // A piece bought now may have been minted in a stretch read long ago.
+        const soldFrom = [...new Set(sales.map((ev) => text(ev.payload?.collection)))];
+        const allMints =
+            soldFrom.length > 0 && afterLevel !== null
+                ? await fetchPaginatedEvents(
+                      `contract.in=${soldFrom.join(",")}&tag=mint&level.le=${toLevel}`,
+                  )
+                : mints;
+        const mintTx = new Map<string, number>();
+        for (const ev of [...mints, ...allMints]) {
+            if (ev.transactionId === undefined) continue;
+            mintTx.set(`${ev.contract?.address}:${ev.payload?.token_id}`, ev.transactionId);
+        }
+
+        const found = [
+            ...mints.map((ev) => ({ ev, generator: text(ev.contract?.address) })),
+            ...sales.map((ev) => ({ ev, generator: text(ev.payload?.collection) })),
+        ].sort((a, b) => a.ev.level - b.ev.level || (a.ev.id ?? 0) - (b.ev.id ?? 0));
+        const txOf = ({ ev, generator }: { ev: TzktEventRow; generator: string }) =>
+            mintTx.get(`${generator}:${ev.payload?.token_id}`);
+        const transactions = await fetchTransactionsByIds(found.flatMap((f) => txOf(f) ?? []));
+
+        return found.flatMap((f) => {
+            const wallet = text(f.ev.payload?.buyer);
+            const seed = transactions.get(txOf(f) ?? -1)?.hash;
+            if (!wallet || wallet.startsWith("KT1") || !seed) return [];
+            return [
+                {
+                    wallet,
+                    generator: f.generator,
+                    tokenId: String(f.ev.payload?.token_id ?? ""),
+                    seed,
+                    at: f.ev.timestamp,
+                },
+            ];
+        });
+    },
+};

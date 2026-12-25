@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { X } from "lucide-react";
 import { ShareButtons, type ArtistHandles } from "@/components/ShareButtons";
+import { CupMintedLine } from "@/components/genuary/CupMintLine";
+import { StampMintedLine, type MintStamp } from "@/components/genuary/StampMintedLine";
 
 /**
  * The moment after a mint, on the piece's own page. Marked by `?minted` on the
@@ -13,17 +15,25 @@ import { ShareButtons, type ArtistHandles } from "@/components/ShareButtons";
  */
 export function JustMinted({
     contract,
+    tokenId,
     remaining,
     shareUrl,
     shareText,
     artistHandles,
+    cupOpen = false,
+    stamp = null,
 }: {
     contract: string;
+    tokenId: string;
     /** Unsold in the edition, or null for an open one. */
     remaining: number | null;
     shareUrl?: string;
     shareText?: string;
     artistHandles?: ArtistHandles[];
+    /** A piece of a Genuary entry while the Collector's Cup is counting. */
+    cupOpen?: boolean;
+    /** The stamp this mint earns, for a piece of a Genuary entry minted in the event. */
+    stamp?: MintStamp | null;
 }) {
     const params = useSearchParams();
     const [dismissed, setDismissed] = useState(false);
@@ -69,6 +79,8 @@ export function JustMinted({
                     Nobody has seen this before. It is drawn from the generator in the contract and
                     the seed your signature just fixed, and this page is where it lives from now on.
                 </p>
+                {cupOpen && <CupMintedLine generator={contract} tokenId={tokenId} />}
+                {stamp && <StampMintedLine stamp={stamp} />}
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                     {remaining !== 0 && (
                         <Link

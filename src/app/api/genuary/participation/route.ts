@@ -6,7 +6,7 @@ import {
     getGenuaryWindowStartIso,
     safePublicRead,
 } from "@/lib/genuary-store";
-import { computeParticipation, resolveTezosInput } from "@/lib/genuary-streaks";
+import { computeParticipation, drawEntrantDays, resolveTezosInput } from "@/lib/genuary-streaks";
 
 export const dynamic = "force-dynamic";
 
@@ -34,11 +34,7 @@ export async function GET(request: Request) {
             days.push(entry.day);
         }
     }
-    for (const result of Object.values(results)) {
-        if (result.entrants?.some((e) => e.address === resolved.address)) {
-            days.push(result.day);
-        }
-    }
+    days.push(...drawEntrantDays(resolved.address, results));
 
     const data = computeParticipation(
         resolved.address,

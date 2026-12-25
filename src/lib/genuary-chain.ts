@@ -47,6 +47,8 @@ export interface GenuaryCatalogSnapshot {
     readonly factories: string[];
     readonly entries: GenuaryChainEntry[];
     readonly excluded: GenuaryExcludedEntry[];
+    /** True when a factory's generator list failed to load, so entries may be missing. */
+    readonly partial?: boolean;
 }
 
 const CONCURRENCY = 6;
@@ -283,7 +285,7 @@ function buildSnapshotFromCandidates(
     }
 
     entries.sort((a, b) => b.sealedAt.localeCompare(a.sealedAt));
-    return { factories: raw.factories, entries, excluded };
+    return { factories: raw.factories, entries, excluded, partial: raw.partial };
 }
 
 /**

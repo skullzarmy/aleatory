@@ -25,14 +25,15 @@ import {
     getCupFinalResult,
     getGenuaryWindowStartIso,
     safePublicRead,
+    StoreUnavailableError,
 } from "./genuary-store";
 import { lineage } from "./router";
 
 const PAGE_SIZE = 1000;
-const CHUNK_SIZE = 40;
+export const CHUNK_SIZE = 40;
 const TX_CHUNK_SIZE = 100;
 
-interface TzktEventRow {
+export interface TzktEventRow {
     id?: number;
     level: number;
     timestamp: string;
@@ -60,13 +61,25 @@ interface TzktTxRow {
     allocationFee?: number;
 }
 
+/**
+ * An indexer read the count cannot stand without. `tzktJson` answers null when
+ * TzKT does not, and a count made from the rows that did arrive would rank
+ * collectors wrongly, so it throws the error `safePublicRead` answers with the
+ * last good count.
+ */
+export async function cupRead<T>(path: string): Promise<T> {
+    const rows = await tzktJson<T>(path);
+    if (rows === null) throw new StoreUnavailableError(`TzKT did not answer ${path}`);
+    return rows;
+}
+
 interface TzktStorageHistoryRow {
     level?: number;
     timestamp?: string;
     value?: { administrator?: string };
 }
 
-function chunkArray<T>(items: readonly T[], size: number): T[][] {
+export function chunkArray<T>(items: readonly T[], size: number): T[][] {
     const out: T[][] = [];
     for (let i = 0; i < items.length; i += size) {
         out.push(items.slice(i, i + size));
@@ -74,30 +87,29 @@ function chunkArray<T>(items: readonly T[], size: number): T[][] {
     return out;
 }
 
-async function fetchPaginatedEvents(baseQuery: string): Promise<TzktEventRow[]> {
+export async function fetchPaginatedEvents(baseQuery: string): Promise<TzktEventRow[]> {
     const out: TzktEventRow[] = [];
     for (let offset = 0; ; offset += PAGE_SIZE) {
-        const page = await tzktJson<TzktEventRow[]>(
+        const page = await cupRead<TzktEventRow[]>(
             `/v1/contracts/events?${baseQuery}&limit=${PAGE_SIZE}&offset=${offset}`,
         );
-        if (!page || page.length === 0) break;
+        if (page.length === 0) break;
         out.push(...page);
         if (page.length < PAGE_SIZE) break;
     }
     return out;
 }
 
-async function fetchWindowAdmins(
+export async function fetchWindowAdmins(
     generator: string,
     windowStartIso: string,
     windowEndIso: string,
     stateLevel: number | null,
 ): Promise<string[]> {
     const levelQ = stateLevel !== null ? `&level.le=${stateLevel}` : "";
-    const rows = await tzktJson<TzktStorageHistoryRow[]>(
+    const rows = await cupRead<TzktStorageHistoryRow[]>(
         `/v1/contracts/${generator}/storage/history?limit=100${levelQ}`,
     );
-    if (!rows || rows.length === 0) return [];
     const startMs = Date.parse(windowStartIso);
     const endMs = Date.parse(windowEndIso);
     const admins = new Set<string>();
@@ -119,14 +131,16 @@ async function fetchWindowAdmins(
     return [...admins];
 }
 
-async function fetchTransactionsByIds(ids: readonly number[]): Promise<Map<number, TzktTxRow>> {
+export async function fetchTransactionsByIds(
+    ids: readonly number[],
+): Promise<Map<number, TzktTxRow>> {
     const map = new Map<number, TzktTxRow>();
     const unique = [...new Set(ids.filter((id) => Number.isFinite(id)))];
     for (const chunk of chunkArray(unique, TX_CHUNK_SIZE)) {
-        const rows = await tzktJson<TzktTxRow[]>(
+        const rows = await cupRead<TzktTxRow[]>(
             `/v1/operations/transactions?id.in=${chunk.join(",")}&select=id,hash,counter,nonce,level,timestamp,status,sender,target,amount,bakerFee,storageFee,allocationFee`,
         );
-        for (const row of rows ?? []) {
+        for (const row of rows) {
             map.set(row.id, row);
         }
     }
@@ -182,7 +196,7 @@ async function fetchOfferEventsForSales(
     return out;
 }
 
-async function fetchCandidateChainTransfers(
+export async function fetchCandidateChainTransfers(
     candidatePairs: ReadonlySet<string>,
     windowStartIso: string,
     windowEndIso: string,
@@ -203,10 +217,10 @@ async function fetchCandidateChainTransfers(
     for (const senderChunk of chunks) {
         for (const targetChunk of chunks) {
             for (let offset = 0; ; offset += PAGE_SIZE) {
-                const page = await tzktJson<TzktTxRow[]>(
+                const page = await cupRead<TzktTxRow[]>(
                     `/v1/operations/transactions?sender.in=${senderChunk.join(",")}&target.in=${targetChunk.join(",")}&status=applied&amount.gt=0&timestamp.ge=${encodeURIComponent(windowStartIso)}&timestamp.lt=${encodeURIComponent(windowEndIso)}${levelQ}&limit=${PAGE_SIZE}&offset=${offset}&select=id,hash,level,timestamp,status,sender,target,amount,parameter`,
                 );
-                if (!page || page.length === 0) break;
+                if (page.length === 0) break;
                 for (const tx of page) {
                     const ep = tx.parameter?.entrypoint ?? null;
                     if (ep && ep !== "default") continue;
@@ -230,6 +244,52 @@ async function fetchCandidateChainTransfers(
         }
     }
     return out;
+}
+
+/** The Cup's reading of `mint` events: the price paid plus their own call's network fees. */
+function mintTransactions(
+    events: readonly TzktEventRow[],
+    txMap: ReadonlyMap<number, TzktTxRow>,
+    contentIndexMap: ReadonlyMap<number, number>,
+): CupRawTransaction[] {
+    const out: CupRawTransaction[] = [];
+    for (const ev of events) {
+        const tx = typeof ev.transactionId === "number" ? txMap.get(ev.transactionId) : undefined;
+        if (!tx || tx.status !== "applied") continue;
+        const generator = ev.contract?.address ?? "";
+        const buyer =
+            typeof ev.payload?.buyer === "string" ? ev.payload.buyer : (tx.sender?.address ?? "");
+        const paid = ev.payload?.paid ?? tx.amount ?? 0;
+        const fees = (tx.bakerFee ?? 0) + (tx.storageFee ?? 0) + (tx.allocationFee ?? 0);
+        out.push({
+            wallet: buyer,
+            generator,
+            tokenId: String(ev.payload?.token_id ?? ""),
+            kind: "mint",
+            amountMutez: String(paid),
+            feesMutez: fees,
+            opHash: tx.hash,
+            opId: tx.id,
+            contentIndex: contentIndexMap.get(tx.id) ?? 0,
+            timestamp: tx.timestamp,
+            level: tx.level,
+            status: tx.status,
+        });
+    }
+    return out;
+}
+
+/** One token's mint, for a count that was made before it landed. Null until TzKT has it. */
+export async function fetchMintTransaction(
+    generator: string,
+    tokenId: string,
+): Promise<CupRawTransaction | null> {
+    const events = await fetchPaginatedEvents(
+        `contract=${generator}&tag=mint&payload.token_id=${tokenId}`,
+    );
+    const txMap = await fetchTransactionsByIds(events.flatMap((ev) => ev.transactionId ?? []));
+    const [mint] = mintTransactions(events, txMap, await fetchContentIndexByTxId(txMap));
+    return mint ?? null;
 }
 
 /**
@@ -265,6 +325,9 @@ export async function computeLiveCollectorsCup(options?: {
         ),
     ];
 
+    if (entrySnap.partial) {
+        throw new StoreUnavailableError("The entry list came back without every factory.");
+    }
     const activeGens = entrySnap.entries;
     const windowAdminsList = await runPool(activeGens, (e) =>
         fetchWindowAdmins(e.address, windowStartIso, windowEndIso, stateLevel),
@@ -345,29 +408,7 @@ export async function computeLiveCollectorsCup(options?: {
 
     const transactions: CupRawTransaction[] = [];
 
-    for (const ev of mintEvents) {
-        const tx = typeof ev.transactionId === "number" ? txMap.get(ev.transactionId) : undefined;
-        if (!tx || tx.status !== "applied") continue;
-        const generator = ev.contract?.address ?? "";
-        const buyer =
-            typeof ev.payload?.buyer === "string" ? ev.payload.buyer : (tx.sender?.address ?? "");
-        const paid = ev.payload?.paid ?? tx.amount ?? 0;
-        const fees = (tx.bakerFee ?? 0) + (tx.storageFee ?? 0) + (tx.allocationFee ?? 0);
-        transactions.push({
-            wallet: buyer,
-            generator,
-            tokenId: String(ev.payload?.token_id ?? ""),
-            kind: "mint",
-            amountMutez: String(paid),
-            feesMutez: fees,
-            opHash: tx.hash,
-            opId: tx.id,
-            contentIndex: contentIndexMap.get(tx.id) ?? 0,
-            timestamp: tx.timestamp,
-            level: tx.level,
-            status: tx.status,
-        });
-    }
+    transactions.push(...mintTransactions(mintEvents, txMap, contentIndexMap));
 
     for (const ev of saleEvents) {
         const tx = typeof ev.transactionId === "number" ? txMap.get(ev.transactionId) : undefined;

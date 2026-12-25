@@ -1,6 +1,7 @@
 /**
  * Responsive layout, keyboard/interactive, and axe-core WCAG 2.2 AA audit
- * for The Bridge (/bridge/*), Genuary doc routes, and Studio's Bridge tour.
+ * for The Bridge (/bridge/*), Genuary doc routes, the Genuary stamp card and
+ * theater, and Studio's Bridge tour.
  *
  * Run against an existing `npm run build`:
  *   npm run test:bridge-a11y
@@ -323,6 +324,22 @@ try {
 
                 await openPage("/bridge/done", w, h, theme, 550);
                 await auditCurrent(`/bridge/done (no draft) ${w}x${h} ${theme}`);
+            }
+        }
+
+        // 1b. The Genuary pages people play on, sample stamp sheet included.
+        const EMPTY_CARD = "/genuary/stamps/tz1burnburnburnburnburnburnburjAYjjX";
+        for (const [w, h] of viewports) {
+            for (const theme of ["dark", "light"]) {
+                for (const path of ["/genuary/stamps", EMPTY_CARD, "/genuary/theater"]) {
+                    // The stamps come down one after another, and contrast is read once they have.
+                    await openPage(path, w, h, theme, 2000);
+                    await auditCurrent(`${path} ${w}x${h} ${theme}`);
+                    if ([390, 1440].includes(w) && h > 400) {
+                        const name = path === EMPTY_CARD ? "stamps-empty" : path.split("/").pop();
+                        await captureShot(`genuary-${name}-${w}-${theme}.png`, true);
+                    }
+                }
             }
         }
 

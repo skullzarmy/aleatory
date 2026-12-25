@@ -1,10 +1,29 @@
-import { GENUARY, UTC_MONTHS } from "./genuary";
+import { GENUARY, getGenuaryClockState, UTC_MONTHS } from "./genuary";
 import { cupAnnounceDateIso } from "./genuary-cup-core.mjs";
 import { eventWindowEndIso, normalizeWindowStartIso } from "./genuary-draw-core.mjs";
-import { getGenuaryRehearsalInfo } from "./genuary-store";
+import { getGenuaryNow, getGenuaryRehearsalInfo, getGenuaryWindowStartIso } from "./genuary-store";
 
 export function isCupVisible(): boolean {
     return GENUARY.showCup || getGenuaryRehearsalInfo().active;
+}
+
+/** The Cup is on show and its window is open, so a mint made now can count. */
+export function isCupOpen(): boolean {
+    const clock = getGenuaryClockState(getGenuaryNow().getTime(), getGenuaryWindowStartIso());
+    return isCupVisible() && clock.phase === "live";
+}
+
+/** A Genuary entry while its mints count, for the lines beside a Mint button. */
+export interface OpenEntry {
+    readonly day: number;
+    /** Its day is today, so collecting it now earns the gold stamp. */
+    readonly gold: boolean;
+}
+
+export function openEntry(day: number | undefined): OpenEntry | null {
+    if (day === undefined || !isCupOpen()) return null;
+    const clock = getGenuaryClockState(getGenuaryNow().getTime(), getGenuaryWindowStartIso());
+    return { day, gold: clock.phase === "live" && clock.day === day };
 }
 
 export function isRulesVisible(): boolean {
@@ -23,6 +42,8 @@ export function formatUtcLongDate(iso: string): string {
 export function getCupWindowDates(windowStartIso: string): {
     readonly startDate: string;
     readonly lastDayDate: string;
+    /** The date the event is over, at 00:00 UTC. */
+    readonly windowEndDate: string;
     readonly publishDate: string;
     readonly windowStartIso: string;
     readonly windowEndIso: string;
@@ -35,6 +56,7 @@ export function getCupWindowDates(windowStartIso: string): {
     return {
         startDate: formatUtcLongDate(normStart),
         lastDayDate: formatUtcLongDate(lastDayIso),
+        windowEndDate: formatUtcLongDate(normEnd),
         publishDate: formatUtcLongDate(publishIso),
         windowStartIso: normStart,
         windowEndIso: normEnd,

@@ -538,7 +538,7 @@ async function ensureMigrated(): Promise<void> {
     await p;
 }
 
-async function hgetAll(key: string): Promise<Record<string, unknown>> {
+export async function hgetAll(key: string): Promise<Record<string, unknown>> {
     await ensureMigrated();
     const redis = getActiveRedis();
     if (redis) {
@@ -610,6 +610,66 @@ async function hsetField(key: string, field: string, value: unknown): Promise<vo
     const map = memHashes.get(key) ?? new Map<string, string>();
     map.set(field, serialized);
     memHashes.set(key, map);
+}
+
+/** Sets many fields of one hash in a single command. */
+export async function hsetFields(
+    key: string,
+    fields: Readonly<Record<string, unknown>>,
+): Promise<void> {
+    const entries = Object.entries(fields).map(([f, v]) => [f, JSON.stringify(v)] as const);
+    if (entries.length === 0) return;
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            await redis.hset(key, Object.fromEntries(entries));
+            return;
+        } catch (err) {
+            wrapRedisError("HSET", key, err);
+        }
+    }
+    const map = memHashes.get(key) ?? new Map<string, string>();
+    for (const [f, v] of entries) map.set(f, v);
+    memHashes.set(key, map);
+}
+
+/** Sets each field its hash does not hold yet, in one round trip. The first write stands. */
+export async function hsetMissing(
+    writes: readonly { readonly key: string; readonly field: string; readonly value: unknown }[],
+): Promise<void> {
+    if (writes.length === 0) return;
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            const pipe = redis.pipeline();
+            for (const w of writes) pipe.hsetnx(w.key, w.field, JSON.stringify(w.value));
+            await pipe.exec();
+            return;
+        } catch (err) {
+            wrapRedisError("HSETNX", writes[0].key, err);
+        }
+    }
+    for (const w of writes) {
+        const map = memHashes.get(w.key) ?? new Map<string, string>();
+        if (!map.has(w.field)) map.set(w.field, JSON.stringify(w.value));
+        memHashes.set(w.key, map);
+    }
+}
+
+/** True for one caller in every `seconds`, across every running instance. */
+export async function claimTurn(key: string, seconds: number): Promise<boolean> {
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            return (await redis.set(key, "1", { nx: true, ex: seconds })) === "OK";
+        } catch (err) {
+            wrapRedisError("SET NX", key, err);
+        }
+    }
+    const until = Number(memStrings.get(key) ?? 0);
+    if (Date.now() < until) return false;
+    memStrings.set(key, String(Date.now() + seconds * 1000));
+    return true;
 }
 
 async function hdelField(key: string, field: string): Promise<void> {

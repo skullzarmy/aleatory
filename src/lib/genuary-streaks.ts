@@ -3,7 +3,7 @@
  * of `.tez` and `hack.tez` names to Tezos wallet addresses.
  */
 import { GENUARY, GENUARY_DAYS, getGenuaryClockState } from "./genuary";
-import { isTezosWalletAddress } from "./genuary-draw-core.mjs";
+import { type FrozenDrawResult, isTezosWalletAddress } from "./genuary-draw-core.mjs";
 
 export interface ParticipationSummary {
     readonly address: string;
@@ -81,6 +81,16 @@ export function computeParticipation(
         currentStreak,
         longestStreak,
     };
+}
+
+/** Days a recorded draw lists this wallet among its entrants, emailed entries included. */
+export function drawEntrantDays(
+    address: string,
+    results: Readonly<Record<number, FrozenDrawResult>>,
+): number[] {
+    return Object.values(results)
+        .filter((r) => r.entrants?.some((e) => e.address === address))
+        .map((r) => r.day);
 }
 
 export type TezosInputResolution =

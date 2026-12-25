@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowUpRight, Handshake, ShoppingBag, Sparkles } from "lucide-react";
 import { CopyCommandButton } from "@/components/genuary/CopyCommandButton";
 import { CupAddressDisplay } from "@/components/genuary/CupAddressDisplay";
+import { CupFeed } from "@/components/genuary/CupFeed";
 import {
     CupLeaderboardClient,
     type CupLeaderboardRowView,
@@ -11,7 +12,13 @@ import {
 import { BRAND, NETWORK, tzktLink } from "@/lib/config";
 import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
 import { activeCupWinner } from "@/lib/genuary-cup-core.mjs";
-import { formatUtcLongDate, getCupWindowDates, isCupVisible } from "@/lib/genuary-cup-visibility";
+import { latestCupFeed } from "@/lib/genuary-cup-feed";
+import {
+    formatUtcLongDate,
+    getCupWindowDates,
+    isCupOpen,
+    isCupVisible,
+} from "@/lib/genuary-cup-visibility";
 import {
     getAllPayouts,
     getGenuaryNow,
@@ -64,7 +71,10 @@ export default async function GenuaryCupPage() {
             ].filter(Boolean),
         ),
     ];
-    const nameMap = await resolveNames(addressesToResolve).catch(() => new Map<string, string>());
+    const [nameMap, feed] = await Promise.all([
+        resolveNames(addressesToResolve).catch(() => new Map<string, string>()),
+        latestCupFeed(data),
+    ]);
 
     const nowMs = now.getTime();
     const windowStartMs = Date.parse(dates.windowStartIso);
@@ -227,6 +237,8 @@ export default async function GenuaryCupPage() {
                     Every wallet is counted automatically from the chain.
                 </p>
             </section>
+
+            <CupFeed initial={feed} live={!finalResult && isCupOpen()} />
 
             {/* Leaderboard + Check a wallet */}
             <CupLeaderboardClient

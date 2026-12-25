@@ -19,6 +19,7 @@ import { unconfirmedCount } from "@/lib/collab";
 import { CollektGalleryModal } from "@/components/gallery/CollektGalleryModal";
 import { GenuaryEntryNote } from "@/components/genuary/GenuaryEntryBadge";
 import { getCachedGenuaryEntriesNonBlocking } from "@/lib/genuary-chain";
+import { openEntry } from "@/lib/genuary-cup-visibility";
 import {
     getGenuaryNow,
     getRevealedPrompts,
@@ -207,6 +208,7 @@ export default async function GeneratorPage({ params }: { params: Params }) {
                     shareText={shareText}
                     shareHashtags={shareHashtags}
                     artistHandles={artistHandles}
+                    openEntry={openEntry(genuaryEntry?.day)}
                 />
 
                 {pieces.length > 0 && (
