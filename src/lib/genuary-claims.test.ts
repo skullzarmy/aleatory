@@ -258,7 +258,7 @@ async function main() {
 
     await test("the program for the contract draws what the site draws", () => {
         const html = readFileSync("contract/stamp-card.html", "utf8");
-        const script = /<script>([\s\S]*)<\/script>/.exec(html)?.[1] ?? "";
+        const script = html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"));
         for (const days of [7, 20, GENUARY_DAYS]) {
             const record = writeCardRecord(fullCard(BOB, days));
             const body = { innerHTML: "" };
