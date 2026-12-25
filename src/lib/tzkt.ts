@@ -767,6 +767,52 @@ export async function fetchStorageLive<T = unknown>(address: string): Promise<T 
     return getLive<T | null>(`/v1/contracts/${requireAddress(address)}/storage`);
 }
 
+/**
+ * Who originated a contract, with its storage, in one read: a page that decides
+ * on both has one answer to wait for and one to lose. Null when there is no such
+ * contract; throws when the indexer could not be read or answered without them.
+ */
+export async function fetchOrigin<T = unknown>(
+    address: string,
+): Promise<{ creator: string; storage: T } | null> {
+    const rows = await get<{ creator?: { address?: string }; storage?: T }[]>("/v1/contracts", {
+        "address.in": requireAddress(address),
+        includeStorage: "true",
+        limit: 1,
+    });
+    const row = rows[0];
+    if (!row) return null;
+    if (!row.creator?.address || !row.storage) throw new Error(`TzKT sent half of ${address}`);
+    return { creator: row.creator.address, storage: row.storage };
+}
+
+/** Who originated each contract. Written once at origination, so kept once read. */
+const knownCreators = new Map<string, string>();
+
+/**
+ * The originator of each address. Throws when the indexer could not be read, and
+ * leaves out an address it answers without a creator for.
+ */
+export async function fetchOriginators(contracts: string[]): Promise<Map<string, string>> {
+    const missing = [...new Set(contracts)].filter((a) => isAddress(a) && !knownCreators.has(a));
+    for (let i = 0; i < missing.length; i += CONTRACTS_IN_BATCH) {
+        const rows = await getLive<TzktContract[]>("/v1/contracts", {
+            "address.in": missing.slice(i, i + CONTRACTS_IN_BATCH).join(","),
+            limit: CONTRACTS_IN_BATCH,
+            select: "address,creator",
+        });
+        for (const row of rows) {
+            if (row.creator?.address) knownCreators.set(row.address, row.creator.address);
+        }
+    }
+    return new Map(
+        contracts.flatMap((a) => {
+            const creator = knownCreators.get(a);
+            return creator ? [[a, creator] as const] : [];
+        }),
+    );
+}
+
 /** Who holds a token now. */
 export async function fetchOwner(contract: string, tokenId: string): Promise<string | null> {
     const rows = await get<{ account: { address: string } }[]>("/v1/tokens/balances", {

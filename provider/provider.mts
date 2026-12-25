@@ -28,6 +28,7 @@ import { buildPieceDocument, cleanTags } from "./metadata";
 import { feeFor } from "./fees";
 import { parseLibraries, resolveLibraries, type DeclaredLibrary } from "./libraries.mts";
 import { decodeParams, type ParamSpec, type ParamValues } from "../src/lib/params";
+import { MAX_GENERATOR_BYTES } from "../src/lib/plan";
 const PINATA_JWT = process.env.PINATA_JWT || "";
 
 const KT1 = /^KT1[1-9A-HJ-NP-Za-km-z]{33}$/;
@@ -131,8 +132,6 @@ const BLOCKED_GENERATORS = new Set(
 /** How many pieces one pass will take on before looking again. */
 export const BATCH = 10;
 
-/** Generators larger than this are refused rather than rendered. */
-const MAX_GENERATOR_BYTES = 5 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 15_000;
 
 const ADDRESS = /^(tz[123]|KT1)[A-Za-z0-9]{33}$/;
@@ -720,11 +719,11 @@ async function decodeCode(hex: string, encoding: string): Promise<string> {
     if (encoding !== "gzip") return bytes.toString("utf8");
     const { gunzipSync } = await import("node:zlib");
     try {
-        return gunzipSync(bytes).toString("utf8");
+        return gunzipSync(bytes, { maxOutputLength: MAX_GENERATOR_BYTES }).toString("utf8");
     } catch (e) {
         // The bytes are on-chain and immutable, so this is not a bad gateway
-        // pass: code_encoding says gzip and the stored bytes do not gunzip,
-        // on every future attempt too.
+        // pass: code_encoding says gzip and the stored bytes do not gunzip, or
+        // unpack past the ceiling, on every future attempt too.
         throw new UnrenderableCodeError(
             `code_encoding is gzip but the stored bytes will not decompress: ${
                 e instanceof Error ? e.message : e

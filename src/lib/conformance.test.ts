@@ -27,6 +27,8 @@
 
 import { globSync, readFileSync } from "node:fs";
 import { SUGGESTED, specFor } from "./libraries";
+import { buildDocument as embedDocument } from "../../embed/src/core/document";
+import { buildDocument as rendererDocument } from "../../provider/render.mjs";
 
 let failures = 0;
 
@@ -159,6 +161,71 @@ function effectiveSource(h: (typeof HARNESSES)[number]): string {
     return h.path === "provider/render.mts"
         ? src.replace("${HARNESS_CORE}", HARNESS_CORE_TEXT)
         : src;
+}
+
+/** The isolate's own assembly, out of the page it ships in. */
+function isolateDocument(code: string): string {
+    const page = read("isolate/index.html");
+    const parts = ["hasOpenTag", "leadingDoctype", "assembleDocument"];
+    const source = parts.map((name) => extractFunction(page, name)).join("\n");
+    const block =
+        '<meta http-equiv="Content-Security-Policy" content="x"><script>$alea = {}</script>';
+    return new Function("code", "block", `${source}\nreturn assembleDocument(code, block);`)(
+        code,
+        block,
+    );
+}
+
+/**
+ * A meta policy covers what the parser reaches after it, so on every surface
+ * nothing of the artist's may come first: only the doctype their source opens
+ * with, then our head.
+ */
+function auditDocuments() {
+    console.log("\nThe document a piece runs in (§10)\n");
+
+    const surfaces: [string, (code: string) => string][] = [
+        ["isolate", isolateDocument],
+        ["renderer", (code) => rendererDocument({ code, seed: "op" })],
+        ["embed", (code) => embedDocument({ code, seed: "op" })],
+    ];
+    const art = "<script>art()</script>";
+    // [what it is, the source, the doctype that leads the document]
+    const sources: [string, string, string][] = [
+        ["a full document", `<!DOCTYPE html>\n<html><head>${art}</head></html>`, "<!DOCTYPE html>"],
+        ["a document with no doctype", `<html><head>${art}</head></html>`, ""],
+        ["<html> with no <head>", `<!doctype html><html>${art}</html>`, "<!doctype html>"],
+        [
+            "a comment ahead of the doctype",
+            `<!-- a --> <!doctype html><html>${art}`,
+            "<!doctype html>",
+        ],
+        ["a script ahead of <head>", `${art}<head></head><body></body>`, ""],
+        ["<head> in a comment", `<!-- <head> -->${art}`, ""],
+        [
+            "<head> in a comment ahead of <html>",
+            `<!doctype html><!-- <head> --><html><head>${art}</head></html>`,
+            "<!doctype html>",
+        ],
+        ["a tag inside the doctype", `<!doctype html "<head>">${art}`, '<!doctype html "<head>'],
+        ["a fragment", `<canvas></canvas>${art}`, "<!doctype html>"],
+        ["<header> and no <head>", `<body><header>t</header>${art}</body>`, "<!doctype html>"],
+    ];
+
+    for (const [name, build] of surfaces) {
+        for (const [what, source, doctype] of sources) {
+            const doc = build(source);
+            const policy = doc.indexOf('<meta http-equiv="Content-Security-Policy"');
+            const lead = doc.slice(0, policy).replace('<meta charset="utf-8">', "").trim();
+            check(
+                `${name}: the policy leads ${what}, and the source follows whole`,
+                policy > 0 &&
+                    lead === `${doctype}<html><head>` &&
+                    doc.lastIndexOf(source) > doc.indexOf("$alea ="),
+                `the document opens ${JSON.stringify(doc.slice(0, 80))}`,
+            );
+        }
+    }
 }
 
 function auditHarnesses() {
@@ -542,6 +609,7 @@ function auditIsolation() {
 
 console.log("ALEATORY-001 conformance");
 auditHarnesses();
+auditDocuments();
 auditLibraries();
 auditDocs();
 auditIsolation();

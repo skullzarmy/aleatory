@@ -21,37 +21,41 @@ export const DEFAULT_FRAME_STYLE =
     "html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000}" +
     "canvas{display:block}svg{display:block;width:100%;height:100%}";
 
-/**
- * Finds the end offset of an opening HTML tag in linear time without regex backtracking.
- */
-function findOpenTagEnd(html: string, tagName: string): number {
+/** Whether the source has this opening tag. `<header>` is not `<head>`. */
+function hasOpenTag(html: string, name: string): boolean {
     const lower = html.toLowerCase();
-    const tagPrefix = `<${tagName}`;
-    let idx = 0;
-    while (idx < html.length) {
-        const found = lower.indexOf(tagPrefix, idx);
-        if (found === -1) return -1;
-        const nextChar = lower[found + tagPrefix.length];
-        if (
-            nextChar === ">" ||
-            nextChar === " " ||
-            nextChar === "\t" ||
-            nextChar === "\n" ||
-            nextChar === "\r" ||
-            nextChar === "/"
-        ) {
-            const close = lower.indexOf(">", found + tagPrefix.length);
-            if (close !== -1) {
-                return close + 1;
-            }
-        }
-        idx = found + 1;
+    const tag = `<${name}`;
+    let at = lower.indexOf(tag);
+    while (at !== -1) {
+        if (" \t\n\f\r/>".includes(lower[at + tag.length] ?? "x")) return true;
+        at = lower.indexOf(tag, at + 1);
     }
-    return -1;
+    return false;
+}
+
+/** The doctype a source opens with, past whitespace and comments, or "". */
+function leadingDoctype(html: string): string {
+    let at = 0;
+    for (;;) {
+        while (at < html.length && html[at].trim() === "") at++;
+        if (!html.startsWith("<!--", at)) break;
+        const end = html.indexOf("-->", at + 4);
+        if (end === -1) return "";
+        at = end + 3;
+    }
+    if (html.slice(at, at + 9).toLowerCase() !== "<!doctype") return "";
+    const close = html.indexOf(">", at);
+    return close === -1 ? "" : html.slice(at, close + 1);
 }
 
 /**
  * Assembles a self-contained HTML document with canonical harness and dependencies.
+ *
+ * The policy, harness and libraries come ahead of every byte of the source,
+ * which follows whole and unmodified. A source with its own `<html>` or `<head>`
+ * goes inside our open head, where the parser merges it into the tree the
+ * artist wrote. The rules are `src/lib/document-core.js` in the Aleatory
+ * repository, which its own renderers share.
  */
 export function buildDocument(options: DocumentOptions): string {
     const harness = buildHarnessScript(options);
@@ -68,15 +72,8 @@ export function buildDocument(options: DocumentOptions): string {
         (libs ? `${libs}\n` : "");
 
     const code = options.code;
-    const headEnd = findOpenTagEnd(code, "head");
-    if (headEnd !== -1) {
-        return code.slice(0, headEnd) + "\n" + injected + code.slice(headEnd);
+    if (hasOpenTag(code, "head") || hasOpenTag(code, "html")) {
+        return `${leadingDoctype(code)}<html><head>\n${injected}\n${code}`;
     }
-
-    const htmlEnd = findOpenTagEnd(code, "html");
-    if (htmlEnd !== -1) {
-        return `${code.slice(0, htmlEnd)}\n<head>\n${injected}</head>${code.slice(htmlEnd)}`;
-    }
-
-    return `<!doctype html><html><head>\n${injected}</head><body>\n${code}\n</body></html>`;
+    return `<!doctype html><html><head>\n${injected}\n</head><body>\n${code}\n</body></html>`;
 }

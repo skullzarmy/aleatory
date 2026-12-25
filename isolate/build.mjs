@@ -7,7 +7,8 @@
  * index.html: substitute `/* ALEA_HARNESS_CORE *\/` with the seeded-PRNG
  * construction shared with `provider/render.mts` and the starter templates
  * (`../src/lib/harness-core.js`), so it is typed once, not retyped into this
- * file by hand.
+ * file by hand. `/* ALEA_DOCUMENT_CORE *\/` takes the document assembly shared
+ * with `provider/render.mts` (`../src/lib/document-core.js`) the same way.
  *
  * _headers: the CSP's frame-ancestors list, which names every host allowed
  * to frame this isolate. Netlify injects CONTEXT and REVIEW_ID into this
@@ -41,7 +42,24 @@ if (core.includes("`") || core.includes("${")) {
     process.exit(1);
 }
 
-const out = src.replace(MARKER, core);
+const DOCUMENT_MARKER = "/* ALEA_DOCUMENT_CORE */";
+if (!src.includes(DOCUMENT_MARKER)) {
+    console.error(`No ${DOCUMENT_MARKER} marker in index.src.html`);
+    process.exit(1);
+}
+const documentCore = readFileSync(join(root, "..", "src/lib/document-core.js"), "utf8")
+    .trim()
+    .replace(/^export /m, "");
+
+// Inlined into a script element. A comment opener followed by a script tag puts
+// the parser in a state where the closing tag no longer closes it.
+if (/<!--|<\/?script/i.test(documentCore)) {
+    console.error("document-core.js spells out a comment opener or a script tag, which breaks the page it is inlined into");
+    process.exit(1);
+}
+
+// Functions, so a `$` in either file is text and not a replacement pattern.
+const out = src.replace(MARKER, () => core).replace(DOCUMENT_MARKER, () => documentCore);
 writeFileSync(join(root, "index.html"), out);
 console.log("isolate: index.html generated from index.src.html");
 

@@ -16,6 +16,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { assembleDocument } from "../src/lib/document-core.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -145,10 +146,7 @@ function harness(seed: string, params: Record<string, unknown>): string {
 `;
 }
 
-/**
- * Assemble the document. Injected as early as the document allows, so the CSP
- * covers everything and the harness beats the artist's first line.
- */
+/** The document Browser Run draws: our policy, harness and libraries, then the source. */
 export function buildDocument(input: RenderInput): string {
     const csp = [
         "default-src 'none'",
@@ -177,18 +175,7 @@ export function buildDocument(input: RenderInput): string {
         `<script>${harness(input.seed, input.params ?? {})}<\/script>\n` +
         libs;
 
-    const code = input.code;
-    const head = code.match(/<head[^>]*>/i);
-    if (head?.index !== undefined) {
-        const at = head.index + head[0].length;
-        return code.slice(0, at) + "\n" + injected + code.slice(at);
-    }
-    const html = code.match(/<html[^>]*>/i);
-    if (html?.index !== undefined) {
-        const at = html.index + html[0].length;
-        return code.slice(0, at) + `\n<head>\n${injected}\n</head>` + code.slice(at);
-    }
-    return `<!doctype html><html><head>\n${injected}\n</head><body>\n${code}\n</body></html>`;
+    return assembleDocument(input.code, injected);
 }
 
 export interface RenderResult {

@@ -59,6 +59,10 @@ that produces the image published on chain. The two agree by conforming to
 [ALEATORY-001](../docs/interface.md) §7, not by sharing a file. Change one,
 change the other, in the same commit.
 
+The document a piece runs in is assembled by one shared function,
+`src/lib/document-core.js`: the policy, the style reset, the harness and the
+libraries, then the artist's source whole. `node build.mjs` inlines it here.
+
 ## Locally
 
 ```

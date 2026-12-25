@@ -20,7 +20,7 @@ import {
 
 export { fetchGeneratorMeta, type GeneratorMeta };
 import { tzktApi } from "./config";
-import { readAddresses } from "./router";
+import { fetchGeneratorStorage, readAddresses } from "./router";
 import { isBlockedGenerator } from "./blocklist";
 import { bytesToString, ipfsImageUrl } from "@/utils/ipfs";
 import { coversFor, piecesOf, type FeedPiece } from "./feed";
@@ -127,7 +127,7 @@ interface CachedGenerator extends Omit<Generator, "priceMutez" | "renderGasMutez
     totalMutez: string;
 }
 
-/** Null when there is no such generator. Throws when the indexer could not be read. */
+/** Null when our factories made no such generator. Throws when that could not be read. */
 export async function fetchGenerator(address: string): Promise<Generator | null> {
     if (!isAddress(address)) return null;
     const cached = await cacheWrap<CachedGenerator | null>(
@@ -195,7 +195,7 @@ export async function fetchGeneratorPreflight(address: string): Promise<Generato
 }
 
 async function fetchGeneratorLive(address: string): Promise<Generator | null> {
-    const s = await fetchStorage<RawStorage>(address);
+    const s = await fetchGeneratorStorage<RawStorage>(address);
     if (!s || !s.art) return null;
 
     const editionSize = parseInt(s.sale.edition_size, 10);

@@ -135,6 +135,32 @@ async function main() {
             typeof storage.art?.code_encoding === "string",
     );
 
+    // src/lib/tzkt.ts, fetchOrigin. The page read: creator and storage together.
+    const origin = (await get(
+        `/v1/contracts?address.in=${generator}&includeStorage=true&limit=1`,
+    )) as { address?: string; creator?: { address?: string }; storage?: unknown }[];
+    check(
+        "a contract read with its storage carries its creator beside it",
+        origin.length === 1 &&
+            origin[0].address === generator &&
+            origin[0].creator?.address === contract.creator?.address,
+    );
+    check(
+        "and that storage is what the storage endpoint answers",
+        JSON.stringify(origin[0]?.storage) === JSON.stringify(storage),
+    );
+
+    // src/lib/tzkt.ts, fetchOriginators.
+    const creators = (await get(
+        `/v1/contracts?address.in=${generator},${ROUTER}&select=address,creator&limit=2`,
+    )) as { address?: string; creator?: { address?: string } }[];
+    check(
+        "a list of contracts names each one's creator",
+        creators.length === 2 &&
+            creators.find((c) => c.address === generator)?.creator?.address ===
+                contract.creator?.address,
+    );
+
     const notAGenerator = (await get(`/v1/contracts/${ROUTER}/storage`)) as { art?: unknown };
     check(
         "a contract that is not a generator has no art to mistake for an empty one",

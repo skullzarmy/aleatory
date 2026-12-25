@@ -1,7 +1,7 @@
 /** Marketplace state, read from the contract's storage through TzKT. */
 import { CONTRACTS, tzktApi } from "./config";
 import { isBlockedGenerator } from "./blocklist";
-import { addresses, currentMarketplace } from "./router";
+import { addresses, currentMarketplace, madeByFactories } from "./router";
 import { fetchCreators, fetchGeneratorMetas, fetchHeldAmong, indexerFetch } from "./tzkt";
 import { cacheWrap } from "./cache";
 import { piecesFor, type FeedPiece } from "./feed";
@@ -138,7 +138,8 @@ interface SerializedListing {
 }
 
 /**
- * All active listings across marketplaces, cached with process memory and Upstash Redis SWR.
+ * All active listings of our generators' pieces across marketplaces, cached with
+ * process memory and Upstash Redis SWR.
  * BigInt prices are serialized as strings to preserve precision across cache transports.
  */
 async function fetchAllActiveListings(): Promise<Listing[]> {
@@ -156,7 +157,10 @@ async function fetchAllActiveListings(): Promise<Listing[]> {
                     .filter((l): l is Listing => l !== null)
                     .map((l) => ({ ...l, priceMutez: l.priceMutez.toString() }));
             });
-            return all;
+            // The marketplace takes a token from any contract. A failed read throws, so
+            // the last good list stands in and no listing drops out of an outage.
+            const ours = await madeByFactories(all.map((l) => l.generator));
+            return all.filter((l) => ours.has(l.generator));
         },
         { freshMs: 20_000, l1Ms: 10_000, redisTtlSec: 3600 },
     );
