@@ -1,0 +1,455 @@
+/**
+ * Claiming a stamp card: the record a token carries and the program that draws
+ * it, when a card is final, and what a press answers.
+ *
+ * Run: npx tsx src/lib/genuary-claims.test.ts
+ */
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import { b58Encode, PrefixV2 } from "@taquito/utils";
+import deployed from "../../contract/deployments/shadownet.json";
+import { CONTRACTS } from "./config";
+import { GENUARY_DAYS } from "./genuary";
+import { cardTally, readCardRecord, renderCard } from "./genuary-card-art";
+import { writeCardRecord } from "./genuary-card-record";
+import { eventWindowEndIso, GENUARY_START_ISO } from "./genuary-draw-core.mjs";
+import { earnedStamps, stampCard, type StampEntry } from "./genuary-stamps";
+import {
+    addBlockedGenerator,
+    resetGenuaryStoreForTesting,
+    setDrawResultForTesting,
+    setSimulatedStoreFailureForTesting,
+} from "./genuary-store";
+
+const bytes = (seed: string, n: number) =>
+    createHash("sha256").update(seed).digest().subarray(0, n);
+const generatorOf = (day: number) =>
+    b58Encode(bytes(`generator ${day}`, 20), PrefixV2.ContractHash);
+const operation = (id: string) => b58Encode(bytes(id, 32), PrefixV2.OperationHash);
+const WALLETS = [
+    PrefixV2.Ed25519PublicKeyHash,
+    PrefixV2.Secp256k1PublicKeyHash,
+    PrefixV2.P256PublicKeyHash,
+    PrefixV2.BLS12_381PublicKeyHash,
+].map((prefix, i) => b58Encode(bytes(`wallet ${i}`, 20), prefix));
+const [ALICE, BOB, CAROL, ARTIST] = WALLETS;
+
+const START = Date.parse(GENUARY_START_ISO);
+const END = Date.parse(eventWindowEndIso(GENUARY_START_ISO));
+const DAY = 86_400_000;
+const noon = (day: number) => new Date(START + (day - 1) * DAY + DAY / 2).toISOString();
+
+/** Time, set where a test needs it and fast enough that a retry's wait is over at once. */
+const PACE = 200;
+const RealDate = Date;
+const realTimeout = globalThis.setTimeout;
+let clock = { from: 0, at: 0, pace: PACE };
+const now = () => clock.at + (RealDate.now() - clock.from) * clock.pace;
+function setClock(at: number, pace = PACE) {
+    clock = { from: RealDate.now(), at, pace };
+    globalThis.Date = class extends RealDate {
+        constructor(...args: unknown[]) {
+            super(...((args.length ? args : [now()]) as [number]));
+        }
+        static now = now;
+    } as DateConstructor;
+    globalThis.setTimeout = ((fn: () => void, ms = 0) =>
+        realTimeout(fn, ms / pace)) as typeof setTimeout;
+}
+
+let passed = 0;
+async function test(name: string, fn: () => void | Promise<void>) {
+    await fn();
+    passed += 1;
+    console.log(`  ok  ${name}`);
+}
+
+/** A card with every kind of stamp on it. */
+function fullCard(wallet: string, days = GENUARY_DAYS) {
+    const all = Array.from({ length: days }, (_, i) => i + 1);
+    const entries = all.flatMap((day): StampEntry[] => [
+        {
+            address: generatorOf(day),
+            name: `Day ${day}`,
+            day,
+            sealedAt: noon(day),
+            creators: [ARTIST],
+        },
+        ...(day % 3 === 0
+            ? [
+                  {
+                      address: generatorOf(100 + day),
+                      name: "Mine",
+                      day,
+                      sealedAt: noon(day),
+                      creators: [wallet],
+                  },
+              ]
+            : []),
+    ]);
+    return stampCard({
+        wallet,
+        windowStartIso: GENUARY_START_ISO,
+        entries,
+        emailedDays: all.filter((day) => day % 5 === 0),
+        collects: Object.fromEntries(
+            all
+                .filter((day) => day % 4 !== 0)
+                .map((day) => [
+                    generatorOf(day),
+                    {
+                        tokenId: "0",
+                        seed: operation(`mint ${day}`),
+                        at: noon(day % 2 ? day : Math.min(day + 1, GENUARY_DAYS)),
+                    },
+                ]),
+        ),
+    });
+}
+
+/**
+ * TzKT's answers for an event of `entries` days, one entry a day, whose pieces
+ * ALICE minted, each on its day. `head` is how far the chain has got.
+ */
+const ROUTER = "KT1LWD8kiuyVzkSUAHKVovw6ymsjHcKykADc";
+const FACTORY = "KT1H3z4fA7vB9qxeMXWEhtrr9SNdpg6jejf4";
+const LEVEL_MS = 6_000;
+const levelAt = (iso: string) => 1 + Math.floor((Date.parse(iso) - START) / LEVEL_MS);
+const END_LEVEL = 1 + (END - START) / LEVEL_MS;
+
+class FakeTzkt {
+    head = END_LEVEL + 10;
+    /** Paths that answer 503. */
+    down: RegExp | null = null;
+    constructor(readonly days: number) {}
+
+    private readonly generators = () =>
+        Array.from({ length: this.days }, (_, i) => ({ day: i + 1, address: generatorOf(i + 1) }));
+
+    readonly fetch: typeof fetch = async (input) => {
+        const url = new URL(String(input));
+        const q = url.searchParams;
+        const path = url.pathname;
+        if (this.down?.test(path + url.search)) return new Response("", { status: 503 });
+        const of = this.generators().find((g) => path.includes(g.address));
+        const page = <T>(rows: T[]) => {
+            const offset = Number(q.get("offset") ?? 0);
+            return Response.json(rows.slice(offset, offset + Number(q.get("limit") ?? 100)));
+        };
+
+        if (path === "/v1/head") return Response.json({ level: this.head });
+        if (path.endsWith("/storage/history")) {
+            return page([{ value: { factories: [FACTORY], marketplace: "KT1market" } }]);
+        }
+        if (path === `/v1/contracts/${ROUTER}/storage`) {
+            return Response.json({ factories: [FACTORY], marketplace: "KT1market" });
+        }
+        if (path === "/v1/contracts" && q.get("creator") === FACTORY) {
+            return page(
+                this.generators().map(({ address, day }) => ({
+                    address,
+                    firstActivityTime: noon(day),
+                    lastActivityTime: noon(day),
+                })),
+            );
+        }
+        if (path === "/v1/blocks") {
+            const from = levelAt(q.get("timestamp.ge") ?? "");
+            return page(
+                from <= this.head ? [{ level: from, hash: `B${from}`, timestamp: "" }] : [],
+            );
+        }
+        if (of && path.endsWith("/updates")) {
+            const doc = JSON.stringify({ name: `Day ${of.day}`, tags: ["genuary2027"] });
+            return page([{ value: Buffer.from(doc).toString("hex") }]);
+        }
+        if (of && path.endsWith("/storage")) {
+            const asked = q.get("path");
+            if (asked === "administrator") return Response.json(ARTIST);
+            if (asked === "art.code_sealed") return Response.json(true);
+            return new Response(null, { status: 204 });
+        }
+        if (path === "/v1/contracts/events") {
+            const wanted = q.get("contract.in")?.split(",") ?? [];
+            if (q.get("tag") !== "mint") return page([]);
+            return page(
+                this.generators()
+                    .filter((g) => wanted.includes(g.address))
+                    .map(({ address, day }) => ({
+                        id: day,
+                        level: levelAt(noon(day)),
+                        timestamp: noon(day),
+                        contract: { address },
+                        transactionId: day,
+                        payload: { buyer: ALICE, token_id: "0" },
+                    }))
+                    .filter(
+                        (e) =>
+                            e.level > Number(q.get("level.gt") ?? 0) &&
+                            e.level <= Number(q.get("level.le") ?? Infinity),
+                    ),
+            );
+        }
+        if (path === "/v1/operations/transactions" && q.has("id.in")) {
+            const ids = (q.get("id.in") ?? "").split(",").map(Number);
+            return page(ids.map((id) => ({ id, hash: operation(`mint ${id}`) })));
+        }
+        return page([]);
+    };
+}
+
+/** Everything that reads the network or the deployed contracts, loaded once both stand in. */
+async function load() {
+    Object.assign(CONTRACTS, { router: ROUTER });
+    Object.assign(deployed, { stampCard: b58Encode(bytes("cards", 20), PrefixV2.ContractHash) });
+    const [desk, claims, ledger, stampCards, cache, route] = await Promise.all([
+        import("./genuary-claim-desk"),
+        import("./genuary-claims"),
+        import("./genuary-stamp-ledger"),
+        import("./genuary-stamp-card"),
+        import("./cache"),
+        import("../app/api/genuary/claims/route"),
+    ]);
+    return { ...desk, ...claims, ...ledger, ...stampCards, ...cache, ...route };
+}
+
+async function main() {
+    await test("a record reads back as the card it was written from, for every kind of wallet", () => {
+        for (const wallet of WALLETS) {
+            const card = fullCard(wallet);
+            const read = readCardRecord(writeCardRecord(card));
+            assert.equal(read.wallet, wallet);
+            assert.deepEqual(read.stamps, earnedStamps(card));
+            const tally = cardTally(read);
+            assert.equal(tally.days, card.stampedDays);
+            assert.equal(tally.made, card.madeCount);
+            assert.equal(tally.collected, card.collectedCount);
+            assert.equal(tally.gold, card.goldCount);
+        }
+    });
+
+    await test("a record that is not exactly one card is refused", () => {
+        const record = writeCardRecord(fullCard(ALICE, 8));
+        for (const broken of [
+            "",
+            "0",
+            "zz",
+            record.toUpperCase(),
+            record.slice(0, -2),
+            `02${record.slice(2)}`,
+            `0101${record.slice(4)}`,
+            `010009${record.slice(6)}`,
+            `${record}00`,
+            `${record}ff`,
+            `${record}40`,
+        ]) {
+            assert.throws(() => readCardRecord(broken), /not a card/, broken.slice(0, 12));
+        }
+    });
+
+    await test("a drawing holds nothing but shapes, whatever the record", () => {
+        const svg = renderCard(readCardRecord(writeCardRecord(fullCard(ALICE))));
+        assert.match(svg, /^<svg [^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+        assert.doesNotMatch(svg, /<script|<foreignObject|<image|href=|\son\w+=|url\(http/i);
+        assert.equal(svg, renderCard(readCardRecord(writeCardRecord(fullCard(ALICE)))));
+    });
+
+    await test("the program for the contract draws what the site draws", () => {
+        const html = readFileSync("contract/stamp-card.html", "utf8");
+        const script = html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"));
+        for (const days of [7, 20, GENUARY_DAYS]) {
+            const record = writeCardRecord(fullCard(BOB, days));
+            const body = { innerHTML: "" };
+            vm.runInNewContext(script, {
+                document: { body, documentElement: { style: {} }, querySelector: () => body },
+                location: { hash: `#${record}`, search: "" },
+                addEventListener() {},
+                window: {},
+            });
+            assert.equal(body.innerHTML, renderCard(readCardRecord(record)));
+        }
+    });
+
+    const realFetch = globalThis.fetch;
+    setClock(END - 3_600_000);
+    const site = await load();
+    const chain = new FakeTzkt(8);
+    globalThis.fetch = (input, init) => chain.fetch(input, init);
+    const fresh = (over: Partial<Pick<FakeTzkt, "head" | "down">> = {}) => {
+        resetGenuaryStoreForTesting();
+        site.resetRedisClientForTesting();
+        Object.assign(chain, { head: END_LEVEL + 10, down: null }, over);
+    };
+
+    await test("claiming opens as the event ends, and only with a contract", async () => {
+        fresh();
+        assert.deepEqual(await site.pressClaim(ALICE), { state: "closed" });
+        assert.deepEqual(await site.claimState(ALICE), { state: "closed" });
+        setClock(END);
+        assert.deepEqual(await site.claimState(ALICE), { state: "none" });
+    });
+
+    await test("a card is settling until the last block is final and every collect is read", async () => {
+        fresh({ head: END_LEVEL - 1 });
+        await site.foldCollects();
+        assert.equal((await site.pressClaim(ALICE)).state, "settling");
+        site.resetRedisClientForTesting();
+        chain.head = END_LEVEL + 1;
+        assert.equal((await site.pressClaim(ALICE)).state, "settling");
+        site.resetRedisClientForTesting();
+        chain.head = END_LEVEL + 2;
+        assert.equal((await site.pressClaim(ALICE)).state, "settling", "collects not read yet");
+        await site.foldCollects();
+        assert.equal((await site.pressClaim(ALICE)).state, "queued");
+    });
+
+    await test("nothing is written down while a source has not answered", async () => {
+        for (const down of [
+            /entrypoint=seal_code/,
+            /updates/,
+            /path=administrator/,
+            /\/v1\/blocks/,
+            /creator=/,
+            /\/v1\/head/,
+            new RegExp(`${ROUTER}/storage$`),
+        ]) {
+            fresh();
+            await site.foldCollects();
+            site.resetRedisClientForTesting();
+            chain.down = down;
+            const state = await site.pressClaim(ALICE).then(
+                (s) => s.state,
+                () => "refused",
+            );
+            assert.ok(["settling", "refused"].includes(state), `${down}: ${state}`);
+            assert.equal(await site.getClaim(ALICE), null, String(down));
+        }
+    });
+
+    await test("a claim holds the card as the chain has it, and pressing again changes nothing", async () => {
+        fresh();
+        await site.foldCollects();
+        const presses = await Promise.all([1, 2, 3].map(() => site.pressClaim(ALICE)));
+        const claim = await site.getClaim(ALICE);
+        assert.ok(claim);
+        for (const press of presses) assert.deepEqual(press, presses[0]);
+        const card = readCardRecord(claim.stamps);
+        assert.equal(card.wallet, ALICE);
+        assert.deepEqual(
+            card.stamps,
+            Array.from({ length: 8 }, (_, i) => ({
+                kind: "collected",
+                day: i + 1,
+                seed: operation(`mint ${i + 1}`),
+                gold: true,
+            })),
+        );
+        assert.equal((await site.waitingClaims(10)).total, 1);
+
+        await addBlockedGenerator(generatorOf(1), "test");
+        assert.equal((await site.getClaim(ALICE))?.stamps, claim.stamps);
+        assert.equal((await site.pressClaim(ALICE)).state, "queued");
+
+        // A claim that was written and never reached the line gets there on the next press.
+        await site.settleClaim(claim);
+        assert.equal((await site.waitingClaims(10)).total, 0);
+        assert.equal((await site.pressClaim(ALICE)).state, "queued");
+        assert.equal((await site.waitingClaims(10)).total, 1);
+        await site.settleClaim({ ...claim, status: "minted", tokenId: "4" });
+        assert.equal((await site.pressClaim(ALICE)).state, "minted");
+        assert.equal((await site.waitingClaims(10)).total, 0);
+    });
+
+    await test("an entry blocked before the claim is off the card, and can leave it short", async () => {
+        fresh();
+        await site.foldCollects();
+        await addBlockedGenerator(generatorOf(1), "test");
+        await site.pressClaim(ALICE);
+        const claim = await site.getClaim(ALICE);
+        assert.equal(readCardRecord(claim?.stamps ?? "").stamps.length, 7);
+
+        fresh();
+        await site.foldCollects();
+        for (const day of [1, 2]) {
+            await addBlockedGenerator(generatorOf(day), "test");
+        }
+        assert.deepEqual(await site.pressClaim(ALICE), { state: "short" });
+        assert.equal((await site.waitingClaims(10)).total, 0);
+    });
+
+    await test("a wallet that entered by email waits for the last draw", async () => {
+        fresh();
+        await site.foldCollects();
+        const draw = (day: number) =>
+            setDrawResultForTesting(day, {
+                day,
+                winner: BOB,
+                entrants: [{ address: ALICE }],
+            } as never);
+        await draw(4);
+        assert.deepEqual(await site.pressClaim(ALICE), { state: "draw" });
+        await draw(GENUARY_DAYS);
+        assert.equal((await site.pressClaim(ALICE)).state, "queued");
+        const claim = await site.getClaim(ALICE);
+        const made = readCardRecord(claim?.stamps ?? "").stamps.filter((s) => s.kind === "made");
+        assert.deepEqual(
+            made.map((s) => s.day),
+            [4, GENUARY_DAYS],
+        );
+    });
+
+    await test("the address answers a wallet, and refuses everything else", async () => {
+        fresh();
+        await site.foldCollects();
+        setClock(now(), 1);
+        let caller = 0;
+        const post = (body: string, ip = `10.0.0.${++caller}`) =>
+            site.POST(
+                new Request("https://aleatory.art/api/genuary/claims", {
+                    method: "POST",
+                    body,
+                    headers: { "x-nf-client-connection-ip": ip },
+                }),
+            );
+        for (const body of ["", "null", "[]", '{"wallet":7}', '{"wallet":"tz1"}']) {
+            assert.equal((await post(body)).status, 400, body);
+        }
+        const contract = JSON.stringify({ wallet: generatorOf(1) });
+        assert.equal((await post(contract)).status, 400, "a contract has no claim");
+
+        const press = JSON.stringify({ wallet: ` ${ALICE} ` });
+        const first = await post(press, "10.1.1.1");
+        assert.equal(first.status, 200);
+        assert.equal((await first.json()).state, "queued");
+        assert.equal((await post(press, "10.1.1.1")).status, 429, "one press at a time");
+        assert.equal((await post(press, "10.1.1.2")).status, 200);
+        assert.equal((await (await post(JSON.stringify({ wallet: CAROL }))).json()).state, "short");
+
+        const get = (wallet: string) =>
+            site.GET(new Request(`https://aleatory.art/api/genuary/claims?wallet=${wallet}`));
+        assert.equal((await (await get(ALICE)).json()).state, "queued");
+        assert.equal((await (await get(BOB)).json()).state, "none");
+        assert.equal((await get("nobody")).status, 400);
+
+        setSimulatedStoreFailureForTesting(new Error("store is down"));
+        const { error } = console;
+        console.error = () => {};
+        assert.equal((await get(ALICE)).status, 503);
+        assert.equal((await post(press)).status, 503);
+        console.error = error;
+        setSimulatedStoreFailureForTesting(null);
+    });
+
+    globalThis.fetch = realFetch;
+    console.log(`\n${passed} passed`);
+}
+
+main().then(
+    () => process.exit(0),
+    (e) => {
+        console.error(e);
+        process.exit(1);
+    },
+);

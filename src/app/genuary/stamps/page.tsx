@@ -5,6 +5,7 @@ import { StampSheet } from "@/components/genuary/StampSheet";
 import { WalletFinder } from "@/components/genuary/WalletFinder";
 import { BRAND } from "@/lib/config";
 import { getGenuaryClockState } from "@/lib/genuary";
+import { claimsAreOpen } from "@/lib/genuary-claim-desk";
 import { getCupWindowDates } from "@/lib/genuary-cup-visibility";
 import { sampleStampCard } from "@/lib/genuary-stamps";
 import { getGenuaryNow, getGenuaryWindowStartIso } from "@/lib/genuary-store";
@@ -29,6 +30,7 @@ export default function GenuaryStampsPage() {
     const windowStartIso = getGenuaryWindowStartIso();
     const opens = getCupWindowDates(windowStartIso).windowEndDay;
     const ended = getGenuaryClockState(getGenuaryNow().getTime(), windowStartIso).phase === "after";
+    const claiming = claimsAreOpen();
     return (
         <div className="mx-auto max-w-6xl space-y-12 px-4 py-10 sm:py-14">
             <div className="grid gap-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-end lg:gap-12">
@@ -44,12 +46,12 @@ export default function GenuaryStampsPage() {
                         drawn from the art behind it, so no two cards look alike.
                     </p>
                     <p className="text-pretty text-base font-semibold leading-relaxed text-foreground sm:text-lg">
-                        <ClaimLine opens={opens} ended={ended} />
+                        <ClaimLine opens={opens} ended={ended} claiming={claiming} />
                     </p>
                 </header>
                 <WalletFinder
                     path="/genuary/stamps"
-                    own="Open my card"
+                    own={claiming ? "Claim my card" : "Open my card"}
                     connectLabel="Connect to see my card"
                     open="Open card"
                 />

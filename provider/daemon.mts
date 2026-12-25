@@ -28,6 +28,7 @@ const {
 } = await import("./provider.mts");
 const { renderConfigFromEnv } = await import("./render.mts");
 const { heartbeat } = await import("./heartbeat.ts");
+const { startCardMinter } = await import("./claims.mts");
 const {
     keyFor,
     isStuck,
@@ -86,8 +87,12 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
         log(`${sig}, stopping after the current piece`);
         pushServer?.close();
         wake?.();
+        cards?.wake();
     });
 }
+
+/** The Genuary stamp card minter, on the one machine that holds its key. */
+const cards = startCardMinter(log, () => stopping);
 
 /**
  * The wait between passes, woken early by a signal or a push. Most of this
@@ -147,6 +152,7 @@ function listen(bind: string, port: number) {
         // let a stranger pick how often this runs its heaviest query.
         log("tapped, looking early");
         wake?.();
+        cards?.wake();
     });
 
     // Slow-loris and header-flood limits. Node's defaults are sized for a
@@ -356,12 +362,15 @@ while (!stopping) {
         // served.length, not scanned: an all-stuck pass leaves scanned at 0 too,
         // while an all-idle pass skipped unchanged generators cleanly.
         const blind = served.length > 0 && unchanged === 0 && scanFailed === scanned;
+        const cardProblem = cards?.problem();
         beat({
-            status: blind ? "down" : "up",
+            status: blind || cardProblem ? "down" : "up",
             msg: blind
                 ? `every scan failed (${scanned} generators)`
-                : `${scanned} scanned, ${unchanged} idle, ${scanFailed} scan failed, ` +
-                  `${published} published, ${failed} failed, ${stuck} stuck (skipped)`,
+                : cardProblem
+                  ? `stamp cards: ${cardProblem}`
+                  : `${scanned} scanned, ${unchanged} idle, ${scanFailed} scan failed, ` +
+                    `${published} published, ${failed} failed, ${stuck} stuck (skipped)`,
             ping: Date.now() - startedAt,
         });
         if (stuck > 0) {
@@ -386,5 +395,6 @@ while (!stopping) {
     }
 }
 
+await cards?.stopped;
 log("stopped");
 process.exit(0);

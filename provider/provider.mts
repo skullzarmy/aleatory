@@ -737,9 +737,9 @@ async function decodeCode(hex: string, encoding: string): Promise<string> {
  * Pin bytes this renderer produced. Only ever our own output: accepting bytes
  * from a caller would make this an open upload endpoint.
  */
-async function pin(bytes: Uint8Array, name: string): Promise<string> {
+export async function pin(bytes: Uint8Array, name: string, type = "image/png"): Promise<string> {
     const form = new FormData();
-    form.append("file", new Blob([bytes as BlobPart], { type: "image/png" }), name);
+    form.append("file", new Blob([bytes as BlobPart], { type }), name);
     const res = await fetch("https://api.pinata.cloud/pinning/pinFileToIPFS", {
         method: "POST",
         headers: { authorization: `Bearer ${PINATA_JWT}` },
@@ -762,7 +762,7 @@ async function pin(bytes: Uint8Array, name: string): Promise<string> {
  * stalling the queue when the gateway is slow.
  */
 const WARM_ATTEMPTS = 3;
-async function warmGateway(uri: string): Promise<void> {
+export async function warmGateway(uri: string): Promise<void> {
     const cid = uri.replace(/^ipfs:\/\//, "").split(/[/?#]/)[0];
     if (!cid) return;
     let confirmed = false;
@@ -791,14 +791,14 @@ async function warmGateway(uri: string): Promise<void> {
  * announcement, seconds after the publish, and a miss there is permanent: it
  * caches the absence against the URL and does not ask again.
  */
-async function warmSite(imageUri: string): Promise<void> {
+export async function warmSite(imageUri: string): Promise<void> {
     const cid = imageUri.replace(/^ipfs:\/\//, "").split(/[/?#]/)[0];
     const site = (process.env.ALEA_SITE_URL || "").replace(/\/+$/, "");
     if (!cid || !site) return;
     await fetch(`${site}/api/img/${cid}`, { signal: AbortSignal.timeout(15_000) }).catch(() => {});
 }
 
-async function pinJson(doc: unknown, name: string): Promise<string> {
+export async function pinJson(doc: unknown, name: string): Promise<string> {
     const res = await fetch("https://api.pinata.cloud/pinning/pinJSONToIPFS", {
         method: "POST",
         headers: {
@@ -837,7 +837,7 @@ async function signer(): Promise<TezosToolkit> {
  * never landed an operation. Sent by hand for the same reason estimation is
  * skipped below.
  */
-async function ensureRevealed(tezos: TezosToolkit, s: InMemorySigner): Promise<void> {
+export async function ensureRevealed(tezos: TezosToolkit, s: InMemorySigner): Promise<void> {
     const pkh = await s.publicKeyHash();
     if (await tezos.rpc.getManagerKey(pkh).catch(() => null)) return;
 

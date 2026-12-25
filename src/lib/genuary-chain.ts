@@ -22,7 +22,7 @@ import {
     revealedThroughDay,
     safePublicRead,
 } from "./genuary-store";
-import { allFactories } from "./router";
+import { allFactories, readAddresses } from "./router";
 import { creatorsFromStorage, fetchGenerators, indexerFetch, type TzktContract } from "./tzkt";
 import { bytesToString, ipfsImageUrl } from "@/utils/ipfs";
 
@@ -50,6 +50,10 @@ export interface GenuaryCatalogSnapshot {
     readonly excluded: GenuaryExcludedEntry[];
     /** True when a factory's generator list failed to load, so entries may be missing. */
     readonly partial?: boolean;
+    /** The chain's head when the scan began: everything up to it is in here. */
+    readonly headLevel?: number;
+    /** True when any read of the scan went unanswered, so one entry may be missing or misread. */
+    readonly unsure?: boolean;
 }
 
 const CONCURRENCY = 6;
@@ -81,12 +85,15 @@ export async function runPool<T, R>(
     return results;
 }
 
-export async function tzktJson<T>(path: string): Promise<T | null> {
+/** Null for "nothing there" and for "no answer" alike. `onFailure` hears the second. */
+export async function tzktJson<T>(path: string, onFailure?: () => void): Promise<T | null> {
     try {
         const res = await indexerFetch(`${tzktApi()}${path}`, { cache: "no-store" });
+        if (res.status === 429 || res.status >= 500) onFailure?.();
         if (!res.ok || res.status === 204) return null;
         return (await res.json()) as T;
     } catch {
+        onFailure?.();
         return null;
     }
 }
@@ -133,14 +140,14 @@ interface SealInfo {
  * 2. Otherwise origination `firstActivityTime` when `art.code_sealed` is true
  *    or absent (v1 contracts were sealed at origination).
  */
-async function fetchSealInfo(contract: TzktContract): Promise<SealInfo> {
-    const txs = await tzktJson<Array<{ timestamp?: string }>>(
+async function fetchSealInfo(contract: TzktContract, fetcher: TzktJsonFetcher): Promise<SealInfo> {
+    const txs = await fetcher<Array<{ timestamp?: string }>>(
         `/v1/operations/transactions?target=${contract.address}&entrypoint=seal_code&status=applied&sort.asc=level&limit=1&select=timestamp`,
     );
     if (txs?.[0]?.timestamp) {
         return { sealedAt: txs[0].timestamp };
     }
-    const sealedFlag = await tzktJson<unknown>(
+    const sealedFlag = await fetcher<unknown>(
         `/v1/contracts/${contract.address}/storage?path=art.code_sealed`,
     );
     if (sealedFlag === false) {
@@ -223,24 +230,12 @@ export async function readCreatorsAtCutoff(
     return creatorsFromStorage(collab, admin) ?? [];
 }
 
-async function fetchMetadataAtLevel(
-    address: string,
-    cutoffLevel: number | null,
-): Promise<HistoricalMetadata> {
-    return readMetadataAtCutoff(address, cutoffLevel, tzktJson);
-}
-
-async function fetchCreatorsAtLevel(
-    address: string,
-    cutoffLevel: number | null,
-): Promise<string[]> {
-    return readCreatorsAtCutoff(address, cutoffLevel, tzktJson);
-}
-
 interface RawGenuaryCandidates {
     factories: string[];
     /** True when a factory's generator list failed to load; never cached. */
     partial?: boolean;
+    headLevel?: number;
+    unsure?: boolean;
     candidates: Array<{
         address: string;
         name: string;
@@ -296,7 +291,14 @@ function buildSnapshotFromCandidates(
     }
 
     entries.sort((a, b) => b.sealedAt.localeCompare(a.sealedAt));
-    return { factories: raw.factories, entries, excluded, partial: raw.partial };
+    return {
+        factories: raw.factories,
+        entries,
+        excluded,
+        partial: raw.partial,
+        headLevel: raw.headLevel,
+        unsure: raw.unsure,
+    };
 }
 
 /**
@@ -356,13 +358,21 @@ export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
         cacheWrap<RawGenuaryCandidates>(
             entriesCacheKey(windowStartIso),
             async () => {
+                let unsure = false;
+                const missed = () => {
+                    unsure = true;
+                };
+                const read: TzktJsonFetcher = (path) => tzktJson(path, missed);
+                const headLevel = (await read<{ level?: number }>("/v1/head"))?.level;
+                // `allFactories` names what it can of an unreadable router.
+                await readAddresses().catch(missed);
                 const factories = [...new Set(await allFactories())];
-                if (factories.length === 0) return { factories: [], candidates: [] };
+                if (factories.length === 0) return { factories: [], candidates: [], unsure: true };
 
                 let partial = false;
                 const pages = await Promise.all(
                     factories.map((f) =>
-                        fetchGenerators(f).catch(() => {
+                        fetchGenerators(f, missed).catch(() => {
                             partial = true;
                             return [] as TzktContract[];
                         }),
@@ -381,7 +391,7 @@ export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
                 const contracts = [...byAddress.values()];
                 const sealInfos = await runPool(contracts, async (c) => ({
                     contract: c,
-                    ...(await fetchSealInfo(c)),
+                    ...(await fetchSealInfo(c, read)),
                 }));
 
                 const sealedInJan = sealInfos
@@ -396,7 +406,7 @@ export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
                     );
 
                 if (sealedInJan.length === 0) {
-                    return { factories, candidates: [], partial };
+                    return { factories, candidates: [], partial, headLevel, unsure };
                 }
 
                 // Resolve cutoff blocks once per distinct day present.
@@ -406,6 +416,8 @@ export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
                     distinctDays.map(async (d) => {
                         const block = await fetchCutoffBlock(d);
                         cutoffByDay.set(d, block?.level ?? null);
+                        const closed = Date.parse(dayCutoffIso(d, windowStartIso)) <= Date.now();
+                        if (!block && closed) unsure = true;
                     }),
                 );
 
@@ -414,8 +426,8 @@ export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
                     async ({ contract, sealedAt, day }) => {
                         const cutoffLevel = cutoffByDay.get(day) ?? null;
                         const [meta, creators] = await Promise.all([
-                            fetchMetadataAtLevel(contract.address, cutoffLevel),
-                            fetchCreatorsAtLevel(contract.address, cutoffLevel),
+                            readMetadataAtCutoff(contract.address, cutoffLevel, read),
+                            readCreatorsAtCutoff(contract.address, cutoffLevel, read),
                         ]);
                         return {
                             address: contract.address,
@@ -429,7 +441,7 @@ export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
                     },
                 );
 
-                return { factories, candidates, partial };
+                return { factories, candidates, partial, headLevel, unsure };
             },
             {
                 freshMs: 60_000,

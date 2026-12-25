@@ -1,0 +1,138 @@
+# The stamp card collectible
+
+Everybody who takes part in Genuary 2027 has a stamp card on
+`/genuary/stamps`. From February 1, 2027 at 00:00 UTC, a card with seven stamps
+or more can be claimed as a token: one per wallet, sent to the wallet that
+earned it, minted by us. The owner presses one button and signs nothing.
+
+Three parts do it, and the chain settles any disagreement between them.
+
+| | |
+|---|---|
+| `contract/stamp_card.py` | The FA2 contract that holds the cards. |
+| `src/lib/genuary-claim-desk.ts` | The site: works out a card from the chain when somebody presses claim, and puts it in line. |
+| `provider/claims.mts` | The minter: takes the line and mints, inside the provider daemon. |
+
+## What a card holds
+
+Each token carries its whole record, so a card can be redrawn from the contract
+alone.
+
+- `aleatory:stamps` in the token's metadata is the record: the wallet, then every
+  stamp with its day, its kind and the hash that decides its drawing. The bytes
+  are laid out at the top of `src/lib/genuary-card-art.ts`.
+- `code` in the contract's storage is the program that draws it, one HTML file
+  with no dependency. Save it, and open it with a record in hex after a `#`.
+- The token's metadata document on IPFS has the same drawing as an SVG and a
+  PNG, which is what wallets and marketplaces show.
+
+`contract/stamp-card.html` is that program. `npm run build:stamp-card` writes it
+from the site's own drawing code, and a test holds the two to the same picture.
+
+A full drawing is 27 KB for seven stamps and 223 KB for a complete month, 7 to
+56 tez of storage a card. The record is 250 bytes to 1.7 KB.
+
+## What it costs
+
+Measured on a local chain running the current protocol.
+
+| | |
+|---|---|
+| The contract, once | 5.2 tez |
+| A card with 7 stamps | 0.15 tez |
+| A card with 15 stamps | 0.21 tez |
+| A card with all 62 | 0.51 tez |
+
+Three hundred cards come to about 65 tez, and 154 if every one were full.
+
+## Who can do what
+
+| | |
+|---|---|
+| **Minter** | A key on the provider's machine. Mints a card to a wallet that has none. |
+| **Admin** | Names another minter, pauses minting, and hands itself on in two steps. |
+| **Owner** | Holds, moves and sells the card, as with any FA2 token. |
+
+Nobody can change, move or take back a card once it is minted, and the drawing
+program has no setter. A wallet that gives its card away has still had its one.
+
+A leaked minter key can spend the tez in it and mint cards that nobody earned,
+to wallets that have not claimed yet, until the admin pauses the contract or
+names another minter. That is why it is a key of its own with little in it. It is
+separate from the agent for a second reason: an account has one counter, and two
+loops signing with one key knock each other's operations out.
+
+The provider's machine also holds the event store's token, because the line of
+claims is kept there. That token reaches the draws, the ballots and the blocklist
+too, so the machine deserves the care the store gets.
+
+## What a claim is
+
+**A card is final when nothing can change it.** The site takes a claim once the
+event's last block is final, the list of entries was read after it with every
+read answered, and the record of collects has passed it. Until then the page
+says the last January stamps are being added and puts the claim in by itself. A
+wallet that entered by email waits for the Day 31 draw, which is what puts that
+stamp on. One case is left: a wallet whose only emailed entry is Day 31's,
+claimed before that draw is run, gets its card without that stamp.
+
+**A claim is fixed when it is made.** An entry blocked before the claim is off the
+card. One blocked after it stays on that card. Jurors and wallets that are
+ineligible for prizes can claim: a card is a record of taking part.
+
+**Anybody can press for anybody.** The request names a wallet and nothing else. The
+card is worked out from the chain, it can only go to the wallet that earned it,
+and it can only go once, so there is nothing for a signature to protect.
+
+**Every step can be taken twice.** The claim is written if none is there. The
+minter asks the chain before it sends, sends up to ten cards in one operation, and
+sends an operation again when ten blocks pass without it. The contract refuses a
+second card for a wallet. A crash, a dropped operation or two minters at once end
+in one card.
+
+**Spending has a ceiling.** `ALEA_CARD_DAILY_TEZ` is the most a UTC day may cost, 100
+tez unless set. At the ceiling, or with the minter out of tez, claims wait in line
+and go out once there is room.
+
+## Setting it up
+
+The deployer wallet needs about 32 tez: 25 for the minter, 5.2 for the contract and
+the fees. On the machine you deploy from, with the environment the platform
+contracts were deployed with (`TEZOS_WALLET_PRIV_KEY`, `ALEA_ADMIN_ADDRESS`,
+`ALEA_TREASURY_ADDRESS`, `ALEA_AGENT_ADDRESS`):
+
+1. `TEZOS_RPC=<a mainnet node> npm run provider:setup -- --card-minter` makes the
+   minter key, sends it 25 tez and prints its two lines.
+2. `npm run build:contracts`, then
+   `ALEA_CARD_MINTER_ADDRESS=<its address> npm run deploy -- --network mainnet --only stampCard`
+   originates the contract and writes `stampCard` into
+   `contract/deployments/mainnet.json`. Commit that file: the site and the minter
+   read the address from it, and claiming stays closed while it is absent.
+3. On the provider's machine, update the checkout, add these to its environment and
+   restart the daemon:
+
+```
+NEXT_PUBLIC_TEZOS_NETWORK=mainnet
+ALEA_CARD_MINTER_SK=<the secret from step 1>
+UPSTASH_REDIS_REST_URL=<the site's>
+UPSTASH_REDIS_REST_TOKEN=<the site's>
+```
+
+The daemon logs `minting stamp cards from KT1… as tz1…, line
+genuary27:mainnet:production:` when it is ready, weeks ahead of the event if you
+like. The `line` must be the production site's, which it is unless
+`GENUARY_DEPLOY_CONTEXT` says otherwise.
+
+### Rehearsing it on shadownet
+
+The same three steps with `--network shadownet` and
+`NEXT_PUBLIC_TEZOS_NETWORK=shadownet`. Set `GENUARY_REHEARSAL_START` to a date more
+than 31 days back, on the shadownet site and on the machine that mints, so the
+event is over for both.
+
+## Keeping it going
+
+A claim that cannot go out reports through the heartbeat monitor as down, with the
+reason: too little tez, the daily ceiling, a paused contract, another minter
+named, or a card that keeps failing. Send tez to the minter's address to top it up.
+Nothing else needs doing: the line is kept, and the next pass goes on with it.

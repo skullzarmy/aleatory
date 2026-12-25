@@ -10,10 +10,13 @@ const SHOWN = [2, 3, 7, 12, 19];
 export function StampCardBand({
     opens,
     ended,
+    claiming = false,
 }: {
     /** The UTC date claiming opens, as `February 1`. */
     opens: string;
     ended: boolean;
+    /** Cards can be claimed right now. */
+    claiming?: boolean;
 }) {
     const days = sampleStampCard().days.filter((d) => SHOWN.includes(d.day));
     return (
@@ -27,9 +30,11 @@ export function StampCardBand({
                         id="genuary-stamps-heading"
                         className="text-2xl font-semibold tracking-tight sm:text-3xl"
                     >
-                        {ended
-                            ? "Your card is almost ready"
-                            : "Two stamps a day. How many can you get?"}
+                        {claiming
+                            ? "Your stamp card is ready"
+                            : ended
+                              ? "Your card is almost ready"
+                              : "Two stamps a day. How many can you get?"}
                     </h2>
                     {!ended && (
                         <p className="text-pretty text-sm leading-relaxed text-[#d5d9e2] sm:text-base">
@@ -38,13 +43,13 @@ export function StampCardBand({
                         </p>
                     )}
                     <p className="text-pretty text-base font-semibold leading-relaxed sm:text-lg">
-                        <ClaimLine opens={opens} ended={ended} />
+                        <ClaimLine opens={opens} ended={ended} claiming={claiming} />
                     </p>
                     <Link
                         href="/genuary/stamps"
                         className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-[#ff6b47] px-5 py-2.5 text-sm font-semibold text-[#17181c] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#15171b]"
                     >
-                        See my card
+                        {claiming ? "Claim my card" : "See my card"}
                     </Link>
                 </div>
                 <div aria-hidden className="flex items-center justify-center pb-2 pr-2">

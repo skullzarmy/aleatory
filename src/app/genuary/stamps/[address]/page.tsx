@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { ClaimCard } from "@/components/genuary/ClaimCard";
 import { CupAddressDisplay } from "@/components/genuary/CupAddressDisplay";
 import { OwnPageLink } from "@/components/genuary/OwnPageLink";
 import { StampClaim, StampGoals, StampLegend } from "@/components/genuary/StampGuide";
@@ -10,9 +11,14 @@ import { ReadFailed } from "@/components/ReadFailed";
 import { ShareButtons } from "@/components/ShareButtons";
 import { BRAND, siteUrl } from "@/lib/config";
 import { GENUARY_DAYS, getGenuaryClockState } from "@/lib/genuary";
+import { writeCardRecord } from "@/lib/genuary-card-record";
+import { claimState } from "@/lib/genuary-claim-desk";
+import type { ClaimState } from "@/lib/genuary-claim-state";
+import { STAMP_CARD_CONTRACT } from "@/lib/genuary-claims";
 import { getCupWindowDates } from "@/lib/genuary-cup-visibility";
 import { readStampCard } from "@/lib/genuary-stamp-card";
-import { stampGoals } from "@/lib/genuary-stamps";
+import { earnedStamps, stampGoals, STAMPS_TO_CLAIM } from "@/lib/genuary-stamps";
+import { isTezosWalletAddress } from "@/lib/genuary-draw-core.mjs";
 import { getGenuaryNow, getGenuaryWindowStartIso } from "@/lib/genuary-store";
 import { resolveName } from "@/lib/identity";
 import { isAddress } from "@/lib/tzkt";
@@ -50,9 +56,13 @@ export default async function StampCardPage({ params }: { params: Params }) {
     if (!isAddress(address)) notFound();
     const windowStartIso = getGenuaryWindowStartIso();
     const clock = getGenuaryClockState(getGenuaryNow().getTime(), windowStartIso);
-    const [name, read] = await Promise.all([
+    const [name, read, claim] = await Promise.all([
         resolveName(address).catch(() => null),
         readStampCard(address).catch(() => null),
+        // A contract can hold stamps, and has nobody to press for it.
+        isTezosWalletAddress(address)
+            ? claimState(address).catch((): ClaimState => ({ state: "none" }))
+            : ({ state: "closed" } as const),
     ]);
     if (!read) return <ReadFailed />;
     const { card, degraded } = read;
@@ -60,7 +70,18 @@ export default async function StampCardPage({ params }: { params: Params }) {
 
     const today = clock.phase === "live" ? clock.day : null;
     const ended = clock.phase === "after";
+    const claimable =
+        claim.state !== "closed" &&
+        ("stamps" in claim || earnedStamps(card).length >= STAMPS_TO_CLAIM);
     const { startDate, windowEndDay } = getCupWindowDates(windowStartIso);
+
+    const share = (
+        <ShareButtons
+            url={`${siteUrl()}/genuary/stamps/${address}`}
+            text={`${label} has stamped ${card.stampedDays} of ${GENUARY_DAYS} days of Genuary on ${BRAND.name}${card.goldCount > 0 ? `, ${card.goldCount} of them gold` : ""}.`}
+            hashtags={["#genuary", "#genuary2027"]}
+        />
+    );
 
     return (
         <LastGood>
@@ -105,17 +126,29 @@ export default async function StampCardPage({ params }: { params: Params }) {
                     </p>
                 )}
 
-                <div className={today === null ? "" : "grid gap-4 lg:grid-cols-2"}>
-                    <StampClaim card={card} name={label} opens={windowEndDay} ended={ended} />
-                    {today !== null && (
-                        <StampGoals
-                            wallet={address}
-                            name={label}
-                            today={today}
-                            goals={stampGoals(card, today)}
-                        />
-                    )}
-                </div>
+                {claimable ? (
+                    <ClaimCard
+                        wallet={address}
+                        name={label}
+                        contract={STAMP_CARD_CONTRACT}
+                        needed={STAMPS_TO_CLAIM}
+                        record={writeCardRecord(card)}
+                        claim={claim}
+                        share={share}
+                    />
+                ) : (
+                    <div className={today === null ? "" : "grid gap-4 lg:grid-cols-2"}>
+                        <StampClaim card={card} name={label} opens={windowEndDay} ended={ended} />
+                        {today !== null && (
+                            <StampGoals
+                                wallet={address}
+                                name={label}
+                                today={today}
+                                goals={stampGoals(card, today)}
+                            />
+                        )}
+                    </div>
+                )}
 
                 <section aria-label="The card" className="space-y-3">
                     {clock.phase === "before" && (
@@ -138,11 +171,7 @@ export default async function StampCardPage({ params }: { params: Params }) {
                     >
                         Show it off
                     </h2>
-                    <ShareButtons
-                        url={`${siteUrl()}/genuary/stamps/${address}`}
-                        text={`${label} has stamped ${card.stampedDays} of ${GENUARY_DAYS} days of Genuary on ${BRAND.name}${card.goldCount > 0 ? `, ${card.goldCount} of them gold` : ""}.`}
-                        hashtags={["#genuary", "#genuary2027"]}
-                    />
+                    {share}
                 </section>
                 <StampLegend />
             </div>

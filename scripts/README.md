@@ -27,6 +27,7 @@ npm run deploy:collection             one generator, for testing
 npm run templates:build               starter kits from public/templates
 npm run build:icons                   favicons and the mark
 npm run build:social                  the 3000x1000 profile banner
+npm run build:stamp-card              the drawing program the card contract stores
 npm run logo                          preview the generated logo
 ```
 

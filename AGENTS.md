@@ -71,7 +71,8 @@ decides.
 
 ## The contracts
 
-Seven, in `contract/aleatory.py` and `contract/marketplace.py`.
+Eight, in `contract/aleatory.py`, `contract/marketplace.py` and
+`contract/stamp_card.py`.
 
 | | |
 |---|---|
@@ -82,6 +83,7 @@ Seven, in `contract/aleatory.py` and `contract/marketplace.py`.
 | **Provider** | One renderer's price and working key. |
 | **Registry** | The list of providers. Permissionless. |
 | **Resolver** | Which keys may write resolution entries. |
+| **StampCard** | Claimed Genuary 2027 stamp cards, one per wallet. |
 
 **The artist holds every authority a generator has**: pause the sale, reprice
 the unsold remainder, reduce or close the edition, switch render provider, edit

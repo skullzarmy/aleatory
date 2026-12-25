@@ -45,7 +45,7 @@ const FOIL_INK: ArtPalette = {
 };
 
 /** Digits as strokes in a 10 by 16 box, so a stamp's number needs no font. */
-const DIGITS = [
+export const DIGITS = [
     "M5 0a5 5 0 0 1 5 5v6a5 5 0 0 1-10 0V5a5 5 0 0 1 5-5z",
     "M2 3.5L6 0v16",
     "M0 5a5 5 0 0 1 10 0c0 4.5-10 7-10 11h10",
