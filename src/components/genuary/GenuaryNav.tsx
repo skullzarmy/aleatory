@@ -79,9 +79,10 @@ export function GenuaryNavView({
     pathname,
     showCup,
     showRules,
+    showWrapped,
     ownCard = null,
 }: GenuaryNavFlags & { pathname: string | null; ownCard?: OwnCard | null }) {
-    const flags = { showCup, showRules };
+    const flags = { showCup, showRules, showWrapped };
     const tabs = genuaryNavTabs(pathname, flags, ownCard);
     const rulesLinks = isGenuaryRulesPath(pathname) ? genuaryRulesLinks(pathname, flags) : null;
     const tabsRef = useCenterActive(pathname);

@@ -51,6 +51,8 @@ export const config = {
         "/genuary/theater/:path*",
         "/genuary/stamps",
         "/genuary/stamps/:path*",
+        "/genuary/wrapped",
+        "/genuary/wrapped/:path*",
         "/genuary/changes",
         "/genuary/blocklist.json",
         "/genuary/ineligible.json",

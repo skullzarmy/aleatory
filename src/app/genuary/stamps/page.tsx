@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { StampCardFinder } from "@/components/genuary/StampCardFinder";
 import { StampLegend } from "@/components/genuary/StampGuide";
 import { StampSheet } from "@/components/genuary/StampSheet";
+import { WalletFinder } from "@/components/genuary/WalletFinder";
 import { BRAND } from "@/lib/config";
 import { getCupWindowDates } from "@/lib/genuary-cup-visibility";
 import { sampleStampCard, STAMPS_TO_CLAIM } from "@/lib/genuary-stamps";
@@ -46,7 +46,12 @@ export default function GenuaryStampsPage() {
                         Claiming opens on {opens} at 00:00 UTC, one click and one per wallet.
                     </p>
                 </header>
-                <StampCardFinder />
+                <WalletFinder
+                    path="/genuary/stamps"
+                    own="Open your card"
+                    connectLabel="Connect to see your card"
+                    open="Open card"
+                />
             </div>
             <section aria-labelledby="stamp-sample-heading" className="space-y-4">
                 <h2

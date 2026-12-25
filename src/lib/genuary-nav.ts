@@ -7,6 +7,8 @@
 export interface GenuaryNavFlags {
     showCup: boolean;
     showRules: boolean;
+    /** Wrapped takes the first tab after Overview once the event is over. */
+    showWrapped: boolean;
 }
 
 export interface GenuaryNavLink {
@@ -51,7 +53,7 @@ export function isGenuaryRulesPath(pathname: string | null | undefined): boolean
 /** The Genuary tabs, in order, with the active one marked. */
 export function genuaryNavTabs(
     pathname: string | null | undefined,
-    { showCup, showRules }: GenuaryNavFlags,
+    { showCup, showRules, showWrapped }: GenuaryNavFlags,
     ownCard?: OwnCard | null,
 ): GenuaryNavLink[] {
     const path = clean(pathname);
@@ -63,6 +65,13 @@ export function genuaryNavTabs(
             active: path === "/genuary" || isUnder(path, "/genuary/draw"),
         },
     ];
+    if (showWrapped) {
+        tabs.push({
+            href: ownCard ? `/genuary/wrapped/${ownCard.wallet}` : "/genuary/wrapped",
+            label: "Wrapped",
+            active: isUnder(path, "/genuary/wrapped"),
+        });
+    }
     if (showCup) {
         tabs.push({
             href: "/genuary/cup",

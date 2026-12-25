@@ -8,6 +8,7 @@ import { GeneratorCard } from "@/components/generator/GeneratorCard";
 import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
 import { PrizeGroupHeading } from "@/components/genuary/PrizeGroupHeading";
 import { StampCardBand } from "@/components/genuary/StampCardBand";
+import { WrappedBand } from "@/components/genuary/WrappedBand";
 import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
 import { DayGrid } from "@/components/genuary/DayGrid";
 import { GenuaryFaq } from "@/components/genuary/GenuaryFaq";
@@ -481,6 +482,7 @@ export default async function GenuaryPage({
                 )}
             </section>
 
+            {clock.phase === "after" && <WrappedBand />}
             <StampCardBand opens={claimOpens} ended={clock.phase === "after"} />
 
             {/* Weekly picks and grand prize */}

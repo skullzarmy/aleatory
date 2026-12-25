@@ -10,8 +10,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { GenuaryNavView } from "@/components/genuary/GenuaryNav";
 import { genuaryNavTabs, genuaryRulesLinks, isGenuaryRulesPath } from "@/lib/genuary-nav";
 
-const ALL = { showCup: true, showRules: true };
-const NONE = { showCup: false, showRules: false };
+const ALL = { showCup: true, showRules: true, showWrapped: false };
+const NONE = { showCup: false, showRules: false, showWrapped: false };
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -47,11 +47,22 @@ test("the Cup tab follows showCup", () => {
     );
 });
 
+test("Wrapped takes the tab after Overview once it opens, on your own month when connected", () => {
+    const flags = { ...ALL, showWrapped: true };
+    const [, tab] = genuaryNavTabs("/genuary/wrapped/tz1abc", flags);
+    assert.deepEqual(tab, { href: "/genuary/wrapped", label: "Wrapped", active: true });
+    const own = { wallet: "tz1me", stampedDays: 3 };
+    assert.equal(genuaryNavTabs("/genuary", flags, own)[1].href, "/genuary/wrapped/tz1me");
+});
+
 test("the Rules tab points at the Official Rules or the entry spec", () => {
     const rules = (flags: typeof ALL) =>
         genuaryNavTabs("/genuary", flags).find((t) => t.label === "Rules")?.href;
     assert.equal(rules(ALL), "/genuary/rules");
-    assert.equal(rules({ showCup: true, showRules: false }), "/docs/genuary-tags");
+    assert.equal(
+        rules({ showCup: true, showRules: false, showWrapped: false }),
+        "/docs/genuary-tags",
+    );
 });
 
 test("exactly one tab is active on each Genuary route", () => {
@@ -102,13 +113,13 @@ test("the rules row lists the documents for each flag", () => {
         "Draw method",
         "Cup counting method",
     ]);
-    assert.deepEqual(labels({ showCup: true, showRules: false }), [
+    assert.deepEqual(labels({ showCup: true, showRules: false, showWrapped: false }), [
         "Collector's Cup rules",
         "Entry spec",
         "Draw method",
         "Cup counting method",
     ]);
-    assert.deepEqual(labels({ showCup: false, showRules: true }), [
+    assert.deepEqual(labels({ showCup: false, showRules: true, showWrapped: false }), [
         "Official Rules",
         "Entry spec",
         "Draw method",

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CupAddressDisplay } from "@/components/genuary/CupAddressDisplay";
-import { OwnStampCard } from "@/components/genuary/OwnStampCard";
+import { OwnPageLink } from "@/components/genuary/OwnPageLink";
 import { StampClaim, StampGoals, StampLegend } from "@/components/genuary/StampGuide";
 import { StampSheet } from "@/components/genuary/StampSheet";
 import { LastGood } from "@/components/LastGood";
@@ -78,7 +78,12 @@ export default async function StampCardPage({ params }: { params: Params }) {
                                 linkTarget="wallet"
                                 withAvatar
                             />
-                            <OwnStampCard shown={address} />
+                            <OwnPageLink
+                                shown={address}
+                                path="/genuary/stamps"
+                                own="Open your card"
+                                start="Start your own card"
+                            />
                         </div>
                     </div>
                     <p className="text-foreground">

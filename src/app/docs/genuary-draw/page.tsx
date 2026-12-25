@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import { DocPage } from "@/components/docs/DocPage";
 import { GenuaryNav } from "@/components/genuary/GenuaryNav";
 import { GENUARY_DAILY_DRAW_COPY } from "@/lib/genuary";
-import { isCupVisible, isRulesVisible } from "@/lib/genuary-cup-visibility";
+import { isCupVisible, isRulesVisible, isWrappedOpen } from "@/lib/genuary-cup-visibility";
+
+/** The Genuary tabs follow the calendar, so this page cannot stay as it was built. */
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
     alternates: { canonical: "/docs/genuary-draw" },
@@ -18,7 +21,11 @@ export const metadata: Metadata = {
 export default function GenuaryDrawDocPage() {
     return (
         <>
-            <GenuaryNav showCup={isCupVisible()} showRules={isRulesVisible()} />
+            <GenuaryNav
+                showCup={isCupVisible()}
+                showRules={isRulesVisible()}
+                showWrapped={isWrappedOpen()}
+            />
             <DocPage file="genuary/draw.md" belowSubNav />
         </>
     );

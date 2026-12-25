@@ -331,7 +331,12 @@ try {
         const EMPTY_CARD = "/genuary/stamps/tz1burnburnburnburnburnburnburjAYjjX";
         for (const [w, h] of viewports) {
             for (const theme of ["dark", "light"]) {
-                for (const path of ["/genuary/stamps", EMPTY_CARD, "/genuary/theater"]) {
+                for (const path of [
+                    "/genuary/stamps",
+                    EMPTY_CARD,
+                    "/genuary/theater",
+                    "/genuary/wrapped",
+                ]) {
                     // The stamps come down one after another, and contrast is read once they have.
                     await openPage(path, w, h, theme, 2000);
                     await auditCurrent(`${path} ${w}x${h} ${theme}`);

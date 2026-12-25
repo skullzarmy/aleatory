@@ -30,6 +30,12 @@ export function isRulesVisible(): boolean {
     return GENUARY.showRules || getGenuaryRehearsalInfo().active;
 }
 
+/** The month is over, so every wallet's Wrapped can be read. A rehearsal shows it early. */
+export function isWrappedOpen(): boolean {
+    const clock = getGenuaryClockState(getGenuaryNow().getTime(), getGenuaryWindowStartIso());
+    return clock.phase === "after" || getGenuaryRehearsalInfo().active;
+}
+
 /** Formats an ISO timestamp as a plain UTC date like `January 1, 2027`. */
 export function formatUtcLongDate(iso: string): string {
     const ms = Date.parse(iso);
