@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { StampLegend } from "@/components/genuary/StampGuide";
 import { StampSheet } from "@/components/genuary/StampSheet";
+import { StampsNeeded } from "@/components/genuary/StampsNeeded";
 import { WalletFinder } from "@/components/genuary/WalletFinder";
 import { BRAND } from "@/lib/config";
 import { claimsAreOpen } from "@/lib/genuary-claim-desk";
@@ -43,15 +44,19 @@ export default function GenuaryStampsPage() {
                         is drawn from the piece that earned it, so your card is yours alone.
                     </p>
                     <p className="text-base leading-relaxed text-muted-foreground">
-                        With {STAMPS_TO_CLAIM} stamps or more, your card becomes a collectible.{" "}
-                        {claimsAreOpen()
-                            ? "Claiming is open: one click on your card's page, one per wallet."
-                            : `Claiming opens on ${opens} at 00:00 UTC, one click and one per wallet.`}
+                        {claimsAreOpen() ? (
+                            <>
+                                Got <StampsNeeded stamps={STAMPS_TO_CLAIM} /> stamps? Your free
+                                claim is open!
+                            </>
+                        ) : (
+                            `With ${STAMPS_TO_CLAIM} stamps or more, your card becomes a collectible. Claiming opens on ${opens} at 00:00 UTC, one click and one per wallet.`
+                        )}
                     </p>
                 </header>
                 <WalletFinder
                     path="/genuary/stamps"
-                    own={claimsAreOpen() ? "Claim your card" : "Open your card"}
+                    own={claimsAreOpen() ? "Claim my card" : "Open your card"}
                     connectLabel="Connect to see your card"
                     open="Open card"
                 />

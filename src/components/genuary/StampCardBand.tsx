@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { sampleStampCard, STAMPS_TO_CLAIM } from "@/lib/genuary-stamps";
 import { StampArt } from "./StampArt";
+import { StampsNeeded } from "./StampsNeeded";
 
 /** Days of the sample card with a gold, a sealed and a plain stamp among them. */
 const SHOWN = [2, 3, 7, 12, 19];
@@ -30,23 +31,28 @@ export function StampCardBand({
                         className="text-2xl font-semibold tracking-tight sm:text-3xl"
                     >
                         {claiming
-                            ? "Claim your stamp card"
+                            ? "Your stamp card is ready"
                             : ended
                               ? "Your month in stamps"
                               : "Fill your stamp card"}
                     </h2>
                     <p className="text-sm leading-relaxed text-[#d5d9e2] sm:text-base">
-                        {claiming
-                            ? `January's stamps are all in place. A card with ${STAMPS_TO_CLAIM} stamps or more is yours as a collectible: one click on the card's own page, one per wallet.`
-                            : ended
-                              ? `January's stamps are all in place. A card with ${STAMPS_TO_CLAIM} stamps or more becomes a collectible, claimed on the card's own page.`
-                              : `Two stamps a day: one for making, one for collecting. Past days stay open all month, and collecting on the day itself turns the stamp gold. With ${STAMPS_TO_CLAIM} stamps or more, your card becomes a collectible you can claim from ${opens}.`}
+                        {claiming ? (
+                            <>
+                                Got <StampsNeeded stamps={STAMPS_TO_CLAIM} /> stamps? Your free
+                                claim is open!
+                            </>
+                        ) : ended ? (
+                            `January's stamps are all in place. A card with ${STAMPS_TO_CLAIM} stamps or more becomes a collectible, claimed on the card's own page.`
+                        ) : (
+                            `Two stamps a day: one for making, one for collecting. Past days stay open all month, and collecting on the day itself turns the stamp gold. With ${STAMPS_TO_CLAIM} stamps or more, your card becomes a collectible you can claim from ${opens}.`
+                        )}
                     </p>
                     <Link
                         href="/genuary/stamps"
                         className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-[#ff6b47] px-5 py-2.5 text-sm font-semibold text-[#17181c] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#15171b]"
                     >
-                        {claiming ? "Claim your card" : "See your card"}
+                        {claiming ? "Claim my card" : "See your card"}
                     </Link>
                 </div>
                 <div aria-hidden className="flex items-center justify-center pb-2 pr-2">

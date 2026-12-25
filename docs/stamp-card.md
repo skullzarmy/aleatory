@@ -70,11 +70,11 @@ too, so the machine deserves the care the store gets.
 
 **A card is final when nothing can change it.** The site takes a claim once the
 event's last block is final, the list of entries was read after it with every
-read answered, and the record of collects has passed it. Until then the page says
-the last stamps are being read and puts the claim in by itself. A wallet that
-entered by email waits for the Day 31 draw, which is what puts that stamp on. One
-case is left: a wallet whose only emailed entry is Day 31's, claimed before that
-draw is run, gets its card without that stamp.
+read answered, and the record of collects has passed it. Until then the page
+says the last January stamps are being added and puts the claim in by itself. A
+wallet that entered by email waits for the Day 31 draw, which is what puts that
+stamp on. One case is left: a wallet whose only emailed entry is Day 31's,
+claimed before that draw is run, gets its card without that stamp.
 
 **A claim is fixed when it is made.** An entry blocked before the claim is off the
 card. One blocked after it stays on that card. Jurors and wallets that are

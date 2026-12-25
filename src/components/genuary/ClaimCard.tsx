@@ -8,6 +8,7 @@ import { NETWORK, OBJKT_URL, TZKT_UI } from "@/lib/config";
 import { cardTally, readCardRecord, renderCard, type ClaimedCard } from "@/lib/genuary-card-art";
 import type { ClaimState } from "@/lib/genuary-claim-state";
 import { StampArt } from "./StampArt";
+import { StampsNeeded } from "./StampsNeeded";
 
 const FOCUS =
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#15171b]";
@@ -26,7 +27,7 @@ const SLOW_MS = 45_000;
 /** Seconds until a claim the chain is not ready for is put in again. */
 const AGAIN = { settling: 15, draw: 60 } as const;
 
-const STEPS = ["In line", "Minting", "In your wallet"] as const;
+const STEPS = ["Claimed", "Minting", "Yours"] as const;
 const stepOf = ({ state }: ClaimState) =>
     state === "minted" ? 2 : state === "minting" ? 1 : state === "queued" ? 0 : -1;
 const onItsWay = ({ state }: ClaimState) => state === "queued" || state === "minting";
@@ -49,6 +50,7 @@ export function ClaimCard({
     needed,
     record,
     claim,
+    share,
 }: {
     wallet: string;
     name: string;
@@ -58,6 +60,8 @@ export function ClaimCard({
     /** The card's record as it stands, which the claim fixes. */
     record: string;
     claim: ClaimState;
+    /** Offered to the owner once the card is theirs. */
+    share: React.ReactNode;
 }) {
     const { address, connect, restoring } = useWallet();
     const [heard, setHeard] = useState<ClaimState>(claim);
@@ -94,7 +98,7 @@ export function ClaimCard({
             pressed.current = true;
         } catch (e) {
             const said = e instanceof Error && !(e instanceof TypeError) ? e.message : "";
-            setError(said || "That did not reach us. Press again.");
+            setError(said || "Something went wrong. Try again.");
         } finally {
             setPressing(false);
         }
@@ -139,20 +143,23 @@ export function ClaimCard({
 
     const drawn = "stamps" in now ? now.stamps : record;
     const card = useMemo(() => readCardRecord(drawn), [drawn]);
-    const tally = cardTally(card);
     const tokenNumber = now.state === "minted" ? Number(now.tokenId) + 1 : null;
 
-    let heading = mine ? "Your card is ready to claim" : "This card is ready to claim";
+    const almost = now.state === "settling" || now.state === "draw";
+    let heading = mine
+        ? "You made it through Genuary. Claim your card."
+        : `${name}'s card is ready to claim`;
     if (now.state === "minted") {
-        heading = mine ? `Card #${tokenNumber} is yours` : `Card #${tokenNumber}, claimed`;
+        // A card can be sold on, so somebody else's page says who claimed it.
+        heading = mine
+            ? `Card #${tokenNumber} is all yours!`
+            : `${name} claimed card #${tokenNumber}`;
     } else if (waiting) {
-        heading = mine ? "Your card is on its way" : "This card is on its way";
-    } else if (now.state === "short") heading = "This card stays a stamp card";
-    else if (again) heading = "Your card is next";
+        heading = mine ? "Your card is minting" : `${name}'s card is minting`;
+    } else if (now.state === "short") heading = "That's a wrap on January";
+    else if (almost) heading = "Almost there";
 
-    const stamps = card.stamps.length;
-    let gold = tally.gold > 0 ? `, ${tally.gold} of them gold,` : "";
-    if (tally.gold === stamps) gold = ", every one of them gold,";
+    const offered = step < 0 && now.state !== "short";
 
     return (
         <section
@@ -170,15 +177,16 @@ export function ClaimCard({
             <div className="order-first min-w-0 space-y-5">
                 <h2
                     id="claim-heading"
-                    className="text-balance text-3xl font-bold tracking-tight sm:text-4xl"
+                    className="text-balance text-3xl font-bold tracking-tight sm:text-4xl lg:text-5xl lg:leading-[1.08]"
                 >
                     {heading}
                 </h2>
 
-                {step < 0 && now.state !== "short" && (
-                    <p className="text-base leading-relaxed text-[#d5d9e2] sm:text-lg">
-                        {stamps} stamps{gold} on a card nobody else has. It goes straight to{" "}
-                        {mine ? "your wallet" : name}, and Aleatory covers the minting.
+                {offered && !almost && (
+                    <p className="text-pretty text-base leading-relaxed text-[#d5d9e2] sm:text-lg">
+                        {mine
+                            ? "Your whole January in one NFT, and it's free to claim."
+                            : `${card.stamps.length} stamps from ${name}'s Genuary, all in one NFT.`}
                     </p>
                 )}
 
@@ -211,7 +219,7 @@ export function ClaimCard({
                                             />
                                         )}
                                     </span>
-                                    {label === "In your wallet" && !mine ? "In the wallet" : label}
+                                    {label === "Yours" && !mine ? "Minted" : label}
                                     {done && <span className="sr-only">, done</span>}
                                 </li>
                             );
@@ -223,7 +231,7 @@ export function ClaimCard({
                     ref={status}
                     tabIndex={-1}
                     role="status"
-                    className="max-w-xl space-y-2 text-base leading-relaxed text-[#d5d9e2] outline-none empty:hidden"
+                    className="max-w-xl space-y-2 text-pretty text-base leading-relaxed text-[#d5d9e2] outline-none empty:hidden"
                 >
                     <Status
                         state={now}
@@ -234,7 +242,7 @@ export function ClaimCard({
                     />
                 </div>
 
-                {step < 0 && now.state !== "short" && (
+                {offered && (mine || !almost) && (
                     <Action
                         mine={mine}
                         connected={Boolean(address)}
@@ -260,7 +268,7 @@ export function ClaimCard({
                             rel="noreferrer"
                             className={PRIMARY}
                         >
-                            See it on objkt
+                            View on objkt
                         </a>
                         <a
                             href={
@@ -272,10 +280,12 @@ export function ClaimCard({
                             rel="noreferrer"
                             className={`inline-flex min-h-[44px] items-center self-start ${LINK}`}
                         >
-                            See it on chain
+                            View on TzKT
                         </a>
                     </div>
                 )}
+                {/* The card is dark in both themes, and so is what stands on it. */}
+                {now.state === "minted" && mine && <div className="dark max-w-md">{share}</div>}
             </div>
 
             {waiting && (
@@ -306,44 +316,53 @@ function Status({
         case "queued":
         case "minting":
             if (slow) {
-                return (
+                return mine ? (
                     <p>
-                        This one is taking a while. The place in line is kept and the card goes to{" "}
-                        {mine ? "your wallet" : name} on its own, so you can close this page.
+                        This is taking longer than usual, but your card is still coming. You can
+                        close this page.
                     </p>
+                ) : (
+                    <p>This is taking longer than usual, but the card is still coming.</p>
                 );
             }
-            return state.state === "queued" ? (
-                <p>The claim is in. The card is being drawn and stored for good.</p>
-            ) : (
-                <p>The card is being written to the chain, stamps and all.</p>
+            return (
+                <p>
+                    {mine
+                        ? "Hang tight, it's on its way to your wallet."
+                        : `It's on its way to ${name}.`}
+                </p>
             );
         case "minted":
             return (
                 <p>
-                    {mine ? "It is in your wallet" : `It is in ${name}'s wallet`}, with every stamp
-                    and the program that draws them stored on chain.
+                    {mine
+                        ? "Your Genuary 2027, on Tezos forever. Now go show it off."
+                        : `${name}'s Genuary 2027, on Tezos forever.`}
                 </p>
             );
         case "settling":
             return (
                 <p>
-                    The last stamps of January are being read off the chain.
                     {mine
-                        ? " Stay on this page and your claim goes in by itself."
-                        : " Claiming opens here right after."}
+                        ? "We're adding your last January stamps. Stay here and we'll claim it for you."
+                        : "The last January stamps are going on. Claiming opens right after."}
                 </p>
             );
         case "draw":
             return (
                 <p>
-                    The Day 31 draw puts the last stamp on this card, and it runs right after the
-                    event closes.
-                    {mine ? " Your claim goes in once it is done." : ""}
+                    {mine
+                        ? "We're waiting on the Day 31 draw. Stay here and we'll claim your card as soon as it's done."
+                        : "Claiming opens right after the Day 31 draw."}
                 </p>
             );
         case "short":
-            return <p>A claim takes {needed} stamps, and this card closed below that.</p>;
+            return (
+                <p>
+                    Cards with <StampsNeeded stamps={needed} /> stamps can be claimed as NFTs.
+                    Thanks for playing.
+                </p>
+            );
         default:
             return null;
     }
@@ -372,14 +391,14 @@ function Action({
     if (mine) {
         return (
             <button type="button" onClick={onPress} disabled={busy || retrying} className={PRIMARY}>
-                {busy ? "Claiming…" : retrying ? "Waiting for the last stamps…" : "Claim my card"}
+                {busy ? "Claiming…" : retrying ? "Almost ready…" : "Claim my card"}
             </button>
         );
     }
     if (connected) {
         return (
             <p className="text-base font-semibold text-white">
-                It belongs to {name}. Connect that wallet to claim it.
+                Is this your card? Switch to {name} to claim it.
             </p>
         );
     }

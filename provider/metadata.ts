@@ -100,7 +100,7 @@ export function buildCardDocument(input: CardDocInput) {
     return {
         name: `Genuary 2027 stamp card · ${days} of 31 days`,
         description:
-            "A month of Genuary 2027 on Aleatory: 31 days, two stamps a day, one for making and one for collecting. Every stamp is drawn from the piece that earned it. The stamps are on chain, in this token's aleatory:stamps, and the contract's own code draws them.",
+            "One artist or collector's whole Genuary 2027 on Aleatory. Each stamp was earned by making or collecting art, and drawn from the piece that earned it. The stamps and the code that draws them are stored on Tezos.",
         decimals: 0,
         isBooleanAmount: true,
         symbol: "STAMPS",

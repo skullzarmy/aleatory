@@ -25,7 +25,7 @@ export async function GET(request: Request) {
             },
         });
     } catch {
-        return refuse("The claim line is out of reach right now.", 503);
+        return refuse("Claims are down right now. Try again in a few minutes.", 503);
     }
 }
 
@@ -43,11 +43,11 @@ export async function POST(request: Request) {
         const caller = request.headers.get("x-nf-client-connection-ip");
         const turn = `${getGenuaryStorePrefix()}claims:press:${caller}`;
         if (caller && !(await claimTurn(turn, PRESS_GAP))) {
-            return refuse("One moment, then press again.", 429);
+            return refuse("Give it a second, then try again.", 429);
         }
         return NextResponse.json(await pressClaim(wallet), { headers: NO_STORE });
     } catch (err) {
         console.error("[genuary-claims] %s could not be claimed:", wallet, err);
-        return refuse("The claim line is out of reach right now.", 503);
+        return refuse("Claims are down right now. Try again in a few minutes.", 503);
     }
 }

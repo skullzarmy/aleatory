@@ -72,6 +72,14 @@ export default async function StampCardPage({ params }: { params: Params }) {
         ("stamps" in claim || earnedStamps(card).length >= STAMPS_TO_CLAIM);
     const { startDate, windowEndDate } = getCupWindowDates(windowStartIso);
 
+    const share = (
+        <ShareButtons
+            url={`${siteUrl()}/genuary/stamps/${address}`}
+            text={`${label}'s Genuary 2027 stamp card on ${BRAND.name}: ${card.stampedDays} of ${GENUARY_DAYS} days, ${card.goldCount} gold`}
+            hashtags={["#genuary", "#genuary2027"]}
+        />
+    );
+
     return (
         <LastGood>
             <LiveRefresh seconds={120} />
@@ -123,6 +131,7 @@ export default async function StampCardPage({ params }: { params: Params }) {
                         needed={STAMPS_TO_CLAIM}
                         record={writeCardRecord(card)}
                         claim={claim}
+                        share={share}
                     />
                 ) : (
                     <div className={today === null ? "" : "grid gap-4 lg:grid-cols-2"}>
@@ -152,11 +161,7 @@ export default async function StampCardPage({ params }: { params: Params }) {
                     >
                         Show it off
                     </h2>
-                    <ShareButtons
-                        url={`${siteUrl()}/genuary/stamps/${address}`}
-                        text={`${label}'s Genuary 2027 stamp card on ${BRAND.name}: ${card.stampedDays} of ${GENUARY_DAYS} days, ${card.goldCount} gold`}
-                        hashtags={["#genuary", "#genuary2027"]}
-                    />
+                    {share}
                 </section>
                 <StampLegend />
             </div>
