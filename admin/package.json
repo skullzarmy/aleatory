@@ -12,7 +12,7 @@
     "dependencies": {
         "@taquito/taquito": "^25.2.0",
         "@tezos-x/octez.connect-sdk": "5.0.6",
-        "next": "16.5.2",
+        "next": "16.5.3",
         "react": "19.3.1",
         "react-dom": "19.3.1"
     },
@@ -31,7 +31,7 @@
         "postcss": "8.5.35",
         "tailwindcss": "4.3.5",
         "tsx": "4.23.16",
-        "typescript": "7.0.2"
+        "typescript": "7.1.2"
     },
     "engines": {
         "node": ">=20.9"
