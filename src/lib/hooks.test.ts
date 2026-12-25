@@ -7,20 +7,15 @@
  * and a nested component has its own hook order.
  *
  * TypeScript 7 is the native compiler and its default export is the version
- * string. The parser did not go away, it moved behind `typescript/unstable`,
- * and it is reached through a project rather than by parsing a file on its own:
- * open the tsconfig, ask the program for the file. The node guards and
- * `forEachChild` are the same as they ever were.
- *
- * `unstable` is the word in the path and it is meant: these entry points can
- * move. When they do, this file is where it hurts, and the check it performs is
- * worth that.
+ * string. The parser is reached through a project: open the tsconfig, ask the
+ * program for the file. The node guards and `forEachChild` are the same as they
+ * ever were.
  *
  * Run: npx tsx src/lib/hooks.test.ts
  */
-import { API } from "typescript/unstable/sync";
-import * as is from "typescript/unstable/ast/is";
-import type { Node } from "typescript/unstable/ast";
+import { API } from "typescript/sync";
+import * as is from "typescript/ast/is";
+import type { Node } from "typescript/ast";
 import { globSync, readFileSync } from "node:fs";
 
 const HOOK = /^use[A-Z]/;
@@ -28,7 +23,7 @@ type Finding = { file: string; line: number; hook: string; why: string };
 const found: Finding[] = [];
 
 const api = new API({ cwd: process.cwd() });
-const snapshot = api.updateSnapshot({ openProjects: ["tsconfig.json"] });
+const snapshot = api.createSnapshot({ openProjects: ["tsconfig.json"] });
 const program = snapshot.getProjects()[0]?.program;
 if (!program) throw new Error("tsconfig.json opened no project, so nothing was checked.");
 
