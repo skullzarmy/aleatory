@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import {
     encodeRoyalties,
     royaltyPreview,
+    buildCardDocument,
     buildPendingDocument,
     buildPieceDocument,
     cleanTags,
@@ -620,6 +621,53 @@ check("the source pointer is not the image pointer", () => {
     // the art was off chain, which is the whole reason aleaCode exists.
     assert.equal(doc.artifactUri, "ipfs://image");
     assert.notEqual(doc.aleaCode, doc.artifactUri);
+});
+
+const card = (counts: { days: number; made: number; collected: number; gold: number }) =>
+    buildCardDocument({
+        ...counts,
+        artifactUri: "ipfs://svg",
+        imageUri: "ipfs://png",
+        creator: A,
+        pageUrl: `https://aleatory.art/genuary/stamps/${B}`,
+        date: "2027-02-01T00:00:09.000Z",
+    });
+const countsIn = (doc: { description: string }) => doc.description.split(" That's one wallet's")[0];
+
+check("a stamp card counts its days in whole sentences", () => {
+    const doc = card({ days: 21, made: 12, collected: 18, gold: 7 });
+    assert.equal(
+        doc.description,
+        "12 days making art. 18 days collecting it. 7 gold stamps. That's one wallet's Genuary 2027 on Aleatory, with every stamp drawn from the piece that earned it. The stamps and the code that draws them live on Tezos.",
+    );
+    assert.equal(doc.name, "Genuary 2027 Stamp Card · 21 of 31 days");
+});
+
+check("a stamp card says one of anything in the singular", () => {
+    assert.equal(
+        countsIn(card({ days: 1, made: 1, collected: 1, gold: 1 })),
+        "1 day making art. 1 day collecting it. 1 gold stamp.",
+    );
+});
+
+check("a stamp card leaves out what it has none of", () => {
+    assert.equal(countsIn(card({ days: 8, made: 8, collected: 0, gold: 0 })), "8 days making art.");
+    assert.equal(
+        countsIn(card({ days: 9, made: 0, collected: 9, gold: 0 })),
+        "9 days collecting art.",
+    );
+    assert.equal(
+        countsIn(card({ days: 9, made: 0, collected: 9, gold: 2 })),
+        "9 days collecting art. 2 gold stamps.",
+    );
+});
+
+check("a stamp card credits a wallet and links back to its own page", () => {
+    const doc = card({ days: 7, made: 3, collected: 4, gold: 0 });
+    assert.deepEqual(doc.creators, [A]);
+    assert.equal(doc.externalUri, `https://aleatory.art/genuary/stamps/${B}`);
+    assert.equal(doc.date, "2027-02-01T00:00:09.000Z");
+    assert.equal(doc.language, "en");
 });
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);

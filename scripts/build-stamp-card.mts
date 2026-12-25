@@ -7,11 +7,18 @@
  * card's own token metadata: open the file with those bytes, in hex, after a
  * `#`. It is committed, and `contract/deploy.ts --only stampCard` originates
  * with the committed bytes, so what was reviewed is what goes on chain.
+ *
+ * `public/genuary/stamp-cards.png` is the collection's picture on marketplaces:
+ * the sample of a full month, in that same drawing. The contract's metadata
+ * names its address for good, so the file stays where it is.
  */
 import { build } from "esbuild";
+import sharp from "sharp";
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { renderCard } from "../src/lib/genuary-card-art";
+import { earnedStamps, sampleStampCard } from "../src/lib/genuary-stamps";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -42,3 +49,11 @@ const html = `<!doctype html>
 `;
 writeFileSync(join(root, "contract/stamp-card.html"), html);
 console.log(`contract/stamp-card.html, ${Buffer.byteLength(html).toLocaleString()} bytes`);
+
+const picture = await sharp(
+    Buffer.from(renderCard({ wallet: "", stamps: earnedStamps(sampleStampCard()) })),
+)
+    .resize(1000, 1000)
+    .png({ palette: true })
+    .toFile(join(root, "public/genuary/stamp-cards.png"));
+console.log(`public/genuary/stamp-cards.png, ${picture.size.toLocaleString()} bytes`);
