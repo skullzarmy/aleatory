@@ -11,7 +11,7 @@ Three parts do it, and the chain settles any disagreement between them.
 |---|---|
 | `contract/stamp_card.py` | The FA2 contract that holds the cards. |
 | `src/lib/genuary-claim-desk.ts` | The site: works out a card from the chain when somebody presses claim, and puts it in line. |
-| `provider/claims.mts` | The minter: takes the line and mints, inside the provider daemon. |
+| `provider/claims.mts` | The minter: takes the line and mints, inside the provider daemon, signing as its agent. |
 
 ## What a card holds
 
@@ -56,18 +56,23 @@ Three hundred cards come to about 65 tez, and 154 if every one were full.
 
 | | |
 |---|---|
-| **Minter** | A key on the provider's machine. Mints a card to a wallet that has none. |
+| **Minter** | The render provider's agent. Mints a card to a wallet that has none. |
 | **Admin** | Names another minter, pauses minting, and hands itself on in two steps. |
 | **Owner** | Holds, moves and sells the card, as with any FA2 token. |
 
 Nobody can change, move or take back a card once it is minted, and the drawing
 program has no setter. A wallet that gives its card away has still had its one.
 
-A leaked minter key can spend the tez in it and mint cards that nobody earned,
-to wallets that have not claimed yet, until the admin pauses the contract or
-names another minter. That is why it is a key of its own with little in it. It is
-separate from the agent for a second reason: an account has one counter, and two
-loops signing with one key knock each other's operations out.
+A leaked agent key can spend the tez in it and mint cards that nobody earned, to
+wallets that have not claimed yet, until the admin pauses the contract or names
+another minter. A new agent for the provider is a new minter here too, with
+`set_minter`, which the admin signs.
+
+**Pieces come first.** The agent publishes pieces and mints cards with one key, and
+an account takes one operation a block, so the two take turns
+(`provider/turns.mts`). Cards wait while any piece is waiting. A piece found while a
+card is on its way waits for that one operation, about a block, which it spends
+being drawn. Minting always leaves the agent 5 tez for pieces.
 
 The provider's machine also holds the event store's token, because the line of
 claims is kept there. That token reaches the draws, the ballots and the blocklist
@@ -98,29 +103,28 @@ second card for a wallet. A crash, a dropped operation or two minters at once en
 in one card.
 
 **Spending has a ceiling.** `ALEA_CARD_DAILY_TEZ` is the most a UTC day may cost, 100
-tez unless set. At the ceiling, or with the minter out of tez, claims wait in line
+tez unless set. At the ceiling, or with the agent short of tez, claims wait in line
 and go out once there is room.
 
 ## Setting it up
 
-The deployer wallet needs about 32 tez: 25 for the minter, 5.2 for the contract and
-the fees. On the machine you deploy from, with the environment the platform
+The deployer wallet needs about 6 tez, 5.2 of them for the contract. On the machine
+you deploy from, with the environment the platform
 contracts were deployed with (`TEZOS_WALLET_PRIV_KEY`, `ALEA_ADMIN_ADDRESS`,
 `ALEA_TREASURY_ADDRESS`, `ALEA_AGENT_ADDRESS`):
 
-1. `TEZOS_RPC=<a mainnet node> npm run provider:setup -- --card-minter` makes the
-   minter key, sends it 25 tez and prints its two lines.
-2. `npm run build:contracts`, then
-   `ALEA_CARD_MINTER_ADDRESS=<its address> npm run deploy -- --network mainnet --only stampCard`
-   originates the contract and writes `stampCard` into
+1. `npm run build:contracts`, then
+   `npm run deploy -- --network mainnet --only stampCard` originates the contract,
+   with the agent as its minter, and writes `stampCard` into
    `contract/deployments/mainnet.json`. Commit that file: the site and the minter
    read the address from it, and claiming stays closed while it is absent.
+2. Before February, send the agent the tez the cards will cost, on top of what it
+   keeps for pieces.
 3. On the provider's machine, update the checkout, add these to its environment and
    restart the daemon:
 
 ```
 NEXT_PUBLIC_TEZOS_NETWORK=mainnet
-ALEA_CARD_MINTER_SK=<the secret from step 1>
 UPSTASH_REDIS_REST_URL=<the site's>
 UPSTASH_REDIS_REST_TOKEN=<the site's>
 ```
@@ -151,5 +155,5 @@ preview.
 
 A claim that cannot go out reports through the heartbeat monitor as down, with the
 reason: too little tez, the daily ceiling, a paused contract, another minter
-named, or a card that keeps failing. Send tez to the minter's address to top it up.
+named, or a card that keeps failing. Send tez to the agent's address to top it up.
 Nothing else needs doing: the line is kept, and the next pass goes on with it.

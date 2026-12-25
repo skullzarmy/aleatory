@@ -3,8 +3,6 @@
  *
  *   npm run provider:setup                  do it
  *   npm run provider:setup -- --dry-run     show what would happen
- *   npm run provider:setup -- --card-minter the same, for the key that mints
- *                                           Genuary 2027 stamp cards
  *
  * Four steps, in this order, because each needs the one before it:
  *
@@ -30,19 +28,14 @@ const DRY_RUN = process.argv.includes("--dry-run");
 const RPC = process.env.TEZOS_RPC || "https://rpc.tzkt.io/shadownet";
 
 /**
- * The key this sets up, and what to send it.
+ * What to send the agent.
  *
- * A reveal costs about 0.0013 tez and a publish about 0.0066, so 5 tez is a few
+ * A reveal costs about 0.0013 tez and a publish about 0.0066, so this is a few
  * hundred pieces. It holds nothing else on purpose: the agent is a hot key in
  * a serverless function, and what it is worth stealing should stay close to
- * the gas it needs. A stamp card costs 0.15 to 0.51 tez, most of it storage, so
- * 25 tez is about a hundred of them.
+ * the gas it needs.
  */
-const CARDS = process.argv.includes("--card-minter");
-const KEY = CARDS
-    ? { env: "ALEA_CARD_MINTER", name: "minter", label: "Minter", fund: 25, low: 5 }
-    : { env: "ALEA_AGENT", name: "agent", label: "Agent ", fund: 5, low: 0.5 };
-const FUND_TEZ = KEY.fund;
+const FUND_TEZ = 5;
 
 const operatorSk = process.env.TEZOS_WALLET_PRIV_KEY;
 if (!operatorSk) {
@@ -59,21 +52,19 @@ const operatorBalance = (await tezos.tz.getBalance(operatorAddress)).toNumber() 
 
 console.log(`\nOperator  ${operatorAddress}  (${operatorBalance.toFixed(3)} tez)`);
 if (operatorBalance < FUND_TEZ + 1) {
-    console.log(
-        `\nNot enough to fund the ${KEY.name} with ${FUND_TEZ} tez and cover the transfer.\n`,
-    );
+    console.log(`\nNot enough to fund an agent with ${FUND_TEZ} tez and cover the transfer.\n`);
     process.exit(1);
 }
 
 // Reuse an existing agent rather than stranding funds in one nobody records.
-const existing = process.env[`${KEY.env}_SK`];
+const existing = process.env.ALEA_AGENT_SK;
 let agentSk: string;
 if (existing) {
     agentSk = existing;
-    console.log(`${KEY.label}    reusing ${KEY.env}_SK from the environment`);
+    console.log("Agent     reusing ALEA_AGENT_SK from the environment");
 } else {
     agentSk = b58Encode(crypto.randomBytes(32), PrefixV2.Ed25519Seed);
-    console.log(`${KEY.label}    generated a new key`);
+    console.log("Agent     generated a new key");
 }
 
 const agent = await InMemorySigner.fromSecretKey(agentSk);
@@ -86,23 +77,18 @@ console.log(
 );
 
 if (agentAddress === operatorAddress) {
-    console.log(`\nThe ${KEY.name} and the operator are the same address. The whole point of the`);
-    console.log("split is that a leaked working key cannot touch the operator's contracts or");
-    console.log("their balance, so the deploy refuses this.\n");
-    process.exit(1);
-}
-if (CARDS && agentAddress === process.env.ALEA_AGENT_ADDRESS) {
-    console.log("\nThe minter and the agent are the same address. An account has one counter,");
-    console.log("and two loops signing with it knock each other's operations out.\n");
+    console.log("\nThe agent and the operator are the same address. The whole point of the");
+    console.log("split is that a leaked agent key cannot touch the provider contract or");
+    console.log("its balance, so the deploy refuses this.\n");
     process.exit(1);
 }
 
-const needsFunding = agentBalance < KEY.low;
+const needsFunding = agentBalance < 0.5;
 const needsReveal = !revealed;
 
 console.log("\nTo do");
-console.log(`  ${needsFunding ? "send" : "skip"}    fund the ${KEY.name} with ${FUND_TEZ} tez`);
-console.log(`  ${needsReveal ? "send" : "skip"}    reveal the ${KEY.name}'s key`);
+console.log(`  ${needsFunding ? "send" : "skip"}    fund the agent with ${FUND_TEZ} tez`);
+console.log(`  ${needsReveal ? "send" : "skip"}    reveal the agent's key`);
 
 if (DRY_RUN) {
     console.log("\nDry run. Nothing sent.\n");
@@ -165,17 +151,10 @@ if (needsReveal) {
     console.log("  revealed");
 }
 
-console.log(`\nThe ${KEY.name} is ready. Put this in .env, and nowhere a browser can read it:\n`);
-console.log(`${KEY.env}_ADDRESS=${agentAddress}`);
-console.log(`${KEY.env}_SK=${agentSk}`);
-if (CARDS) {
-    console.log("\nIt can mint cards the card contract has not minted yet, and nothing else.");
-    console.log("Losing it costs the tez in it and the cards minted before the admin pauses");
-    console.log("the contract or names another minter. The address goes into the deploy, the");
-    console.log("secret onto the provider's machine alone.\n");
-} else {
-    console.log("\nIt signs set_token_metadata and nothing else. It cannot pause a");
-    console.log("generator, move a token, change a price, or touch the provider");
-    console.log("contract's balance. Losing it costs you the gas in it and nothing more.");
-    console.log("Top it up when it runs low; a publish costs about 0.0066 tez.\n");
-}
+console.log("\nThe agent is ready. Put this in .env, and nowhere a browser can read it:\n");
+console.log(`ALEA_AGENT_ADDRESS=${agentAddress}`);
+console.log(`ALEA_AGENT_SK=${agentSk}`);
+console.log("\nIt signs set_token_metadata and nothing else. It cannot pause a");
+console.log("generator, move a token, change a price, or touch the provider");
+console.log("contract's balance. Losing it costs you the gas in it and nothing more.");
+console.log("Top it up when it runs low; a publish costs about 0.0066 tez.\n");

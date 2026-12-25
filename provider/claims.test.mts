@@ -17,12 +17,14 @@ import { resetGenuaryStoreForTesting } from "../src/lib/genuary-store";
 import {
     CARDS_PER_CALL,
     claimPass,
+    KEPT_FOR_PIECES,
     LOST_AFTER,
     Refused,
     type CardChain,
     type ClaimDeps,
     type MintCard,
 } from "./claims.mts";
+import { Turns } from "./turns.mts";
 
 let passed = 0;
 async function test(name: string, fn: () => Promise<void>) {
@@ -136,6 +138,7 @@ function setup(over: Partial<ClaimDeps> = {}) {
             pins.push(claim.wallet);
             return `ipfs://${claim.wallet}`;
         },
+        turn: (sign) => sign(),
         dailyLimit: 100e6,
         log: (m) => void log.push(m),
         ...over,
@@ -144,6 +147,30 @@ function setup(over: Partial<ClaimDeps> = {}) {
 }
 
 const inLine = async () => (await waitingClaims(1000)).total;
+
+const soon = () => new Promise((r) => setTimeout(r, 0));
+
+/** An account: it has one counter, so a second operation beside the first is turned away. */
+class Agent {
+    readonly signed: string[] = [];
+    private busy = false;
+
+    async only<T>(sign: () => Promise<T>): Promise<T> {
+        if (this.busy) throw new Error("counter_in_the_past");
+        this.busy = true;
+        try {
+            return await sign();
+        } finally {
+            this.busy = false;
+        }
+    }
+    sign(name: string) {
+        return this.only(async () => {
+            this.signed.push(name);
+            await new Promise((r) => setTimeout(r, 1));
+        });
+    }
+}
 
 async function main() {
     await test("a claim becomes a card, and leaves the line once it is final", async () => {
@@ -250,7 +277,7 @@ async function main() {
         assert.equal(await inLine(), 0);
     });
 
-    await test("an empty minter keeps every claim, says so, and carries on once funded", async () => {
+    await test("an empty agent keeps every claim, says so, and carries on once funded", async () => {
         const { chain, deps } = setup();
         for (let i = 0; i < 2; i++) await queueClaim(wallet(i), "0a");
         // Short of the storage, then of the last of the fee, for longer than a card may fail.
@@ -361,6 +388,87 @@ async function main() {
             chain.sent.map((s) => s.length),
             [10, 10, 10, 5],
         );
+    });
+
+    await test("minting leaves the agent what it needs to publish pieces", async () => {
+        const { chain, deps } = setup();
+        await queueClaim(wallet(1), "0a");
+        chain.funds = KEPT_FOR_PIECES + PRICE - 1;
+        assert.match((await claimPass(deps)).problem ?? "", /too little tez/);
+        assert.equal(chain.sent.length, 0);
+        chain.funds += 1;
+        assert.equal((await claimPass(deps)).minted, 1);
+    });
+
+    await test("a piece goes straight through while there are no cards", async () => {
+        const turns = new Turns();
+        let signed = false;
+        const piece = turns.forPiece(async () => {
+            signed = true;
+            return "op";
+        });
+        assert.equal(signed, true, "before anything is waited for");
+        assert.equal(await piece, "op");
+        await assert.rejects(
+            turns.forPiece(async () => Promise.reject(new Error("no"))),
+            /no/,
+        );
+    });
+
+    await test("cards wait for every piece in hand, and a piece for one card at most", async () => {
+        const turns = new Turns();
+        const agent = new Agent();
+        const release = turns.hold();
+        const cards = [1, 2].map((i) => turns.forCards(() => agent.sign(`card ${i}`)));
+        await turns.forPiece(() => agent.sign("piece 1"));
+        await turns.forPiece(() => agent.sign("piece 2"));
+        assert.deepEqual(agent.signed, ["piece 1", "piece 2"]);
+        release();
+        release();
+        await soon();
+        assert.deepEqual(agent.signed.slice(2), ["card 1"]);
+        await turns.forPiece(() => agent.sign("piece 3"));
+        await Promise.all(cards);
+        assert.deepEqual(agent.signed.slice(2), ["card 1", "piece 3", "card 2"]);
+    });
+
+    await test("a turn that fails hands the key on", async () => {
+        const turns = new Turns();
+        const agent = new Agent();
+        const fail = async () => Promise.reject(new Error("refused"));
+        const card = turns.forCards(fail);
+        const piece = turns.forPiece(() => agent.sign("piece"));
+        await assert.rejects(card, /refused/);
+        await piece;
+        await assert.rejects(turns.forPiece(fail), /refused/);
+        await turns.forCards(() => agent.sign("card"));
+        assert.deepEqual(agent.signed, ["piece", "card"]);
+    });
+
+    await test("a crowd of claims never makes a piece fail, and gets its cards", async () => {
+        const turns = new Turns();
+        const agent = new Agent();
+        const { chain, deps } = setup({
+            turn: (sign) => turns.forCards(() => agent.only(sign)),
+        });
+        for (let i = 0; i < 25; i++) await queueClaim(wallet(i), "0a");
+        const published: number[] = [];
+        const drop = (async () => {
+            for (let i = 0; i < 40; i++) {
+                await turns.forPiece(() => agent.sign(`piece ${i}`));
+                published.push(i);
+                if (i % 4 === 0) await new Promise((r) => setTimeout(r, 3));
+            }
+        })();
+        for (let turn = 0; turn < 30 && (await inLine()) > 0; turn++) {
+            if ((await claimPass(deps)).minted === 0) chain.bake();
+        }
+        await drop;
+        assert.deepEqual(
+            published,
+            Array.from({ length: 40 }, (_, i) => i),
+        );
+        assert.equal(chain.cards.length, 25);
     });
 
     console.log(`\n${passed} passed`);

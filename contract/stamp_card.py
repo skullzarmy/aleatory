@@ -7,9 +7,10 @@ program that draws them. Both are written once, so a card can be redrawn from
 this contract alone. The `ipfs://` document under `""` is the same picture for
 wallets and marketplaces that read nothing else.
 
-The minter is a hot key on the machine that runs the render provider. It mints
-cards and does nothing else: it cannot move one, mint a second to a wallet,
-unpause, or name another minter. The administrator pauses it and replaces it.
+The minter is the render provider's agent, a hot key on the machine that runs
+it. Here it mints cards and does nothing else: it cannot move one, mint a second
+to a wallet, unpause, or name another minter. The administrator pauses it and
+replaces it.
 Nobody, the administrator included, can change or take a card once it exists.
 """
 

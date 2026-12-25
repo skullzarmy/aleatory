@@ -1,8 +1,7 @@
 /**
  * The stamp card minter: takes claims from the line the site writes and mints
- * each card to the wallet that earned it. It runs inside the daemon, beside the
- * render loop and with a key of its own, because an account has one counter and
- * two loops signing with one key would knock each other's operations out.
+ * each card to the wallet that earned it. It runs inside the daemon and signs
+ * with the agent's key, in the turns the render loop leaves free (`turns.mts`).
  *
  * Every step can be taken twice. The contract mints one card per wallet and
  * fails a call that asks for a second, and a claim is minted when the chain says
@@ -32,6 +31,7 @@ import { feeFor } from "./fees";
 import { buildCardDocument, CARD_IMAGE_SIZE } from "./metadata";
 import { ensureRevealed, pin, pinJson, warmGateway, warmSite } from "./provider.mts";
 import { isStuck, keyFor, recordFailure, recordSuccess } from "./stuck.mts";
+import { agentTurns } from "./turns.mts";
 
 /** Cards in one operation. Ten full ones are under 19 KB of the 32 KB a call may be. */
 export const CARDS_PER_CALL = 10;
@@ -41,6 +41,8 @@ const CLAIMS_PER_TURN = CARDS_PER_CALL * 4;
 export const LOST_AFTER = 10;
 /** Blocks a Tezos head can still replace. */
 export const FINALITY = 2;
+/** Mutez that minting leaves the agent, which is hundreds of pieces published. */
+export const KEPT_FOR_PIECES = 5e6;
 
 /** The chain ran the call and would not have it. Anything else thrown is the road there. */
 export class Refused extends Error {}
@@ -53,7 +55,7 @@ export interface MintCard {
 
 export interface MintQuote {
     readonly mutez: number;
-    /** Signs and injects. `landed` settles once the operation is in a block. */
+    /** Signs and injects. `landed` settles once the operation is in a block, or surely lost. */
     send(): Promise<{ readonly hash: string; readonly landed: Promise<unknown> }>;
 }
 
@@ -88,6 +90,8 @@ export interface ClaimDeps {
     readonly failures: Failures;
     /** Draws and pins a card, and answers where its document is. */
     readonly pin: (claim: Claim) => Promise<string>;
+    /** Runs the signing of one call when the agent's key is free. */
+    readonly turn: <T>(sign: () => Promise<T>) => Promise<T>;
     /** Mutez that minting may cost in one UTC day. */
     readonly dailyLimit: number;
     readonly log: (message: string) => void;
@@ -111,7 +115,7 @@ function standstill(message: string): string | null {
     if (
         /balance_too_low|subtraction_underflow|cannot_pay_storage_fee|empty_implicit/.test(message)
     ) {
-        return "the minter has too little tez";
+        return "the agent has too little tez";
     }
     if (/\bPAUSED\b/.test(message)) return "the card contract is paused";
     if (/NOT_MINTER/.test(message)) return "the contract names another minter";
@@ -215,13 +219,39 @@ async function pinned(
 }
 
 async function mint(
-    { chain, line, failures, dailyLimit, log }: ClaimDeps,
+    deps: ClaimDeps,
     claims: readonly (Claim & { uri: string })[],
 ): Promise<number> {
+    const { chain, line, failures } = deps;
     const quote = await chain.quote(
         claims.map(({ wallet, uri, stamps }) => ({ to: wallet, uri, stamps })),
     );
-    if ((await chain.balance()) < quote.mutez) throw new Refused("balance_too_low");
+    const sent = await deps.turn(() => send(deps, claims, quote));
+    if (sent.length === 0) return 0;
+    const cards = await chain.cardsOf(
+        sent.map((c) => c.wallet),
+        await chain.head(),
+    );
+    let minted = 0;
+    for (const claim of sent) {
+        const tokenId = cards.get(claim.wallet);
+        if (tokenId === undefined) continue;
+        await line.save({ ...claim, status: "minted", tokenId });
+        failures.clear(claim.wallet);
+        minted++;
+    }
+    return minted;
+}
+
+/** Pays for a call, sends it and sees it into a block. Answers the claims that got there. */
+async function send(
+    { chain, line, dailyLimit, log }: ClaimDeps,
+    claims: readonly (Claim & { uri: string })[],
+    quote: MintQuote,
+): Promise<readonly Claim[]> {
+    if ((await chain.balance()) < quote.mutez + KEPT_FOR_PIECES) {
+        throw new Refused("balance_too_low");
+    }
 
     // Counted before it is spent, so a crash in between errs toward stopping.
     const spent = await line.spend(quote.mutez);
@@ -236,32 +266,22 @@ async function mint(
         throw e;
     });
     const sent = claims.map((c): Claim => ({ ...c, status: "sent", opHash: hash, sentLevel }));
-    await Promise.all(sent.map((c) => line.save(c)));
+    // Whatever becomes of the note, the key is not free before the operation has landed.
+    const noted = Promise.all(sent.map((c) => line.save(c)));
+    noted.catch(() => {});
     log(
         `minting ${claims.length} card${claims.length === 1 ? "" : "s"}, ${tez(quote.mutez)}, ${hash}`,
     );
 
-    try {
-        await landed;
-    } catch (e) {
+    const missing = await landed.then(() => null, messageOf);
+    await noted;
+    if (missing !== null) {
         // Sent, and nobody saw it land. The next turns ask the chain, and send
         // it again once it has had its time.
-        log(`  ${hash} not seen in a block yet: ${messageOf(e)}`);
-        return 0;
+        log(`  ${hash} not seen in a block yet: ${missing}`);
+        return [];
     }
-    const cards = await chain.cardsOf(
-        claims.map((c) => c.wallet),
-        await chain.head(),
-    );
-    let minted = 0;
-    for (const claim of sent) {
-        const tokenId = cards.get(claim.wallet);
-        if (tokenId === undefined) continue;
-        await line.save({ ...claim, status: "minted", tokenId });
-        failures.clear(claim.wallet);
-        minted++;
-    }
-    return minted;
+    return sent;
 }
 
 /**
@@ -300,6 +320,7 @@ const LANDING_TIMEOUT_SEC = 90;
 
 interface CardStorage {
     administrator: string;
+    minter: string;
     claimed: {
         getMultipleValues(
             keys: string[],
@@ -312,12 +333,11 @@ interface CardStorage {
 export async function cardChain(
     tezos: TezosToolkit,
     address: string,
-): Promise<CardChain & { readonly administrator: string }> {
+): Promise<CardChain & { readonly administrator: string; readonly minter: string }> {
     const contract = await tezos.contract.at(address);
-    const { claimed, administrator } = await contract.storage<CardStorage>();
-    const minter = await tezos.signer.publicKeyHash();
-    return {
-        administrator,
+    const { claimed, administrator, minter } = await contract.storage<CardStorage>();
+    const agent = await tezos.signer.publicKeyHash();
+    const chain: CardChain = {
         head: async () => (await tezos.rpc.getBlockHeader()).level,
         async cardsOf(wallets, level) {
             const found = await claimed.getMultipleValues([...wallets], level);
@@ -328,7 +348,7 @@ export async function cardChain(
                 }),
             );
         },
-        balance: async () => (await tezos.tz.getBalance(minter)).toNumber(),
+        balance: async () => (await tezos.tz.getBalance(agent)).toNumber(),
         async quote(cards) {
             const call = contract.methodsObject.mint(
                 cards.map(({ to, uri, stamps }) => ({
@@ -352,11 +372,31 @@ export async function cardChain(
                 mutez: fee + estimate.burnFeeMutez,
                 async send() {
                     const op = await call.send({ gasLimit, storageLimit, fee });
-                    return { hash: op.hash, landed: op.confirmation() };
+                    return { hash: op.hash, landed: op.confirmation().catch(() => found(cards)) };
                 },
             };
         },
     };
+
+    return { ...chain, administrator, minter };
+
+    /**
+     * Watches for cards whose operation has not shown up in time. The agent's
+     * key is not free while it can still land, which on a chain that has
+     * stopped is until the chain goes on.
+     */
+    async function found([{ to }]: readonly MintCard[]): Promise<void> {
+        let lostAt: number | null = null;
+        for (;;) {
+            const level = await chain.head().catch(() => null);
+            if (level !== null) {
+                if ((await chain.cardsOf([to], level).catch(() => new Map())).has(to)) return;
+                lostAt ??= level + LOST_AFTER;
+                if (level >= lostAt) throw new Error("not in a block");
+            }
+            await new Promise((r) => setTimeout(r, SETTLING_MS));
+        }
+    }
 }
 
 /** How often to look at an empty line, and after an hour without a claim. */
@@ -396,10 +436,14 @@ async function connect(key: string, log: (message: string) => void): Promise<Cla
     if (((await tezos.rpc.getChainId()) === MAINNET_CHAIN) !== (NETWORK === "mainnet")) {
         throw new Error(`NEXT_PUBLIC_TEZOS_NETWORK is ${NETWORK} and the node is not`);
     }
-    await ensureRevealed(tezos, signer);
+    await agentTurns.forCards(() => ensureRevealed(tezos, signer));
     const chain = await cardChain(tezos, STAMP_CARD_CONTRACT);
+    const agent = await signer.publicKeyHash();
+    if (chain.minter !== agent) {
+        throw new Error(`${STAMP_CARD_CONTRACT} names ${chain.minter} as its minter, not ${agent}`);
+    }
     log(
-        `minting stamp cards from ${STAMP_CARD_CONTRACT} as ${await signer.publicKeyHash()}, line ${getGenuaryStorePrefix()}`,
+        `minting stamp cards from ${STAMP_CARD_CONTRACT} as ${agent}, line ${getGenuaryStorePrefix()}`,
     );
 
     const keyOf = (wallet: string) => keyFor(STAMP_CARD_CONTRACT, wallet);
@@ -417,28 +461,24 @@ async function connect(key: string, log: (message: string) => void): Promise<Cla
             clear: (wallet) => recordSuccess(keyOf(wallet)),
         },
         pin: (claim) => pinCard(claim, chain.administrator),
+        turn: (sign) => agentTurns.forCards(sign),
         dailyLimit: Number(process.env.ALEA_CARD_DAILY_TEZ || DAILY_TEZ) * 1e6,
         log,
     };
 }
 
 /**
- * Starts the minter, or answers null and says why when this machine is not set
- * up to mint cards, which is every provider but the one that has the key.
+ * Starts the minter on the provider that has the line of claims, and answers
+ * null on every other one.
  */
 export function startCardMinter(
     log: (message: string) => void,
     stopping: () => boolean,
 ): CardMinter | null {
-    const key = process.env.ALEA_CARD_MINTER_SK;
-    if (!key) return null;
-    const missing = [
-        !STAMP_CARD_CONTRACT && `stampCard in contract/deployments/${NETWORK}.json`,
-        !isRedisConfigured() && "UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN",
-        !process.env.PINATA_JWT && "PINATA_JWT",
-    ].filter(Boolean);
-    if (missing.length > 0) {
-        log(`! not minting stamp cards, missing: ${missing.join(", ")}`);
+    const key = process.env.ALEA_AGENT_SK;
+    if (!key || !isRedisConfigured()) return null;
+    if (!STAMP_CARD_CONTRACT) {
+        log(`! not minting stamp cards: no stampCard in contract/deployments/${NETWORK}.json`);
         return null;
     }
     // The production site's line, whatever this machine calls itself.

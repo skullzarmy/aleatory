@@ -26,6 +26,7 @@ const AGENT_SK = process.env.ALEA_AGENT_SK || "";
 import { render as renderPiece, renderConfigFromEnv, type RenderResult } from "./render.mts";
 import { buildPieceDocument, cleanTags } from "./metadata";
 import { feeFor } from "./fees";
+import { agentTurns } from "./turns.mts";
 import { parseLibraries, resolveLibraries, type DeclaredLibrary } from "./libraries.mts";
 import { decodeParams, type ParamSpec, type ParamValues } from "../src/lib/params";
 import { MAX_GENERATOR_BYTES } from "../src/lib/plan";
@@ -894,13 +895,15 @@ async function publish(piece: PendingPiece, metadataUri: string): Promise<string
     const BYTES = 400;
     const fee = feeFor({ gas: GAS_LIMIT, bytes: BYTES });
 
-    const op = await call.send({ gasLimit: GAS_LIMIT, storageLimit: 300, fee });
+    return agentTurns.forPiece(async () => {
+        const op = await call.send({ gasLimit: GAS_LIMIT, storageLimit: 300, fee });
 
-    // Read before the confirmation, so a process that dies here can tell
-    // "already sent" from "never sent".
-    const hash = op.hash;
-    await op.confirmation();
-    return hash;
+        // Read before the confirmation, so a process that dies here can tell
+        // "already sent" from "never sent".
+        const hash = op.hash;
+        await op.confirmation();
+        return hash;
+    });
 }
 
 /**

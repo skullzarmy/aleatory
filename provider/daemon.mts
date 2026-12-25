@@ -29,6 +29,7 @@ const {
 const { renderConfigFromEnv } = await import("./render.mts");
 const { heartbeat } = await import("./heartbeat.ts");
 const { startCardMinter } = await import("./claims.mts");
+const { agentTurns } = await import("./turns.mts");
 const {
     keyFor,
     isStuck,
@@ -91,7 +92,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
     });
 }
 
-/** The Genuary stamp card minter, on the one machine that holds its key. */
+/** The Genuary stamp card minter, on the provider that has the line of claims. */
 const cards = startCardMinter(log, () => stopping);
 
 /**
@@ -299,62 +300,71 @@ while (!stopping) {
                     return true;
                 });
 
-                // Prepare up to PREPARE_CONCURRENCY pieces ahead while the previous
-                // one waits on its block confirmation. Publishing stays one at a
-                // time on the agent's single counter.
-                const inFlight = new Map<number, Promise<Awaited<ReturnType<typeof prepare>>>>();
-                let nextToPrepare = 0;
+                // Stamp cards wait until these are published.
+                const release = agentTurns.hold();
+                try {
+                    // Prepare up to PREPARE_CONCURRENCY pieces ahead while the previous
+                    // one waits on its block confirmation. Publishing stays one at a
+                    // time on the agent's single counter.
+                    const inFlight = new Map<
+                        number,
+                        Promise<Awaited<ReturnType<typeof prepare>>>
+                    >();
+                    let nextToPrepare = 0;
 
-                function fillPipeline() {
-                    while (
-                        !stopping &&
-                        inFlight.size < PREPARE_CONCURRENCY &&
-                        nextToPrepare < queue.length
-                    ) {
-                        const idx = nextToPrepare++;
-                        const piece = queue[idx];
-                        log(`rendering ${piece.generator} #${piece.tokenId}`);
-                        // Before the work, not only after it: a capture that takes
-                        // twenty seconds is progress and should sound like it.
-                        beat({ status: "up", msg: `rendering #${piece.tokenId}` });
-                        const p = prepare(piece);
-                        // Suppress unhandledRejection while waiting for the commit
-                        // loop to reach this index; the await below handles it.
-                        p.catch(() => {});
-                        inFlight.set(idx, p);
-                    }
-                }
-
-                fillPipeline();
-                for (let i = 0; i < queue.length; i++) {
-                    const task = inFlight.get(i);
-                    if (!task) break;
-                    inFlight.delete(i);
-                    const piece = queue[i];
-                    const key = keyFor(piece.generator, piece.tokenId);
-                    try {
-                        const prepared = await task;
-                        fillPipeline();
-                        const hash = await commit(piece, prepared);
-                        published++;
-                        recordSuccess(key);
-                        log(`  published ${hash}`);
-                        beat({ status: "up", msg: `published #${piece.tokenId}` });
-                    } catch (e) {
-                        fillPipeline();
-                        // One bad piece must not stop the queue. It stays pending
-                        // and the next pass tries again, up to the cap.
-                        failed++;
-                        const message = e instanceof Error ? e.message : String(e);
-                        const { attempts, justStuck } = recordFailure(key, message);
-                        log(`  FAILED (${attempts}/${STUCK_AFTER}): ${message}`);
-                        if (justStuck) {
-                            log(
-                                `  ${piece.generator} #${piece.tokenId} has failed ${STUCK_AFTER} times ` +
-                                    "in a row. Skipping for an hour; provider:retry fixes it sooner.",
-                            );
+                    function fillPipeline() {
+                        while (
+                            !stopping &&
+                            inFlight.size < PREPARE_CONCURRENCY &&
+                            nextToPrepare < queue.length
+                        ) {
+                            const idx = nextToPrepare++;
+                            const piece = queue[idx];
+                            log(`rendering ${piece.generator} #${piece.tokenId}`);
+                            // Before the work, not only after it: a capture that takes
+                            // twenty seconds is progress and should sound like it.
+                            beat({ status: "up", msg: `rendering #${piece.tokenId}` });
+                            const p = prepare(piece);
+                            // Suppress unhandledRejection while waiting for the commit
+                            // loop to reach this index; the await below handles it.
+                            p.catch(() => {});
+                            inFlight.set(idx, p);
                         }
                     }
+
+                    fillPipeline();
+                    for (let i = 0; i < queue.length; i++) {
+                        const task = inFlight.get(i);
+                        if (!task) break;
+                        inFlight.delete(i);
+                        const piece = queue[i];
+                        const key = keyFor(piece.generator, piece.tokenId);
+                        try {
+                            const prepared = await task;
+                            fillPipeline();
+                            const hash = await commit(piece, prepared);
+                            published++;
+                            recordSuccess(key);
+                            log(`  published ${hash}`);
+                            beat({ status: "up", msg: `published #${piece.tokenId}` });
+                        } catch (e) {
+                            fillPipeline();
+                            // One bad piece must not stop the queue. It stays pending
+                            // and the next pass tries again, up to the cap.
+                            failed++;
+                            const message = e instanceof Error ? e.message : String(e);
+                            const { attempts, justStuck } = recordFailure(key, message);
+                            log(`  FAILED (${attempts}/${STUCK_AFTER}): ${message}`);
+                            if (justStuck) {
+                                log(
+                                    `  ${piece.generator} #${piece.tokenId} has failed ${STUCK_AFTER} times ` +
+                                        "in a row. Skipping for an hour; provider:retry fixes it sooner.",
+                                );
+                            }
+                        }
+                    }
+                } finally {
+                    release();
                 }
             }
         }

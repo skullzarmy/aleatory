@@ -19,9 +19,8 @@
  *   ALEA_ADMIN_ADDRESS        administrator of resolver/factory/marketplace
  *                             (default: the deployer)
  *   ALEA_TREASURY_ADDRESS     where marketplace fees sweep to
- *   ALEA_AGENT_ADDRESS        our render daemon's signing key
- *   ALEA_CARD_MINTER_ADDRESS  the key that mints claimed stamp cards, for
- *                             --only stampCard alone
+ *   ALEA_AGENT_ADDRESS        our render daemon's signing key, which also mints
+ *                             the stamp cards
  *   ALEA_MARKET_FEE_BPS       secondary fee, basis points (default 250 = 2.5%)
  *   ALEA_DEPLOY_PRICE_MUTEZ   factory deploy fee (default 0)
  *
@@ -242,17 +241,15 @@ async function ensureRevealed(tezos: TezosToolkit, signer: InMemorySigner) {
  * Nothing here is defaulted, because a default collapses two roles into one key
  * and a leak of the hot one then takes everything.
  */
-function roles(): { admin: string; treasury: string; agent: string; cardMinter: string } {
+function roles(): { admin: string; treasury: string; agent: string } {
     const admin = process.env.ALEA_ADMIN_ADDRESS || "";
     const treasury = process.env.ALEA_TREASURY_ADDRESS || "";
     const agent = process.env.ALEA_AGENT_ADDRESS || "";
-    const cardMinter = process.env.ALEA_CARD_MINTER_ADDRESS || "";
 
     for (const [name, value] of [
         ["ALEA_ADMIN_ADDRESS", admin],
         ["ALEA_TREASURY_ADDRESS", treasury],
         ["ALEA_AGENT_ADDRESS", agent],
-        ...(onlyArg === "stampCard" ? [["ALEA_CARD_MINTER_ADDRESS", cardMinter] as const] : []),
     ] as const) {
         if (!value) {
             console.error(`\n✗ REFUSING: ${name} is not set.`);
@@ -278,27 +275,11 @@ function roles(): { admin: string; treasury: string; agent: string; cardMinter: 
             "ALEA_AGENT_ADDRESS",
             "The agent is a hot key in a server environment. Fees must not land where a leak reaches them.",
         ],
-        [
-            "ALEA_CARD_MINTER_ADDRESS",
-            "ALEA_ADMIN_ADDRESS",
-            "The minter signs from a server. The admin is who revokes it.",
-        ],
-        [
-            "ALEA_CARD_MINTER_ADDRESS",
-            "ALEA_TREASURY_ADDRESS",
-            "The minter is a hot key in a server environment. Fees must not land where a leak reaches them.",
-        ],
-        [
-            "ALEA_CARD_MINTER_ADDRESS",
-            "ALEA_AGENT_ADDRESS",
-            "Both sign from the provider at once. An account has one counter, so their operations would knock each other out.",
-        ],
     ] as const) {
         const values: Record<string, string> = {
             ALEA_ADMIN_ADDRESS: admin,
             ALEA_TREASURY_ADDRESS: treasury,
             ALEA_AGENT_ADDRESS: agent,
-            ALEA_CARD_MINTER_ADDRESS: cardMinter,
         };
         if (values[a] === values[b]) {
             console.error(`\n✗ REFUSING: ${a} and ${b} are the same address.`);
@@ -307,11 +288,11 @@ function roles(): { admin: string; treasury: string; agent: string; cardMinter: 
         }
     }
 
-    return { admin, treasury, agent, cardMinter };
+    return { admin, treasury, agent };
 }
 
 async function main() {
-    const { admin, treasury, agent, cardMinter } = roles();
+    const { admin, treasury, agent } = roles();
 
     const secretKey = process.env.TEZOS_WALLET_PRIV_KEY;
     if (!secretKey || !/^(edsk|spsk|p2sk)/.test(secretKey)) {
@@ -329,7 +310,6 @@ async function main() {
         ["ALEA_ADMIN_ADDRESS", admin],
         ["ALEA_TREASURY_ADDRESS", treasury],
         ["ALEA_AGENT_ADDRESS", agent],
-        ["ALEA_CARD_MINTER_ADDRESS", cardMinter],
     ] as const) {
         if (address === deployer) {
             console.error(`\n✗ REFUSING: ${name} is the deployer key (${deployer}).`);
@@ -362,7 +342,6 @@ async function main() {
     console.log(`  admin     ${admin}`);
     console.log(`  treasury  ${treasury}`);
     console.log(`  agent     ${agent}`);
-    if (onlyArg === "stampCard") console.log(`  minter    ${cardMinter}`);
     console.log(`  fee       ${feeBps} bps      deploy price ${deployPrice} mutez`);
     if (DRY_RUN) console.log(`  DRY RUN, estimating only, nothing will be injected`);
 
@@ -450,7 +429,7 @@ async function main() {
                 return {
                     administrator: admin,
                     proposed_admin: null,
-                    minter: cardMinter,
+                    minter: agent,
                     paused: false,
                     code: stampCardCode(),
                     claimed: new MichelsonMap(),
