@@ -96,13 +96,15 @@ and go out once there is room.
 
 ## Setting it up
 
-Two keys are yours: the deployer wallet and the admin address the platform
-contracts already use. On the machine you deploy from:
+The deployer wallet needs about 32 tez: 25 for the minter, 5.2 for the contract and
+the fees. On the machine you deploy from, with the environment the platform
+contracts were deployed with (`TEZOS_WALLET_PRIV_KEY`, `ALEA_ADMIN_ADDRESS`,
+`ALEA_TREASURY_ADDRESS`, `ALEA_AGENT_ADDRESS`):
 
 1. `TEZOS_RPC=<a mainnet node> npm run provider:setup -- --card-minter` makes the
-   minter key, sends it 25 tez from `TEZOS_WALLET_PRIV_KEY` and prints its two
-   lines.
-2. `ALEA_CARD_MINTER_ADDRESS=<its address> npm run deploy -- --network mainnet --only stampCard`
+   minter key, sends it 25 tez and prints its two lines.
+2. `npm run build:contracts`, then
+   `ALEA_CARD_MINTER_ADDRESS=<its address> npm run deploy -- --network mainnet --only stampCard`
    originates the contract and writes `stampCard` into
    `contract/deployments/mainnet.json`. Commit that file: the site and the minter
    read the address from it, and claiming stays closed while it is absent.
