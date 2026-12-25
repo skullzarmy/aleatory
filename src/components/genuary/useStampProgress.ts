@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { StampProgress } from "@/lib/genuary-stamps";
+import type { StampProgress } from "@/lib/genuary-stamp-progress";
 
 /** The days a wallet's stamp card holds, or null until they are known. */
 export function useStampProgress(wallet: string | null): StampProgress | null {

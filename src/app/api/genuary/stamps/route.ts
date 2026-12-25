@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readStampCard } from "@/lib/genuary-stamp-card";
-import { stampProgress } from "@/lib/genuary-stamps";
+import { stampProgress } from "@/lib/genuary-stamp-progress";
 import { isAddress } from "@/lib/tzkt";
 
 export const dynamic = "force-dynamic";

@@ -13,7 +13,7 @@ import {
     genuaryRulesLinks,
     isGenuaryRulesPath,
 } from "@/lib/genuary-nav";
-import { daysStamped } from "@/lib/genuary-stamps";
+import { daysStamped } from "@/lib/genuary-stamp-progress";
 import { useStampProgress } from "./useStampProgress";
 
 const SCROLL_ROW =

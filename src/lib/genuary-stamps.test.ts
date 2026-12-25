@@ -13,14 +13,8 @@ import {
     type CollectRow,
     type LedgerSource,
 } from "./genuary-stamp-ledger";
-import {
-    daysStamped,
-    sampleStampCard,
-    stampCard,
-    stampGoals,
-    stampProgress,
-    type StampEntry,
-} from "./genuary-stamps";
+import { daysStamped, stampProgress } from "./genuary-stamp-progress";
+import { sampleStampCard, stampCard, stampGoals, type StampEntry } from "./genuary-stamps";
 import { resetGenuaryStoreForTesting } from "./genuary-store";
 
 const ALICE = "tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb";

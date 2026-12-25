@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useWallet } from "@/context/WalletContext";
 import { GENUARY_DAYS } from "@/lib/genuary";
-import { daysStamped } from "@/lib/genuary-stamps";
+import { daysStamped } from "@/lib/genuary-stamp-progress";
 import { StampArt } from "./StampArt";
 import { useStampProgress } from "./useStampProgress";
 
