@@ -34,6 +34,7 @@ Downloadable starting points, and the local loop, are in
 |---|---|
 | [provider.md](provider.md) | Running a render provider: what you earn, how artists find you, getting listed, and the four ways it stops working quietly. |
 | [deploying.md](deploying.md) | Standing up an instance: contracts, the site, the daemon, and keeping it running. |
+| [stamp-card.md](stamp-card.md) | The Genuary 2027 stamp card as a collectible: the contract, the claim, what it costs, and setting up the key that mints. |
 | [identity.md](identity.md) | How an address becomes a name, a face and a profile, and why we are never the authority behind any of it. |
 
 ## Directory READMEs
