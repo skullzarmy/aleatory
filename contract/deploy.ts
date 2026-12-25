@@ -4,12 +4,15 @@
  *
  *   python3 contract/build.py
  *   npx tsx contract/deploy.ts [--dry-run] [--network shadownet|mainnet]
- *                              [--only resolver|provider|registry|factory|marketplace]
+ *                              [--only resolver|provider|registry|factory|marketplace|stampCard]
  *
  * Order matters: the factory needs the resolver's address, so the resolver
  * goes first. Everything else is independent. Addresses are written to
  * `contract/deployments/<network>.json` and reused on later runs, so a
  * partial deploy resumes where it stopped.
+ *
+ * `stampCard`, the Genuary 2027 collectible, is not part of the platform and
+ * deploys only when it is named.
  *
  * Env:
  *   TEZOS_WALLET_PRIV_KEY     deployer (signs + pays)
@@ -17,6 +20,8 @@
  *                             (default: the deployer)
  *   ALEA_TREASURY_ADDRESS     where marketplace fees sweep to
  *   ALEA_AGENT_ADDRESS        our render daemon's signing key
+ *   ALEA_CARD_MINTER_ADDRESS  the key that mints claimed stamp cards, for
+ *                             --only stampCard alone
  *   ALEA_MARKET_FEE_BPS       secondary fee, basis points (default 250 = 2.5%)
  *   ALEA_DEPLOY_PRICE_MUTEZ   factory deploy fee (default 0)
  *
@@ -51,6 +56,10 @@ const DEFAULT_RPC: Record<string, string> = {
     mainnet: "https://rpc.tzkt.io/mainnet",
 };
 const TZKT: Record<string, string> = { shadownet: "shadownet.tzkt.io", mainnet: "tzkt.io" };
+const SITE_URL: Record<string, string> = {
+    shadownet: "https://shadownet.aleatory.art",
+    mainnet: "https://aleatory.art",
+};
 const RPC_URL = process.env.TEZOS_RPC || DEFAULT_RPC[NETWORK];
 
 /** Tezos caps a single operation at 32,768 bytes, code included. */
@@ -102,7 +111,8 @@ function fallbackLimits(limits: ChainLimits) {
     };
 }
 
-type Name = "resolver" | "provider" | "registry" | "factory" | "marketplace" | "router";
+type Name =
+    "resolver" | "provider" | "registry" | "factory" | "marketplace" | "router" | "stampCard";
 
 const CONTRACT_DIR: Record<Name, string> = {
     resolver: "AleatoryResolver",
@@ -111,10 +121,13 @@ const CONTRACT_DIR: Record<Name, string> = {
     router: "AleatoryRouter",
     factory: "AleatoryFactory",
     marketplace: "AleatoryMarketplace",
+    stampCard: "AleatoryStampCard",
 };
 
 /** The factory needs the resolver, and the router names everything else. */
 const ORDER: Name[] = ["resolver", "provider", "registry", "marketplace", "factory", "router"];
+/** Deployed when named by `--only`, and left out of a platform deploy. */
+const ON_REQUEST: Name[] = ["stampCard"];
 
 function loadCode(name: Name): unknown {
     const p = resolve(BUILD_DIR, CONTRACT_DIR[name], "step_001_cont_0_contract.json");
@@ -143,6 +156,11 @@ function meta(name: string, description: string, extra: Record<string, unknown> 
         interfaces: ["TZIP-012", "TZIP-016"],
         ...extra,
     });
+}
+
+/** The program that draws a stamp card, as `npm run build:stamp-card` wrote it. */
+function stampCardCode(): string {
+    return readFileSync(resolve(__dirname, "stamp-card.html")).toString("hex");
 }
 
 /**
@@ -224,15 +242,17 @@ async function ensureRevealed(tezos: TezosToolkit, signer: InMemorySigner) {
  * Nothing here is defaulted, because a default collapses two roles into one key
  * and a leak of the hot one then takes everything.
  */
-function roles(): { admin: string; treasury: string; agent: string } {
+function roles(): { admin: string; treasury: string; agent: string; cardMinter: string } {
     const admin = process.env.ALEA_ADMIN_ADDRESS || "";
     const treasury = process.env.ALEA_TREASURY_ADDRESS || "";
     const agent = process.env.ALEA_AGENT_ADDRESS || "";
+    const cardMinter = process.env.ALEA_CARD_MINTER_ADDRESS || "";
 
     for (const [name, value] of [
         ["ALEA_ADMIN_ADDRESS", admin],
         ["ALEA_TREASURY_ADDRESS", treasury],
         ["ALEA_AGENT_ADDRESS", agent],
+        ...(onlyArg === "stampCard" ? [["ALEA_CARD_MINTER_ADDRESS", cardMinter] as const] : []),
     ] as const) {
         if (!value) {
             console.error(`\n✗ REFUSING: ${name} is not set.`);
@@ -258,11 +278,27 @@ function roles(): { admin: string; treasury: string; agent: string } {
             "ALEA_AGENT_ADDRESS",
             "The agent is a hot key in a server environment. Fees must not land where a leak reaches them.",
         ],
+        [
+            "ALEA_CARD_MINTER_ADDRESS",
+            "ALEA_ADMIN_ADDRESS",
+            "The minter signs from a server. The admin is who revokes it.",
+        ],
+        [
+            "ALEA_CARD_MINTER_ADDRESS",
+            "ALEA_TREASURY_ADDRESS",
+            "The minter is a hot key in a server environment. Fees must not land where a leak reaches them.",
+        ],
+        [
+            "ALEA_CARD_MINTER_ADDRESS",
+            "ALEA_AGENT_ADDRESS",
+            "Both sign from the provider at once. An account has one counter, so their operations would knock each other out.",
+        ],
     ] as const) {
         const values: Record<string, string> = {
             ALEA_ADMIN_ADDRESS: admin,
             ALEA_TREASURY_ADDRESS: treasury,
             ALEA_AGENT_ADDRESS: agent,
+            ALEA_CARD_MINTER_ADDRESS: cardMinter,
         };
         if (values[a] === values[b]) {
             console.error(`\n✗ REFUSING: ${a} and ${b} are the same address.`);
@@ -271,11 +307,11 @@ function roles(): { admin: string; treasury: string; agent: string } {
         }
     }
 
-    return { admin, treasury, agent };
+    return { admin, treasury, agent, cardMinter };
 }
 
 async function main() {
-    const { admin, treasury, agent } = roles();
+    const { admin, treasury, agent, cardMinter } = roles();
 
     const secretKey = process.env.TEZOS_WALLET_PRIV_KEY;
     if (!secretKey || !/^(edsk|spsk|p2sk)/.test(secretKey)) {
@@ -293,6 +329,7 @@ async function main() {
         ["ALEA_ADMIN_ADDRESS", admin],
         ["ALEA_TREASURY_ADDRESS", treasury],
         ["ALEA_AGENT_ADDRESS", agent],
+        ["ALEA_CARD_MINTER_ADDRESS", cardMinter],
     ] as const) {
         if (address === deployer) {
             console.error(`\n✗ REFUSING: ${name} is the deployer key (${deployer}).`);
@@ -325,14 +362,15 @@ async function main() {
     console.log(`  admin     ${admin}`);
     console.log(`  treasury  ${treasury}`);
     console.log(`  agent     ${agent}`);
+    if (onlyArg === "stampCard") console.log(`  minter    ${cardMinter}`);
     console.log(`  fee       ${feeBps} bps      deploy price ${deployPrice} mutez`);
     if (DRY_RUN) console.log(`  DRY RUN, estimating only, nothing will be injected`);
 
     const deployed = readDeployments();
     const targets = onlyArg ? [onlyArg as Name] : ORDER;
     for (const t of targets) {
-        if (!ORDER.includes(t)) {
-            console.error(`Unknown --only "${t}". One of: ${ORDER.join(", ")}`);
+        if (![...ORDER, ...ON_REQUEST].includes(t)) {
+            console.error(`Unknown --only "${t}". One of: ${[...ORDER, ...ON_REQUEST].join(", ")}`);
             process.exit(1);
         }
     }
@@ -407,6 +445,28 @@ async function main() {
                     next_collection_id: 0,
                 };
             }
+
+            case "stampCard":
+                return {
+                    administrator: admin,
+                    proposed_admin: null,
+                    minter: cardMinter,
+                    paused: false,
+                    code: stampCardCode(),
+                    claimed: new MichelsonMap(),
+                    ledger: new MichelsonMap(),
+                    operators: new MichelsonMap(),
+                    token_metadata: new MichelsonMap(),
+                    next_token_id: 0,
+                    metadata: meta(
+                        "Genuary 2027 Stamp Cards",
+                        "31 days, two stamps a day: one for making, one for collecting. Each card belongs to the wallet that earned it, and every stamp is drawn from the piece behind it. The stamps are in each token's aleatory:stamps, and this contract's code draws them.",
+                        {
+                            homepage: `${SITE_URL[NETWORK]}/genuary/stamps`,
+                            interfaces: ["TZIP-012", "TZIP-016", "TZIP-021"],
+                        },
+                    ),
+                };
         }
     };
 

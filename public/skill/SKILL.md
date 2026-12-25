@@ -41,7 +41,7 @@ the operator is responsible for.
 Three parties, and only the first is required for a piece to exist.
 
 - **The chain** holds the generator, the edition, the royalties and every
-  token. Seven contracts, and the artist holds every authority over their own
+  token. Eight contracts, and the artist holds every authority over their own
   collection.
 - **A render provider** draws each minted piece once and writes the image to
   the token. An artist picks one per collection and can switch. Anyone can run
