@@ -15,7 +15,13 @@ export async function GET(request: Request) {
         const { card, degraded } = await readStampCard(wallet);
         return NextResponse.json(
             { ...stampProgress(card), degraded },
-            { headers: { "Cache-Control": "public, max-age=30, s-maxage=30" } },
+            {
+                headers: {
+                    "Cache-Control": "public, max-age=30, s-maxage=30",
+                    // The CDN keys on the path alone unless told that the query names the wallet.
+                    "Netlify-Vary": "query",
+                },
+            },
         );
     } catch {
         return NextResponse.json({ error: "The card is out of reach right now." }, { status: 503 });

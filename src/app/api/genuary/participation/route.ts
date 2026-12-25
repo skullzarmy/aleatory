@@ -46,6 +46,12 @@ export async function GET(request: Request) {
 
     return NextResponse.json(
         { ok: true, data },
-        { headers: { "Cache-Control": "public, max-age=30, s-maxage=30" } },
+        {
+            headers: {
+                "Cache-Control": "public, max-age=30, s-maxage=30",
+                // The CDN keys on the path alone unless told that the query names the wallet.
+                "Netlify-Vary": "query",
+            },
+        },
     );
 }
