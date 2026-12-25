@@ -61,7 +61,8 @@ export function CupMintLine({
         <div className="flex items-start gap-2.5 rounded-md border border-genuary/40 bg-genuary-soft px-3 py-2.5 text-genuary-soft-foreground">
             <Trophy className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <div className="min-w-0 space-y-0.5">
-                <p className="text-sm font-semibold">
+                {/* Two lines from the start, so the mint button below holds still when the place lands. */}
+                <p className="min-h-[2lh] text-sm font-semibold">
                     {line ?? "Minting this counts toward the Collector's Cup."}
                 </p>
                 <p className="text-xs">
