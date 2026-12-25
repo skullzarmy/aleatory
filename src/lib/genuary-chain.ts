@@ -3,6 +3,7 @@
  * cutoff-block historical metadata/collaborators, and cutoff blocks.
  * Wrapped in `cacheWrap` so public pages stay fast and resilient.
  */
+import { finishAfterResponse } from "./after-response";
 import { BLOCKED_GENERATORS } from "./blocklist";
 import { cacheWrap, peekCache } from "./cache";
 import { tzktApi } from "./config";
@@ -52,6 +53,16 @@ export interface GenuaryCatalogSnapshot {
 }
 
 const CONCURRENCY = 6;
+/** Addresses named in one TzKT query. */
+export const CHUNK_SIZE = 40;
+
+export function chunkArray<T>(items: readonly T[], size: number): T[][] {
+    const out: T[][] = [];
+    for (let i = 0; i < items.length; i += size) {
+        out.push(items.slice(i, i + size));
+    }
+    return out;
+}
 
 export async function runPool<T, R>(
     items: readonly T[],
@@ -426,6 +437,7 @@ export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
                 redisTtlSec: 3_600,
                 // A scan that lost a factory's generator list must not be served as the event's entries.
                 staleOk: (data) => !data.partial,
+                keepAlive: finishAfterResponse,
             },
         ),
     ]);

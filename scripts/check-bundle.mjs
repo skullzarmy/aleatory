@@ -1,8 +1,9 @@
 /**
- * Checks the client JS of the built landing routes, `/`, `/genuary` and
- * `/genuary/cup`, against the 130 KB gzipped budget and ensures wallet/chain
- * SDKs (octez.connect, Taquito, Upstash Redis), the lazy IsolateFrame and the
- * browser copy of Node's crypto stay out of what they load first.
+ * Checks the client JS of the built landing routes (`/`, `/genuary`,
+ * `/genuary/cup` and the shared stamp card and Wrapped pages) against the
+ * 130 KB gzipped budget and ensures wallet/chain SDKs (octez.connect, Taquito,
+ * Upstash Redis), the lazy IsolateFrame and the browser copy of Node's crypto
+ * stay out of what they load first.
  *
  * Run after `npm run build`: node scripts/check-bundle.mjs
  */
@@ -15,6 +16,8 @@ const ROUTES = [
     { name: "Home (/)", page: "page" },
     { name: "Genuary (/genuary)", page: "genuary/page" },
     { name: "Collector's Cup (/genuary/cup)", page: "genuary/cup/page" },
+    { name: "Stamp card (/genuary/stamps/…)", page: "genuary/stamps/[address]/page" },
+    { name: "Wrapped (/genuary/wrapped/…)", page: "genuary/wrapped/[address]/page" },
 ];
 const manifestPath = (page) =>
     join(process.cwd(), `.next/server/app/${page}_client-reference-manifest.js`);

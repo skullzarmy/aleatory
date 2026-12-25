@@ -13,11 +13,9 @@
  * record, and a generator's mark moves only after its rows are saved. Raising
  * `VERSION` rebuilds everything from the first block of the event.
  */
-import { fetchGenuaryEntries } from "./genuary-chain";
+import { CHUNK_SIZE, chunkArray, fetchGenuaryEntries } from "./genuary-chain";
 import {
-    CHUNK_SIZE,
-    chunkArray,
-    cupRead,
+    fetchFinalizedLevel,
     fetchPaginatedEvents,
     fetchTransactionsByIds,
     type TzktEventRow,
@@ -49,8 +47,6 @@ export interface CollectRow extends Collect {
 
 const VERSION = 1;
 const REFRESH_SECONDS = 120;
-/** Blocks a Tezos head can still replace. */
-const FINALITY = 2;
 
 function keyOf(windowStartIso: string, rest: string): string {
     return `${getGenuaryStorePrefix()}stamps:v${VERSION}:${windowStartIso.slice(0, 10)}:${rest}`;
@@ -142,13 +138,7 @@ const chainSource: LedgerSource = {
         return (await fetchGenuaryEntries()).entries.map((e) => e.address);
     },
 
-    async finalizedLevel() {
-        const head = await cupRead<{ level?: number }>("/v1/head");
-        if (typeof head.level !== "number") {
-            throw new StoreUnavailableError("TzKT sent no head level");
-        }
-        return head.level - FINALITY;
-    },
+    finalizedLevel: fetchFinalizedLevel,
 
     async collects(generators, afterLevel, toLevel) {
         const windowStartIso = getGenuaryWindowStartIso();
@@ -189,7 +179,7 @@ const chainSource: LedgerSource = {
         const found = [
             ...mints.map((ev) => ({ ev, generator: text(ev.contract?.address) })),
             ...sales.map((ev) => ({ ev, generator: text(ev.payload?.collection) })),
-        ].sort((a, b) => a.ev.level - b.ev.level || (a.ev.id ?? 0) - (b.ev.id ?? 0));
+        ].sort((a, b) => a.ev.level - b.ev.level || a.ev.id - b.ev.id);
         const txOf = ({ ev, generator }: { ev: TzktEventRow; generator: string }) =>
             mintTx.get(`${generator}:${ev.payload?.token_id}`);
         const transactions = await fetchTransactionsByIds(found.flatMap((f) => txOf(f) ?? []));
