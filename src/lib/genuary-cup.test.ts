@@ -35,7 +35,13 @@ import {
     type CupGeneratorInput,
     type CupRawTransaction,
 } from "./genuary-cup-core.mjs";
-import { cupRace, getCupWindowDates, isCupVisible, isRulesVisible } from "./genuary-cup-visibility";
+import {
+    cupRace,
+    getCupWindowDates,
+    isCupVisible,
+    isRulesVisible,
+    isWrappedOpen,
+} from "./genuary-cup-visibility";
 import { appendAuditLog, getPublicChangesLog, resetGenuaryStoreForTesting } from "./genuary-store";
 import { shortAddress } from "./utils";
 
@@ -1500,6 +1506,33 @@ async function run() {
             closingIdx > 0 && stripIdx > closingIdx && gridIdx > stripIdx,
             "CollectorsCupStrip must appear directly under GenuaryTodayCard / GenuaryClosingCard and above LiveDayGrid",
         );
+    });
+
+    await test("Wrapped opens when the month is over, in a rehearsal too", () => {
+        const names = [
+            "NEXT_PUBLIC_TEZOS_NETWORK",
+            "GENUARY_DEPLOY_CONTEXT",
+            "GENUARY_REHEARSAL_START",
+            "GENUARY_REHEARSAL_DATE",
+        ] as const;
+        const before = names.map((name) => process.env[name]);
+        try {
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
+            process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";
+            process.env.GENUARY_REHEARSAL_START = "2026-11-26";
+            const at = (iso: string) => {
+                process.env.GENUARY_REHEARSAL_DATE = iso;
+                return isWrappedOpen();
+            };
+            assert.equal(at("2026-11-26T00:00:00Z"), false);
+            assert.equal(at("2026-12-26T23:59:59Z"), false);
+            assert.equal(at("2026-12-27T00:00:00Z"), true);
+        } finally {
+            names.forEach((name, i) => {
+                if (before[i] === undefined) delete process.env[name];
+                else process.env[name] = before[i];
+            });
+        }
     });
 
     await test("GenuaryCupRulesPage renders all 12 official rule headings, section 9.2 next-wallet clause, and updated /genuary/cup copy", async () => {

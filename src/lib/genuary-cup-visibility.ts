@@ -47,10 +47,10 @@ export function isRulesVisible(): boolean {
     return GENUARY.showRules || getGenuaryRehearsalInfo().active;
 }
 
-/** The month is over, so every wallet's Wrapped can be read. A rehearsal shows it early. */
+/** The month is over, so every wallet's Wrapped can be read. A rehearsal waits for its own end. */
 export function isWrappedOpen(): boolean {
     const clock = getGenuaryClockState(getGenuaryNow().getTime(), getGenuaryWindowStartIso());
-    return clock.phase === "after" || getGenuaryRehearsalInfo().active;
+    return clock.phase === "after";
 }
 
 /** Formats an ISO timestamp as a plain UTC date like `January 1, 2027`. */

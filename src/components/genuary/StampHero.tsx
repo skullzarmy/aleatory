@@ -50,7 +50,7 @@ function Moves({
     moves: StampMoves;
 }) {
     const studio = `/studio/new?genuary=${String(today).padStart(2, "0")}`;
-    const stamped = card.days[today - 1]?.collected;
+    const { collected: stamped, made } = card.days[today - 1] ?? {};
     // Until somebody publishes there is nothing to collect, so making comes first.
     const makeFirst = gold === "waiting" && make;
 
@@ -58,6 +58,9 @@ function Moves({
     if (stamped) {
         art = <StampArt kind="collected" day={today} seed={stamped.seed} gold={stamped.gold} />;
     } else if (makeFirst) art = <StampArt kind="made" day={today} seed={`today-${today}`} />;
+    else if (gold === "waiting" && made) {
+        art = <StampArt kind="made" day={today} seed={made.seed} />;
+    }
 
     let main: ReactNode = <p className="text-xl font-bold">You earned today&apos;s gold stamp!</p>;
     if (gold === "open") {
