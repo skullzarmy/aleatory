@@ -1258,7 +1258,7 @@ async function run() {
         );
         assert.ok(bandEmpty.includes('id="collectors-cup"'));
         assert.ok(bandEmpty.includes("Collector&#x27;s Cup"));
-        assert.ok(bandEmpty.includes("400 XTZ"));
+        assert.ok(bandEmpty.includes('400<span class="xtz">\u00a0XTZ</span>'));
         assert.ok(bandEmpty.includes("6 days left"));
         assert.ok(bandEmpty.includes("Biggest collector takes it all!"));
         assert.ok(bandEmpty.includes("Get in the race"));
@@ -1304,11 +1304,11 @@ async function run() {
             renderToStaticMarkup(createElement(PrizesSection, { live, cup }));
         const both = prizes(true, createElement("i", null, "the Cup"));
         const order = [
-            "3,400 XTZ in prizes",
-            "3,000 XTZ",
-            "1,000 XTZ",
-            "250 XTZ",
-            "31 XTZ",
+            '3,400<span class="xtz">\u00a0XTZ</span> in prizes',
+            '3,000<span class="xtz">\u00a0XTZ</span>',
+            '1,000<span class="xtz">\u00a0XTZ</span>',
+            '250<span class="xtz">\u00a0XTZ</span>',
+            '31<span class="xtz">\u00a0XTZ</span>',
             "Make today&#x27;s piece",
             "the Cup",
             "also earn a permanent badge",
@@ -1322,7 +1322,7 @@ async function run() {
         );
         assert.match(prizes(false), /href="#how-to-enter"[^>]*>How to enter/);
         const artistsOnly = prizes(true);
-        assert.ok(artistsOnly.includes("3,000 XTZ in prizes"));
+        assert.ok(artistsOnly.includes('3,000<span class="xtz">\u00a0XTZ</span> in prizes'));
         assert.equal(/Cup|FAFOlab/.test(artistsOnly), false);
 
         // /genuary/cup metadata description
@@ -1364,7 +1364,7 @@ async function run() {
         assert.ok(liveEmpty.includes('href="/genuary/cup"'));
         assert.ok(liveEmpty.includes("See the race"));
         const artists = [
-            "3,000 XTZ",
+            '3,000<span class="xtz">\u00a0XTZ</span>',
             "for artists. 36 chances to win!",
             "31 XTZ every day, 250 every week, and 1,000 for the best of the month.",
             'href="#prizes"',
@@ -1377,7 +1377,7 @@ async function run() {
         // With the Cup hidden, the artists' half stands alone.
         const noCup = renderToStaticMarkup(createElement(PrizeBand, { cup: null }));
         for (const text of artists) assert.ok(noCup.includes(text), text);
-        assert.equal(noCup.includes("400 XTZ"), false);
+        assert.equal(noCup.includes('400<span class="xtz">\u00a0XTZ</span>'), false);
         assert.equal(noCup.includes("/genuary/cup"), false);
 
         // 2. Live leading state (resolved .tez name and short-address fallback)

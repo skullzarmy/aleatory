@@ -10,6 +10,7 @@ export function ordinal(n: number): string {
     return `${n}${suffix}`;
 }
 
+/** In XTZ. */
 export const CUP_PRIZE = GENUARY.prizes.cupPool;
 
 /** In place of the race while nobody can say who is in it. */
@@ -67,7 +68,7 @@ export function cupSettledLine(effect: CupMintEffect): CupLine | null {
     if (after.rank === 1) {
         const lead = formatTezFixed(after.leadMutez ?? 0);
         return {
-            line: `${before?.rank === 1 ? "Still" : "You're"} winning the ${CUP_PRIZE}!`,
+            line: `${before?.rank === 1 ? "Still" : "You're"} winning the ${CUP_PRIZE} XTZ!`,
             under: Number(lead) > 0 ? `2nd is only ${lead} XTZ behind you.` : null,
             racing: true,
         };

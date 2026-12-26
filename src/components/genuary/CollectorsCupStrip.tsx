@@ -55,7 +55,10 @@ export function CollectorsCupStrip({
                         aria-hidden="true"
                     />
                     <div className="min-w-0 space-y-2">
-                        <p className="text-xl font-bold">Collector&apos;s Cup · {CUP_PRIZE}</p>
+                        <p className="text-xl font-bold">
+                            Collector&apos;s Cup · {CUP_PRIZE}
+                            <span className="xtz">&nbsp;XTZ</span>
+                        </p>
                         <p className="text-base text-[#d5d9e2]">{statusText}</p>
                     </div>
                 </div>

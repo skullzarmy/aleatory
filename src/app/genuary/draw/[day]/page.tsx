@@ -143,7 +143,8 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                                 </div>
                                 {result.prizeTez !== undefined && (
                                     <p className="text-sm font-semibold text-foreground">
-                                        Prize: {result.prizeTez} XTZ
+                                        Prize: {result.prizeTez}
+                                        <span className="xtz">&nbsp;XTZ</span>
                                     </p>
                                 )}
                                 {result.winnerGenerator && (

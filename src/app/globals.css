@@ -608,6 +608,12 @@ body {
     }
 }
 
+/* The unit after an amount: <n><span class="xtz">&nbsp;XTZ</span>. */
+.xtz {
+    font-size: max(0.6em, 0.75rem);
+    font-weight: 400;
+}
+
 /* Light crossing a gold stamp: once as it lands, and again under a pointer or focus. */
 .stamp-sheen {
     position: relative;

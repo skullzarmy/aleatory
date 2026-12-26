@@ -34,7 +34,8 @@ export function PrizesSection({
                 id="genuary-prizes-heading"
                 className="text-3xl font-bold leading-tight tracking-tight text-foreground sm:text-[2.75rem]"
             >
-                {cup ? prizes.totalPool : prizes.creatorPool} in prizes
+                {cup ? prizes.totalPool : prizes.creatorPool}
+                <span className="xtz">&nbsp;XTZ</span> in prizes
             </h2>
 
             <div
@@ -48,6 +49,7 @@ export function PrizesSection({
                                 className={`mt-2 block pb-2 text-[min(8.5rem,21cqw)] font-bold leading-[0.95] tracking-[-0.04em] ${GOLD}`}
                             >
                                 {prizes.creatorPool}
+                                <span className="xtz">&nbsp;XTZ</span>
                             </span>
                         </h3>
                         <ul className="mt-5">
@@ -60,6 +62,7 @@ export function PrizesSection({
                                         className={`whitespace-nowrap font-bold leading-none tracking-tight ${ROW_SIZE[tier.id]}`}
                                     >
                                         {tier.amount}
+                                        <span className="xtz">&nbsp;XTZ</span>
                                     </p>
                                     <div>
                                         <h4 className="text-lg font-bold leading-tight @md:text-xl">

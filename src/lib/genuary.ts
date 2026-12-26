@@ -111,6 +111,7 @@ export interface GenuaryPrizeTier {
     readonly id: "daily" | "weekly" | "grand";
     readonly label: string;
     readonly summary: string;
+    /** In XTZ. */
     readonly amount: string;
 }
 
@@ -255,10 +256,10 @@ export const GENUARY = {
     },
 
     prizes: {
-        // Creator prizes plus the Collector's Cup.
-        totalPool: "3,400 XTZ",
-        creatorPool: "3,000 XTZ",
-        cupPool: "400 XTZ",
+        // In XTZ. The total is the creator prizes plus the Collector's Cup.
+        totalPool: "3,400",
+        creatorPool: "3,000",
+        cupPool: "400",
         // Set when the public payout wallet address is finalized.
         payoutWallet: "",
         weeks: [
@@ -271,19 +272,19 @@ export const GENUARY = {
         tiers: [
             {
                 id: "grand",
-                amount: `${GENUARY_GRAND_PRIZE_TEZ.toLocaleString("en-US")} XTZ`,
+                amount: GENUARY_GRAND_PRIZE_TEZ.toLocaleString("en-US"),
                 label: "Grand prize",
                 summary: "The best piece of the whole month.",
             },
             {
                 id: "weekly",
-                amount: `${GENUARY_WEEKLY_PRIZE_TEZ} XTZ`,
+                amount: `${GENUARY_WEEKLY_PRIZE_TEZ}`,
                 label: "Every week",
                 summary: "The jury picks a favorite, four weeks running.",
             },
             {
                 id: "daily",
-                amount: `${GENUARY_DAILY_PRIZE_TEZ} XTZ`,
+                amount: `${GENUARY_DAILY_PRIZE_TEZ}`,
                 label: "Every day",
                 summary: `One entry wins at random, all ${GENUARY_DAYS} days.`,
             },
