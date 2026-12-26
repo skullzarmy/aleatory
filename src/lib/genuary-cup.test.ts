@@ -17,6 +17,7 @@ import GenuaryCupRulesPage, { metadata as cupRulesMetadata } from "@/app/genuary
 import GenuaryRulesPage from "@/app/genuary/rules/page";
 import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
 import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
+import { PrizeBand } from "@/components/genuary/PrizeBand";
 import { CupPodium } from "@/components/genuary/CupPodium";
 import { GenuaryHero } from "@/components/genuary/GenuaryHero";
 import { applyGenuaryPrefill, GENUARY, genuaryPrefillDay } from "./genuary";
@@ -1406,7 +1407,7 @@ async function run() {
         assert.deepEqual(at("2027-02-01T00:00:00Z"), { live: false, note: null });
     });
 
-    await test("CollectorsCupStrip renders live (empty & leading) and closing (finalized winner) states and is wired under Today/Closing cards", async () => {
+    await test("PrizeBand sells both prizes while the event runs, and CollectorsCupStrip has the result after it", async () => {
         const emptyCount = computeCollectorsCup({
             windowStartIso: "2027-01-01T00:00:00.000Z",
             stateLevel: null,
@@ -1418,17 +1419,28 @@ async function run() {
 
         // 1. Live empty state
         const liveEmpty = renderToStaticMarkup(
-            createElement(CollectorsCupStrip, {
-                count: emptyCount,
-                finalResult: null,
-                nameMap: new Map(),
-                live: true,
-            }),
+            createElement(PrizeBand, { cup: { count: emptyCount, nameMap: new Map() } }),
         );
         assert.ok(liveEmpty.includes("on the line. Winner takes all!"));
         assert.ok(liveEmpty.includes("The lead is wide open. Take it!"));
         assert.ok(liveEmpty.includes('href="/genuary/cup"'));
         assert.ok(liveEmpty.includes("See the race"));
+        const artists = [
+            "3,000 tez",
+            "for artists. 36 chances to win!",
+            "31 tez every day, 250 every week, and 1,000 for the best of the month.",
+            'href="#prizes"',
+        ];
+        for (const text of artists) {
+            assert.ok(liveEmpty.includes(text), text);
+            assert.ok(liveEmpty.indexOf(text) < liveEmpty.indexOf("Collect art"), text);
+        }
+
+        // With the Cup hidden, the artists' half stands alone.
+        const noCup = renderToStaticMarkup(createElement(PrizeBand, { cup: null }));
+        for (const text of artists) assert.ok(noCup.includes(text), text);
+        assert.equal(noCup.includes("400 tez"), false);
+        assert.equal(noCup.includes("/genuary/cup"), false);
 
         // 2. Live leading state (resolved .tez name and short-address fallback)
         const liveCount = computeCollectorsCup({
@@ -1456,22 +1468,14 @@ async function run() {
             consoleInputs: {},
         });
         const liveNamed = renderToStaticMarkup(
-            createElement(CollectorsCupStrip, {
-                count: liveCount,
-                finalResult: null,
-                nameMap: new Map([[W_ALICE, "alice.tez"]]),
-                live: true,
+            createElement(PrizeBand, {
+                cup: { count: liveCount, nameMap: new Map([[W_ALICE, "alice.tez"]]) },
             }),
         );
         assert.ok(liveNamed.includes("alice.tez is winning with 42.15 tez."));
 
         const liveShort = renderToStaticMarkup(
-            createElement(CollectorsCupStrip, {
-                count: liveCount,
-                finalResult: null,
-                nameMap: new Map(),
-                live: true,
-            }),
+            createElement(PrizeBand, { cup: { count: liveCount, nameMap: new Map() } }),
         );
         assert.ok(liveShort.includes(`${shortAddress(W_ALICE)} is winning with 42.15 tez.`));
 
@@ -1490,21 +1494,21 @@ async function run() {
                 count: finalRec,
                 finalResult: finalRec,
                 nameMap: new Map([[W_ALICE, "alice.tez"]]),
-                live: false,
             }),
         );
         assert.ok(closingWinner.includes("alice.tez won the Collector&#x27;s Cup."));
         assert.equal(closingWinner.includes("is winning"), false);
         assert.equal(closingWinner.includes("on the line"), false);
 
-        // 4. Verify src/app/genuary/page.tsx renders CollectorsCupStrip directly under GenuaryTodayCard / GenuaryClosingCard gated by showCup
+        // 4. The page has one or the other directly under GenuaryTodayCard / GenuaryClosingCard
         const pageSrc = readFileSync("src/app/genuary/page.tsx", "utf8");
         const closingIdx = pageSrc.indexOf("<GenuaryClosingCard />");
+        const bandIdx = pageSrc.indexOf("<PrizeBand");
         const stripIdx = pageSrc.indexOf("<CollectorsCupStrip");
         const gridIdx = pageSrc.indexOf("<LiveDayGrid");
         assert.ok(
-            closingIdx > 0 && stripIdx > closingIdx && gridIdx > stripIdx,
-            "CollectorsCupStrip must appear directly under GenuaryTodayCard / GenuaryClosingCard and above LiveDayGrid",
+            closingIdx > 0 && bandIdx > closingIdx && stripIdx > bandIdx && gridIdx > stripIdx,
+            "PrizeBand and CollectorsCupStrip must appear directly under GenuaryTodayCard / GenuaryClosingCard and above LiveDayGrid",
         );
     });
 

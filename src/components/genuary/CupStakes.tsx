@@ -1,20 +1,29 @@
+import type { ReactNode } from "react";
 import { CUP_PRIZE } from "@/lib/genuary-cup-copy";
 
 const GOLD =
     "bg-gradient-to-b from-[#fff3bf] via-[#f7d774] to-[#e0a526] bg-clip-text text-transparent forced-colors:text-[CanvasText]";
 
+/** A prize in gold, and what it takes to win it. */
+export function Stakes({ prize, children }: { prize: string; children: ReactNode }) {
+    return (
+        <h2 className="font-bold leading-none tracking-tight">
+            <span className={`block pb-1 text-[2.5rem] sm:text-5xl lg:text-6xl ${GOLD}`}>
+                {prize}
+            </span>{" "}
+            <span className="block text-balance text-xl leading-tight lg:text-2xl">{children}</span>
+        </h2>
+    );
+}
+
+export const CUP_STAKES = "on the line. Winner takes all!";
+
 /** What the Collector's Cup is for, ahead of anything else it has to say. */
-export function CupStakes({ large = false }: { large?: boolean }) {
+export function CupStakes() {
     return (
         <p className="font-bold leading-none tracking-tight">
-            <span className={`block pb-1 ${large ? "text-5xl sm:text-6xl" : "text-5xl"} ${GOLD}`}>
-                {CUP_PRIZE}
-            </span>{" "}
-            <span
-                className={`block text-balance leading-tight ${large ? "text-xl sm:text-2xl" : "text-lg"}`}
-            >
-                on the line. Winner takes all!
-            </span>
+            <span className={`block pb-1 text-5xl ${GOLD}`}>{CUP_PRIZE}</span>{" "}
+            <span className="block text-balance text-lg leading-tight">{CUP_STAKES}</span>
         </p>
     );
 }

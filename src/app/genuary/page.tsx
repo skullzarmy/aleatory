@@ -7,6 +7,7 @@ import { claimsAreOpen } from "@/lib/genuary-claim-desk";
 import { AutoList } from "@/components/feed/AutoGrid";
 import { GeneratorCard } from "@/components/generator/GeneratorCard";
 import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
+import { PrizeBand } from "@/components/genuary/PrizeBand";
 import { PrizeGroupHeading } from "@/components/genuary/PrizeGroupHeading";
 import { StampCardBand } from "@/components/genuary/StampCardBand";
 import { WrappedBand } from "@/components/genuary/WrappedBand";
@@ -278,13 +279,19 @@ export default async function GenuaryPage({
                 <GenuaryClosingCard />
             )}
 
-            {showCup && cupState && (
-                <CollectorsCupStrip
-                    count={cupState.data}
-                    finalResult={cupState.finalResult}
-                    nameMap={cupNameMap}
-                    live={race.live}
+            {clock.phase === "live" ? (
+                <PrizeBand
+                    cup={showCup && cupState ? { count: cupState.data, nameMap: cupNameMap } : null}
                 />
+            ) : (
+                showCup &&
+                cupState && (
+                    <CollectorsCupStrip
+                        count={cupState.data}
+                        finalResult={cupState.finalResult}
+                        nameMap={cupNameMap}
+                    />
+                )
             )}
 
             <LiveDayGrid
@@ -696,6 +703,7 @@ function PrizesSection({
     const { prizes } = GENUARY;
     return (
         <section
+            id="prizes"
             aria-labelledby="genuary-prizes-heading"
             className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
         >

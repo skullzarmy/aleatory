@@ -8,23 +8,20 @@ import {
 import { CUP_PRIZE } from "@/lib/genuary-cup-copy";
 import { formatTezFixed, shortAddress } from "@/lib/utils";
 import { ALBUM, ALBUM_BUTTON } from "./album";
-import { CupStakes } from "./CupStakes";
 
 /**
- * Compact Collector's Cup strip shown directly under the Today and Closing
- * cards on `/genuary` during and after the event, gated by `isCupVisible()`.
+ * Compact Collector's Cup strip shown directly under the Closing card on
+ * `/genuary` after the event, gated by `isCupVisible()`. While the event runs,
+ * `PrizeBand` has its place.
  */
 export function CollectorsCupStrip({
     count,
     finalResult,
     nameMap,
-    live,
 }: {
     count: CupCountResult;
     finalResult: CupFinalResult | null;
     nameMap: ReadonlyMap<string, string>;
-    /** Collects still count. */
-    live: boolean;
 }) {
     const winner = finalResult ? activeCupWinner(finalResult) : null;
     const leader = count.standings[0] ?? null;
@@ -35,9 +32,9 @@ export function CollectorsCupStrip({
         statusText = `${winnerLabel} won the Collector's Cup.`;
     } else if (leader) {
         const leaderLabel = nameMap.get(leader.wallet) || shortAddress(leader.wallet);
-        statusText = `${leaderLabel} is ${live ? "winning" : "in the lead"} with ${formatTezFixed(Number(leader.totalMutez))} tez.`;
+        statusText = `${leaderLabel} is in the lead with ${formatTezFixed(Number(leader.totalMutez))} tez.`;
     } else {
-        statusText = "The lead is wide open. Take it!";
+        return null;
     }
 
     return (
@@ -52,16 +49,12 @@ export function CollectorsCupStrip({
                         aria-hidden="true"
                     />
                     <div className="min-w-0 space-y-2">
-                        {live ? (
-                            <CupStakes large />
-                        ) : (
-                            <p className="text-xl font-bold">Collector&apos;s Cup · {CUP_PRIZE}</p>
-                        )}
+                        <p className="text-xl font-bold">Collector&apos;s Cup · {CUP_PRIZE}</p>
                         <p className="text-base text-[#d5d9e2]">{statusText}</p>
                     </div>
                 </div>
                 <Link href="/genuary/cup" className={`shrink-0 ${ALBUM_BUTTON}`}>
-                    {live ? "See the race" : "See the leaderboard"}
+                    See the leaderboard
                 </Link>
             </div>
         </aside>
