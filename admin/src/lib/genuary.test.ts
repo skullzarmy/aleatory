@@ -115,7 +115,6 @@ async function run() {
             award: "week-1",
             juror: W1,
             ranking: [G1],
-            conflicts: [],
             signedAt: ts,
         });
         const bMsg = ballotSignedMessage(ts, "week-1", ballotJson);
@@ -183,7 +182,6 @@ async function run() {
         const end = Date.parse(award.votingEndIso);
         const ballot = {
             ranking: [G1],
-            conflicts: [],
             signature: "",
             publicKey: "",
             ballotJson: "",
@@ -249,6 +247,7 @@ async function run() {
             award: "week-1",
             juror,
             ranking: [G1],
+            // A field from an earlier ballot, which the signature covers and the count ignores.
             conflicts: [],
             signedAt,
         });
@@ -260,7 +259,6 @@ async function run() {
         assert.equal(
             verifyStoredBallotSignature("week-1", juror, {
                 ranking: [G1],
-                conflicts: [],
                 signature: edsig,
                 publicKey: pk,
                 ballotJson,
@@ -274,7 +272,6 @@ async function run() {
         assert.equal(
             verifyStoredBallotSignature("week-1", juror, {
                 ranking: ["KT1Tampered11111111111111111111111111"],
-                conflicts: [],
                 signature: edsig,
                 publicKey: pk,
                 ballotJson,
@@ -320,7 +317,6 @@ async function run() {
     await test("countableBallots counts only verified ballots from seated jurors", () => {
         const ballot = (ranking: string[]) => ({
             ranking,
-            conflicts: [],
             signedAt: "2027-01-08T00:00:00Z",
             publicKey: "edpk",
             signature: "sig",
@@ -1661,16 +1657,15 @@ async function run() {
     });
 
     await test("the jury tally shows each juror's places, the points once, and why a piece is ahead", () => {
-        type Vote = [ranking: string[], conflicts?: string[]];
         const seated = [W1, W2, W3];
         const view = (
-            votes: Record<string, Vote>,
+            votes: Record<string, string[]>,
             over: Partial<Parameters<typeof tallyView>[0]> = {},
         ) => {
             const ballots = Object.fromEntries(
-                Object.entries(votes).map(([juror, [ranking, conflicts = []]]) => [
+                Object.entries(votes).map(([juror, ranking]) => [
                     juror,
-                    { ranking, conflicts, signature: "", publicKey: "", signedAt: "" },
+                    { ranking, signature: "", publicKey: "", signedAt: "" },
                 ]),
             );
             const verified = over.verified ?? {
@@ -1700,7 +1695,7 @@ async function run() {
         const show = (v: ReturnType<typeof view>) =>
             v.scored.map((l) => [l.name, ...l.cells, l.total, l.standing]);
 
-        const clear = view({ [W1]: [["A", "B", "C"]], [W2]: [["A", "C", "B"]], [W3]: [["B"]] });
+        const clear = view({ [W1]: ["A", "B", "C"], [W2]: ["A", "C", "B"], [W3]: ["B"] });
         assert.deepEqual(show(clear), [
             ["A", "1st", "1st", null, "6 points", "winner"],
             ["B", "2nd", "3rd", "1st", "6 points", null],
@@ -1713,21 +1708,14 @@ async function run() {
             ["D", "E"],
         );
 
-        const open = view({ [W1]: [["A"]] }, { votingClosed: false });
+        const open = view({ [W1]: ["A"] }, { votingClosed: false });
         assert.deepEqual(
             open.jurors.map((j) => j.status),
             ["counted", "missing", "missing"],
         );
         assert.deepEqual(show(open), [["A", "1st", null, null, "3 points", "leading"]]);
 
-        const sat = view({ [W1]: [["A", "B"]], [W2]: [["B"], ["A"]], [W3]: [["C", "A"]] });
-        const a = sat.scored.find((l) => l.name === "A");
-        assert.deepEqual(a?.cells, ["1st", "sat-out", "2nd"]);
-        assert.equal(a?.total, "7.5 points");
-        assert.equal(a?.why, "up from 5, to make up for the juror who sat out");
-        assert.equal(a?.standing, "winner");
-
-        const tie = { [W1]: [["A", "B"]] as Vote, [W2]: [["B", "A"]] as Vote };
+        const tie = { [W1]: ["A", "B"], [W2]: ["B", "A"] };
         assert.deepEqual(
             view(tie).scored.map((l) => l.standing),
             ["tied", "tied"],

@@ -24,7 +24,6 @@ interface Marks {
     readonly watched: ReadonlySet<string>;
     readonly saved: ReadonlySet<string>;
     readonly picked: ReadonlySet<string>;
-    readonly out: ReadonlySet<string>;
     readonly weekWon: Readonly<Record<string, string>>;
 }
 
@@ -46,13 +45,12 @@ export function useBallotView(
     const [held, setHeld] = useState(NONE);
 
     const tests = useMemo(() => {
-        const { watched, saved, picked, out, weekWon } = marks;
+        const { watched, saved, picked, weekWon } = marks;
         const list: { id: FilterId; label: string; test: (p: JuryPiece) => boolean }[] = [
             { id: "all", label: "All", test: () => true },
             { id: "unwatched", label: "Not watched yet", test: (p) => !watched.has(p.address) },
             { id: "saved", label: "Saved", test: (p) => saved.has(p.address) },
             { id: "picks", label: "My picks", test: (p) => picked.has(p.address) },
-            { id: "out", label: "Sitting out", test: (p) => out.has(p.address) },
         ];
         if (award.id === "grand") {
             list.push({

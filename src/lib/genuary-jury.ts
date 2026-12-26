@@ -178,8 +178,7 @@ export async function readDesk(juror: string): Promise<JuryDesk> {
     for (const { id } of awards) {
         const mine = ballots[id]?.[juror];
         if (mine) {
-            const { ranking, conflicts, signedAt } = mine;
-            own[id] = { ranking, conflicts, signedAt };
+            own[id] = { ranking: mine.ranking, signedAt: mine.signedAt };
         }
     }
 
@@ -217,12 +216,8 @@ export async function castVote(
     }
 
     const ranking = strings(body.ranking);
-    const conflicts = [...new Set(strings(body.conflicts))];
     if (ranking.length === 0 || ranking.length > 3 || new Set(ranking).size !== ranking.length) {
-        throw new JuryRefusal("Pick up to three different pieces.", 400);
-    }
-    if (ranking.some((address) => conflicts.includes(address))) {
-        throw new JuryRefusal("A piece you're sitting out can't be one of your picks.", 400);
+        throw new JuryRefusal("Pick three different pieces.", 400);
     }
 
     const signedAt = text(body.signedAt).trim();
@@ -235,11 +230,14 @@ export async function castVote(
     }
 
     const allowed = new Set((await eligibleFor(award)).map((e) => e.address));
-    if ([...ranking, ...conflicts].some((address) => !allowed.has(address))) {
+    if (ranking.some((address) => !allowed.has(address))) {
         throw new JuryRefusal(
             `One of those pieces has left the ${award.label} ballot. Reload and pick again.`,
             409,
         );
+    }
+    if (ranking.length < Math.min(3, allowed.size)) {
+        throw new JuryRefusal("Pick your top three, then sign.", 400);
     }
 
     let signed: Record<string, unknown>;
@@ -252,8 +250,7 @@ export async function castVote(
         signed.award !== award.id ||
         signed.juror !== juror ||
         signed.signedAt !== signedAt ||
-        !same(signed.ranking, ranking) ||
-        !same(signed.conflicts, conflicts)
+        !same(signed.ranking, ranking)
     ) {
         throw badSignature;
     }
@@ -263,7 +260,6 @@ export async function castVote(
     const before = (await getAllBallots())[award.id]?.[juror] ?? null;
     const ballot: StoredBallot = {
         ranking,
-        conflicts,
         signature,
         publicKey,
         ballotJson,
@@ -278,7 +274,7 @@ export async function castVote(
         before,
         after: ballot,
     });
-    return { ranking, conflicts, signedAt };
+    return { ranking, signedAt };
 }
 
 /** Stars a piece for a juror, or takes the star back. A star is a bookmark of theirs, and no vote reads it. */

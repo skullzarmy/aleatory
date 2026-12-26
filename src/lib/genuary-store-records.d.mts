@@ -54,7 +54,6 @@ export interface StoredDayFreeEntries {
 
 export interface StoredBallot {
     readonly ranking: string[];
-    readonly conflicts: string[];
     readonly signature: string;
     readonly publicKey?: string;
     readonly ballotJson?: string;

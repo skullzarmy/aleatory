@@ -14,7 +14,7 @@ export interface TallyJuror {
 }
 
 /** Where one juror placed a piece. Null where they left it out of their three. */
-export type TallyCell = (typeof PLACES)[number] | "sat-out" | null;
+export type TallyCell = (typeof PLACES)[number] | null;
 
 export type Standing = "winner" | "leading" | "tied" | null;
 
@@ -25,8 +25,6 @@ export interface TallyLine {
     readonly cells: readonly TallyCell[];
     /** "7 points". */
     readonly total: string;
-    /** What moved the total, where a juror sitting out did. */
-    readonly why: string | null;
     readonly standing: Standing;
     /** True where 1st picks put it ahead of a piece with the same points. */
     readonly moreFirsts: boolean;
@@ -40,11 +38,9 @@ export interface TallyView {
     readonly unscored: readonly TallyLine[];
 }
 
-const number = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
-
 /** "5 points". */
 export function pointsLabel(points: number): string {
-    return `${number(points)} ${points === 1 ? "point" : "points"}`;
+    return `${points} ${points === 1 ? "point" : "points"}`;
 }
 
 /** The count laid out as each juror's picks, beside the points they add up to. */
@@ -75,7 +71,7 @@ export function tallyView({
     const winners = pickedGenerators(published);
 
     const lines = rows.map((r, i): TallyLine => {
-        const top = i === 0 && r.scaledPoints > 0;
+        const top = i === 0 && r.points > 0;
         const standing: Standing = published
             ? winners.includes(r.address)
                 ? "winner"
@@ -94,19 +90,11 @@ export function tallyView({
             name: pieceName(r.address) ?? r.name,
             cells: jurors.map(({ address, status }): TallyCell => {
                 if (status !== "counted") return null;
-                const { ranking, conflicts } = ballots[address];
-                if (conflicts.includes(r.address)) return "sat-out";
-                return PLACES[ranking.indexOf(r.address)] ?? null;
+                return PLACES[ballots[address].ranking.indexOf(r.address)] ?? null;
             }),
-            total: pointsLabel(r.scaledPoints),
-            why:
-                r.scaledPoints === r.rawPoints
-                    ? null
-                    : `up from ${number(r.rawPoints)}, to make up for the ${
-                          r.conflictCount === 1 ? "juror" : `${r.conflictCount} jurors`
-                      } who sat out`,
+            total: pointsLabel(r.points),
             standing,
-            moreFirsts: top && !tied && !!standing && rows[1]?.scaledPoints === r.scaledPoints,
+            moreFirsts: top && !tied && !!standing && rows[1]?.points === r.points,
         };
     });
 
@@ -115,7 +103,7 @@ export function tallyView({
         offJury: Object.keys(ballots)
             .filter((juror) => !seated.includes(juror))
             .map(nameOf),
-        scored: lines.filter((_, i) => rows[i].scaledPoints > 0),
-        unscored: lines.filter((_, i) => rows[i].scaledPoints <= 0),
+        scored: lines.filter((_, i) => rows[i].points > 0),
+        unscored: lines.filter((_, i) => rows[i].points <= 0),
     };
 }

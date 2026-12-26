@@ -51,13 +51,12 @@ export interface Ballot {
     readonly award: string;
     readonly juror: string;
     readonly ranking: readonly string[];
-    readonly conflicts: readonly string[];
     readonly signedAt: string;
 }
 
 /** The ballot as it is hashed, signed and stored. Its key order is part of the signature. */
-export function ballotJson({ award, juror, ranking, conflicts, signedAt }: Ballot): string {
-    return JSON.stringify({ award, juror, ranking, conflicts, signedAt });
+export function ballotJson({ award, juror, ranking, signedAt }: Ballot): string {
+    return JSON.stringify({ award, juror, ranking, signedAt });
 }
 
 /** The opening every Tezos wallet knows a message by, then what this one is for. */

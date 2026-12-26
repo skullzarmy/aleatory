@@ -406,14 +406,10 @@ export default function GenuaryRulesPage() {
                             the prize is split equally.
                         </RulesClause>
                         <RulesClause number="7.7">
-                            A juror with a conflict of interest in an entry abstains from scoring
-                            it, and that entry&apos;s score is scaled to a full jury.
-                        </RulesClause>
-                        <RulesClause number="7.8">
                             An entrant may win more than one jury award. The Administrator announces
                             each pick with a short note from the jury.
                         </RulesClause>
-                        <RulesClause number="7.9">
+                        <RulesClause number="7.8">
                             Each weekly winner also earns a permanent Genuary Honors 2027 Weekly
                             Honor badge on their profile, on Aleatory and on hack.tez. The grand
                             prize winner also earns a permanent Genuary Honors 2027 Grand Honor

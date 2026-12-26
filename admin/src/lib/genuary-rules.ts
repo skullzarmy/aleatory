@@ -80,10 +80,10 @@ export function countableBallots(
     ballots: Readonly<Record<string, StoredBallot>>,
     seatedJurors: ReadonlySet<string>,
     verify: (award: GenuaryAwardId, juror: string, ballot: StoredBallot) => boolean,
-): { juror: string; ranking: string[]; conflicts: string[] }[] {
+): { juror: string; ranking: string[] }[] {
     return Object.entries(ballots)
         .filter(([juror, b]) => seatedJurors.has(juror) && verify(award, juror, b))
-        .map(([juror, b]) => ({ juror, ranking: [...b.ranking], conflicts: [...b.conflicts] }));
+        .map(([juror, b]) => ({ juror, ranking: [...b.ranking] }));
 }
 
 export interface AwardPayoutReadiness {

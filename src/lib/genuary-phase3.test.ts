@@ -7,7 +7,7 @@
  * - seal-time boundaries at 00:00:00 UTC
  * - fixture verifying site core and `scripts/genuary-draw.mjs` agree bit-for-bit
  * - event store validation, rehearsal date, revealed prompts guard
- * - streaks calculation, jury conflict scaling & tie-break, payout splits
+ * - streaks calculation, jury tally & tie-break, payout splits
  *
  * Run: npx tsx src/lib/genuary-phase3.test.ts
  */
@@ -397,7 +397,7 @@ async function run() {
         }
     });
 
-    await test("jury tally excludes conflicted juror, scales remaining votes, and detects ties", () => {
+    await test("jury tally adds up 3, 2 and 1 points and detects ties", () => {
         const tally = computeJuryTally({
             entries: [
                 { address: G1, name: "A", creators: [W1] },
@@ -405,35 +405,29 @@ async function run() {
                 { address: G3, name: "C", creators: [W3] },
             ],
             ballots: [
-                // Juror 1 has a conflict with G1 (excluded even if listed).
-                { ranking: [G2, G3, G1], conflicts: [G1] },
-                // Juror 2 votes G1 1st (3 pts), G2 2nd (2 pts), G3 3rd (1 pt).
-                { ranking: [G1, G2, G3], conflicts: [] },
-                // Juror 3 votes G1 1st (3 pts), G3 2nd (2 pts), G2 3rd (1 pt).
-                { ranking: [G1, G3, G2], conflicts: [] },
+                { ranking: [G2, G3, G1] },
+                { ranking: [G1, G2, G3] },
+                { ranking: [G1, G3, G2] },
             ],
         });
 
-        // G1: raw 6 from 2 non-conflicted jurors -> scaled 6 * (3 / 2) = 9
-        // G2: raw 3 + 2 + 1 = 6
-        // G3: raw 2 + 1 + 2 = 5
-        assert.equal(tally.rows[0].address, G1);
-        assert.equal(tally.rows[0].scaledPoints, 9);
-        assert.equal(tally.rows[0].conflictCount, 1);
-        assert.equal(tally.rows[1].address, G2);
-        assert.equal(tally.rows[1].scaledPoints, 6);
+        assert.deepEqual(
+            tally.rows.map((r) => [r.address, r.points, r.firstPlaceVotes]),
+            [
+                [G1, 7, 2],
+                [G2, 6, 1],
+                [G3, 5, 0],
+            ],
+        );
         assert.equal(tally.tied, false);
 
-        // Exact tie in scaled points AND first-place votes -> tied: true
+        // Exact tie in points AND first-place votes -> tied: true
         const tied = computeJuryTally({
             entries: [
                 { address: G1, name: "A" },
                 { address: G2, name: "B" },
             ],
-            ballots: [
-                { ranking: [G1, G2, G3], conflicts: [] },
-                { ranking: [G2, G1, G3], conflicts: [] },
-            ],
+            ballots: [{ ranking: [G1, G2, G3] }, { ranking: [G2, G1, G3] }],
         });
         assert.equal(tied.tied, true);
         assert.deepEqual(tied.tiedEntries, [G1, G2]);
@@ -828,7 +822,6 @@ async function run() {
                 "week-1": {
                     [W1]: {
                         ranking: [G1],
-                        conflicts: [],
                         signature: "edsig...",
                         signedAt: "2027-01-09T00:00:00Z",
                     },
@@ -1013,7 +1006,6 @@ async function run() {
             // Site writes ballot and free entry -> Admin REST reads exact JSON strings.
             await setBallot("week-1", W3, {
                 ranking: [G1],
-                conflicts: [],
                 signature: "edsigtest",
                 publicKey: "edpktest",
                 signedAt: "2027-01-09T00:00:00Z",
@@ -1156,7 +1148,7 @@ async function run() {
                     { address: G1, name: "Eligible", creators: [W1] },
                     { address: G2, name: "Has Ineligible Creator", creators: [W2, W4] },
                 ],
-                ballots: [{ ranking: [G2, G1], conflicts: [] }],
+                ballots: [{ ranking: [G2, G1] }],
                 ineligibleAddresses: new Set([W4]),
             });
             assert.deepEqual(

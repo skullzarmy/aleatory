@@ -106,19 +106,12 @@ export function JuryBallot({
         const from = kept && kept.base === (signed?.signedAt ?? null) ? kept : null;
         const here = (address: string | null | undefined) =>
             address && byAddress.has(address) ? address : null;
-        // A piece a juror sat out in its week stays that way for the grand prize.
-        const sitting =
-            award.id === "grand"
-                ? Object.values(desk.ballots).flatMap((b) => b?.conflicts ?? [])
-                : [];
-        const conflicts = from?.conflicts ?? signed?.conflicts ?? sitting;
         const slots = from?.slots ?? signed?.ranking ?? NO_SLOTS;
         return {
             slots: [here(slots[0]), here(slots[1]), here(slots[2])] as Slots,
-            conflicts: [...new Set(conflicts)].filter(here),
             base: signed?.signedAt ?? null,
         } satisfies Draft;
-    }, [notes.drafts, award.id, signed, byAddress, desk.ballots]);
+    }, [notes.drafts, award.id, signed, byAddress]);
 
     // The page moves on by itself when a vote opens or closes.
     const lastPhase = useRef(phase);
@@ -147,21 +140,6 @@ export function JuryBallot({
                 shown: false,
             });
         },
-        onConflict: (piece, conflicted) => {
-            const conflicts = conflicted
-                ? [...draft.conflicts, piece.address]
-                : draft.conflicts.filter((a) => a !== piece.address);
-            const slots = draft.slots.map((s) =>
-                s === piece.address ? null : s,
-            ) as unknown as Slots;
-            notes.setDraft(award.id, { ...draft, slots, conflicts });
-            setSaid({
-                text: conflicted
-                    ? `You're sitting ${piece.name} out. The other jurors score it.`
-                    : `${piece.name} is back on your ballot`,
-                shown: false,
-            });
-        },
         onSave: (piece, saved) => {
             const star = (on: boolean) =>
                 setDesk((d) => {
@@ -186,7 +164,6 @@ export function JuryBallot({
         () => ({
             onPick: (...a) => act.current.onPick(...a),
             onSave: (...a) => act.current.onSave(...a),
-            onConflict: (...a) => act.current.onConflict(...a),
         }),
         [],
     );
@@ -199,16 +176,14 @@ export function JuryBallot({
     const watched = useMemo(() => new Set(notes.watched), [notes.watched]);
     const saves = useMemo(() => new Set(desk.saves), [desk.saves]);
 
-    const conflicted = useMemo(() => new Set(draft.conflicts), [draft.conflicts]);
     const marks = useMemo(
         () => ({
             watched,
             saved: saves,
             picked: new Set(draft.slots.filter((s): s is string => s !== null)),
-            out: conflicted,
             weekWon: desk.weekWon,
         }),
-        [watched, saves, draft.slots, conflicted, desk.weekWon],
+        [watched, saves, draft.slots, desk.weekWon],
     );
     const { view, settled, filters, days, shown, change, clear } = useBallotView(
         pieces,
@@ -225,15 +200,12 @@ export function JuryBallot({
           : `All ${pieces.length} pieces`;
 
     // A top three, or as many places as there are pieces to put in them.
-    const places = Math.min(3, pieces.length - conflicted.size);
+    const places = Math.min(3, pieces.length);
     const empty = PLACES.slice(0, places).filter((_, i) => !draft.slots[i]);
     const ranking = draft.slots.filter((s): s is string => s !== null);
     const ready = places > 0 && empty.length === 0 && ranking.length === places;
-    const conflicts = [...draft.conflicts].sort();
     const isSigned =
-        signed !== undefined &&
-        JSON.stringify([ranking, conflicts]) ===
-            JSON.stringify([signed.ranking, [...signed.conflicts].sort()]);
+        signed !== undefined && JSON.stringify(ranking) === JSON.stringify(signed.ranking);
 
     async function vote() {
         setBusy(true);
@@ -244,7 +216,6 @@ export function JuryBallot({
                 award: award.id,
                 juror: desk.juror,
                 ranking,
-                conflicts,
                 signedAt,
             });
             const message = ballotMessage(signedAt, award.id, await sha256Hex(json));
@@ -257,7 +228,6 @@ export function JuryBallot({
             const { ballot } = await post<{ ballot: CastBallot }>("/api/genuary/jury/ballots", {
                 award: award.id,
                 ranking,
-                conflicts,
                 signedAt,
                 publicKey,
                 signature,
@@ -279,7 +249,6 @@ export function JuryBallot({
         return {
             place: at < 0 ? null : (at as Place),
             saved: saves.has(address),
-            conflicted: conflicted.has(address),
         };
     };
 
@@ -410,12 +379,6 @@ export function JuryBallot({
                     {countLine}
                 </p>
             )}
-            {canPick && pieces.length > 0 && (
-                <p className="mt-1.5 text-pretty text-sm text-foreground sm:text-base">
-                    Know the artist well, or helped make a piece? Sit it out and the other two score
-                    it.
-                </p>
-            )}
             {said?.shown && !current && (
                 <p className="mt-2 text-sm font-medium text-genuary">{said.text}</p>
             )}
@@ -426,14 +389,13 @@ export function JuryBallot({
             {shown.length > 0 ? (
                 <ul className="-mx-1 mt-4 grid grid-cols-2 gap-x-1 gap-y-2 md:grid-cols-3 md:gap-x-2 lg:grid-cols-4">
                     {shown.map((p) => {
-                        const { place, saved, conflicted: out } = standingOf(p.address);
+                        const { place, saved } = standingOf(p.address);
                         return (
                             <PieceCard
                                 key={p.address}
                                 piece={p}
                                 place={place}
                                 saved={saved}
-                                conflicted={out}
                                 watched={watched.has(p.address)}
                                 won={desk.weekWon[p.address] ?? null}
                                 canPick={canPick}
@@ -485,7 +447,7 @@ export function JuryBallot({
     );
 }
 
-const NOTHING = { place: null, saved: false, conflicted: false } as const;
+const NOTHING = { place: null, saved: false } as const;
 
 function AwardTabs({
     awards,

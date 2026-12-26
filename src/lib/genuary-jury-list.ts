@@ -3,7 +3,7 @@ import type { GenuaryAwardId } from "./genuary";
 import type { JuryPiece } from "./genuary-jury-desk";
 
 export type FilterId =
-    "all" | "unwatched" | "saved" | "picks" | "out" | "winners" | Exclude<GenuaryAwardId, "grand">;
+    "all" | "unwatched" | "saved" | "picks" | "winners" | Exclude<GenuaryAwardId, "grand">;
 
 export const SORTS = [
     { id: "day", label: "Day" },

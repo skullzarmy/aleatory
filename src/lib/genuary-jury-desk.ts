@@ -5,7 +5,6 @@ import type { TheaterEntry } from "./genuary-theater";
 /** A juror's own signed vote. */
 export interface CastBallot {
     readonly ranking: readonly string[];
-    readonly conflicts: readonly string[];
     readonly signedAt: string;
 }
 

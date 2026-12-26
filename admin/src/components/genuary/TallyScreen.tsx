@@ -188,7 +188,7 @@ export function TallyScreen({
                         className="rounded-lg border border-warn/60 bg-warn/10 p-4 text-sm text-fg"
                     >
                         <p className="text-[1rem] font-semibold">
-                            It&apos;s a tie at {pointsLabel(rows[0].scaledPoints)}
+                            It&apos;s a tie at {pointsLabel(rows[0].points)}
                             {!award.votingClosed
                                 ? " so far."
                                 : published

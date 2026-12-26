@@ -36,7 +36,6 @@ export const PieceCard = memo(function PieceCard({
     piece,
     place,
     saved,
-    conflicted,
     watched,
     won,
     canPick,
@@ -47,7 +46,6 @@ export const PieceCard = memo(function PieceCard({
     piece: TheaterEntry;
     place: Place | null;
     saved: boolean;
-    conflicted: boolean;
     watched: boolean;
     /** The week it won, as "Week 2". */
     won: string | null;
@@ -77,7 +75,6 @@ export const PieceCard = memo(function PieceCard({
                         piece={piece}
                         sizes="(max-width: 767px) 50vw, (max-width: 1023px) 33vw, 25vw"
                     />
-                    {conflicted && <span className="absolute inset-0 bg-background/70" />}
                 </button>
                 <div className="flex flex-1 flex-col gap-3 p-3">
                     <div className="min-w-0 flex-1">
@@ -100,12 +97,7 @@ export const PieceCard = memo(function PieceCard({
                         </p>
                         {watched && <p className="mt-1 text-sm text-muted-foreground">Watched</p>}
                     </div>
-                    <PieceActions
-                        piece={piece}
-                        standing={{ place, saved, conflicted }}
-                        can={can}
-                        acts={acts}
-                    />
+                    <PieceActions piece={piece} standing={{ place, saved }} can={can} acts={acts} />
                 </div>
             </article>
         </li>

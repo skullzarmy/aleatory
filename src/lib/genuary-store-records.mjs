@@ -145,7 +145,6 @@ export function parseBallot(b) {
     if (
         !isRecord(b) ||
         !Array.isArray(b.ranking) ||
-        !Array.isArray(b.conflicts) ||
         typeof b.signature !== "string" ||
         typeof b.signedAt !== "string"
     ) {
@@ -153,7 +152,6 @@ export function parseBallot(b) {
     }
     return {
         ranking: b.ranking.filter((x) => typeof x === "string").slice(0, 3),
-        conflicts: b.conflicts.filter((x) => typeof x === "string"),
         signature: b.signature,
         publicKey: typeof b.publicKey === "string" ? b.publicKey : undefined,
         ballotJson: typeof b.ballotJson === "string" ? b.ballotJson : undefined,

@@ -10,7 +10,6 @@ export type Slots = readonly [string | null, string | null, string | null];
 /** Picks a juror has made and not signed yet. */
 export interface Draft {
     readonly slots: Slots;
-    readonly conflicts: readonly string[];
     /** The signed vote these started from. A newer one, from another device, takes their place. */
     readonly base: string | null;
 }

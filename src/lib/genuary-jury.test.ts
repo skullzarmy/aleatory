@@ -42,6 +42,7 @@ import {
     getAuditLog,
     getAwardBallots,
     hsetFields,
+    ballotsKeyForAward,
     GENUARY_STORE_KEYS,
     removeJuror,
     resetGenuaryStoreForTesting,
@@ -180,14 +181,13 @@ async function main() {
     const sha = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 
     /** A signed ballot, as the page posts it. */
-    async function ballot(who: Wallet, award: string, days: number[], conflictDays: number[] = []) {
+    async function ballot(who: Wallet, award: string, days: number[]) {
         const ranking = days.map(generatorOf);
-        const conflicts = conflictDays.map(generatorOf).sort();
         const signedAt = new Date().toISOString();
-        const json = ballotJson({ award, juror: who.address, ranking, conflicts, signedAt });
+        const json = ballotJson({ award, juror: who.address, ranking, signedAt });
         const signature = await who.sign(ballotMessage(signedAt, award, sha(json)));
         const { publicKey } = who;
-        return { award, ranking, conflicts, signedAt, publicKey, signature, ballotJson: json };
+        return { award, ranking, signedAt, publicKey, signature, ballotJson: json };
     }
 
     const cast = (cookie: string, body: unknown) => ballots.POST(ask("/ballots", body, cookie));
@@ -217,18 +217,17 @@ async function main() {
 
     console.log("\nGenuary jury\n");
 
-    await test("what a wallet signs has not changed since the console took votes", () => {
+    await test("a ballot's text and its message are exactly what the console checks", () => {
         const signedAt = "2027-01-09T12:00:00.000Z";
         const json = ballotJson({
             award: "week-1",
             juror: "tz1",
             ranking: ["KT1"],
-            conflicts: [],
             signedAt,
         });
         assert.equal(
             json,
-            '{"award":"week-1","juror":"tz1","ranking":["KT1"],"conflicts":[],"signedAt":"2027-01-09T12:00:00.000Z"}',
+            '{"award":"week-1","juror":"tz1","ranking":["KT1"],"signedAt":"2027-01-09T12:00:00.000Z"}',
         );
         assert.equal(
             ballotMessage(signedAt, "week-1", "abc"),
@@ -300,10 +299,7 @@ async function main() {
         for (const j of [ANN, BEN, CAT]) await addJuror(j.address);
         const [a, b, c] = await Promise.all([ANN, BEN, CAT].map((j) => enter(j)));
         assert.equal((await cast(a.cookie, await ballot(ANN, "week-1", [1, 2, 3]))).status, 200);
-        assert.equal(
-            (await cast(b.cookie, await ballot(BEN, "week-1", [2, 1, 4], [3]))).status,
-            200,
-        );
+        assert.equal((await cast(b.cookie, await ballot(BEN, "week-1", [2, 1, 4]))).status, 200);
         assert.equal((await cast(c.cookie, await ballot(CAT, "week-1", [5, 6, 7]))).status, 200);
         clock = now() + 60_000;
         assert.equal((await cast(c.cookie, await ballot(CAT, "week-1", [4, 6, 7]))).status, 200);
@@ -373,7 +369,7 @@ async function main() {
         await refused(await ballot(ANN, "week-1", []), "no picks", 400);
         await refused(await ballot(ANN, "week-1", [1, 1]), "one piece twice", 400);
         await refused(await ballot(ANN, "week-1", [1, 2, 3, 4]), "four picks", 400);
-        await refused(await ballot(ANN, "week-1", [1, 2], [2]), "a pick with a conflict", 400);
+        await refused(await ballot(ANN, "week-1", [1, 2]), "two picks of three", 400);
         await refused(await ballot(ANN, "week-9", [1]), "no such award", 400);
         assert.deepEqual(await getAwardBallots("week-1"), {});
     });
@@ -397,16 +393,39 @@ async function main() {
         const { cookie } = await enter(ANN);
         const status = async (days: number[]) =>
             (await cast(cookie, await ballot(ANN, "week-1", days))).status;
-        assert.equal(await status([8]), 409, "next week's");
-        assert.equal(await status([20]), 409, "not made yet");
+        assert.equal(await status([1, 4, 8]), 409, "next week's");
+        assert.equal(await status([1, 4, 20]), 409, "not made yet");
         await addBlockedGenerator(generatorOf(2), "Copied");
-        assert.equal(await status([2]), 409, "blocked");
+        assert.equal(await status([1, 4, 2]), 409, "blocked");
         makers.set(generatorOf(3), BEN.address);
         resetRedisClientForTesting();
-        assert.equal(await status([3]), 409, "a juror's own piece");
-        assert.equal(await status([1]), 200);
+        assert.equal(await status([1, 4, 3]), 409, "a juror's own piece");
+        assert.equal(await status([1, 4, 5]), 200);
         const pieces = (await read(cookie)).pieces.map((p) => p.address);
         assert.ok(!pieces.includes(generatorOf(2)) && !pieces.includes(generatorOf(3)));
+    });
+
+    await test("a week with fewer than three pieces takes a pick for each", async () => {
+        await addJuror(ANN.address);
+        for (const day of [3, 4, 5, 6, 7]) await addBlockedGenerator(generatorOf(day), "Copied");
+        const { cookie } = await enter(ANN);
+        const status = async (days: number[]) =>
+            (await cast(cookie, await ballot(ANN, "week-1", days))).status;
+        assert.equal(await status([1]), 400);
+        assert.equal(await status([2, 1]), 200);
+    });
+
+    await test("a stored vote with fields the ballot doesn't have reads as its picks", async () => {
+        await addJuror(ANN.address);
+        const ranking = [1, 2, 3].map(generatorOf);
+        const signedAt = new Date(now()).toISOString();
+        await hsetFields(ballotsKeyForAward("week-1"), {
+            [ANN.address]: { ranking, conflicts: [generatorOf(4)], signature: "sig", signedAt },
+        });
+        const { cookie } = await enter(ANN);
+        assert.deepEqual((await read(cookie)).ballots["week-1"], { ranking, signedAt });
+        const changed = await cast(cookie, await ballot(ANN, "week-1", [4, 5, 6]));
+        assert.equal(changed.status, 200);
     });
 
     await test("a juror stars as many as they like until the grand prize vote closes, and nobody else hears", async () => {
@@ -447,12 +466,12 @@ async function main() {
             [generatorOf(8)]: "Week 2",
         });
         assert.deepEqual(seen.saves, []);
-        const status = async (days: number[], out: number[] = []) =>
-            (await cast(cookie, await ballot(ANN, "grand", days, out))).status;
-        assert.equal(await status([30, 9, 17], [22]), 200, "no winner and no star among them");
+        const status = async (days: number[]) =>
+            (await cast(cookie, await ballot(ANN, "grand", days))).status;
+        assert.equal(await status([30, 9, 17]), 200, "no winner and no star among them");
         assert.equal(await status([1, 8, 9]), 200, "winners with them");
-        assert.equal(await status([12]), 409, "blocked");
-        assert.equal(await status([13]), 409, "a juror's own piece");
+        assert.equal(await status([1, 9, 12]), 409, "blocked");
+        assert.equal(await status([1, 9, 13]), 409, "a juror's own piece");
     });
 
     await test("what a pick names, and what a ballot can hold", () => {

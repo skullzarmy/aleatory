@@ -139,7 +139,7 @@ function JurorHead({ juror: { name, status } }: { juror: TallyJuror }) {
 }
 
 function Line({
-    line: { name, cells, total, why, standing, moreFirsts },
+    line: { name, cells, total, standing, moreFirsts },
     jurors,
     cover,
 }: {
@@ -178,7 +178,6 @@ function Line({
             ))}
             <td role="cell" className={CELL}>
                 <span className="text-[1rem] font-bold tabular-nums text-fg">{total}</span>
-                {why && <span className="block text-xs text-dim">{why}</span>}
             </td>
         </tr>
     );
@@ -193,7 +192,6 @@ const BADGE = {
 
 function Given({ cell }: { cell: TallyCell }) {
     if (cell === null) return null;
-    if (cell === "sat-out") return <span className="text-dim">Sat out</span>;
     return (
         <span
             className={`inline-block rounded-full px-3 py-1 text-sm font-bold text-[#14161a] ${BADGE[cell]}`}

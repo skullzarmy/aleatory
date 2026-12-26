@@ -2,7 +2,7 @@
 
 import { Star } from "lucide-react";
 import type { TheaterEntry } from "@/lib/genuary-theater";
-import { FOCUS, GOLD_FILL, GOLD_TEXT, LINK } from "./style";
+import { FOCUS, GOLD_FILL, GOLD_TEXT } from "./style";
 
 export const PLACES = ["1st", "2nd", "3rd"] as const;
 export type Place = 0 | 1 | 2;
@@ -12,7 +12,6 @@ export interface Standing {
     /** Its place in their top three, or null. */
     readonly place: Place | null;
     readonly saved: boolean;
-    readonly conflicted: boolean;
 }
 
 /** What can still be done with it. */
@@ -24,13 +23,12 @@ export interface Can {
 export interface Acts {
     readonly onPick: (piece: TheaterEntry, place: Place) => void;
     readonly onSave: (piece: TheaterEntry, saved: boolean) => void;
-    readonly onConflict: (piece: TheaterEntry, conflicted: boolean) => void;
 }
 
-/** A piece's picks, its save and sitting it out, on its card and beside it while it runs. */
+/** A piece's picks and its save, on its card and beside it while it runs. */
 export function PieceActions({
     piece,
-    standing: { place, saved, conflicted },
+    standing: { place, saved },
     can,
     acts,
 }: {
@@ -39,22 +37,6 @@ export function PieceActions({
     can: Can;
     acts: Acts;
 }) {
-    if (conflicted) {
-        return (
-            <div className="space-y-1.5 text-sm text-muted-foreground">
-                <p>You&apos;re sitting this one out. The other jurors score it.</p>
-                {can.pick && (
-                    <button
-                        type="button"
-                        onClick={() => acts.onConflict(piece, false)}
-                        className={`${LINK} text-foreground`}
-                    >
-                        Undo<span className="sr-only"> for {piece.name}</span>
-                    </button>
-                )}
-            </div>
-        );
-    }
     return (
         <div className="space-y-2">
             {can.pick && (
@@ -83,42 +65,26 @@ export function PieceActions({
                     })}
                 </div>
             )}
-            {(can.save || saved || can.pick) && (
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs text-foreground sm:text-sm">
-                    {can.save ? (
-                        <button
-                            type="button"
-                            aria-pressed={saved}
-                            onClick={() => acts.onSave(piece, !saved)}
-                            className={`inline-flex min-h-[32px] items-center gap-1.5 rounded text-left hover:text-genuary ${FOCUS}`}
-                        >
-                            <Star
-                                aria-hidden
-                                className={`h-4 w-4 shrink-0 ${saved ? `fill-current ${GOLD_TEXT}` : ""}`}
-                            />
-                            {saved ? "Saved" : "Save"}
-                            <span className="sr-only">: {piece.name}</span>
-                        </button>
-                    ) : saved ? (
-                        <span className="inline-flex min-h-[32px] items-center gap-1.5">
-                            <Star
-                                aria-hidden
-                                className={`h-4 w-4 shrink-0 fill-current ${GOLD_TEXT}`}
-                            />
-                            Saved
-                        </span>
-                    ) : null}
-                    {can.pick && (
-                        <button
-                            type="button"
-                            onClick={() => acts.onConflict(piece, true)}
-                            className={`${LINK} min-h-[32px]`}
-                        >
-                            Sit this one out<span className="sr-only">: {piece.name}</span>
-                        </button>
-                    )}
-                </div>
-            )}
+            {can.save ? (
+                <button
+                    type="button"
+                    aria-pressed={saved}
+                    onClick={() => acts.onSave(piece, !saved)}
+                    className={`inline-flex min-h-[32px] items-center gap-1.5 rounded text-left text-xs text-foreground hover:text-genuary sm:text-sm ${FOCUS}`}
+                >
+                    <Star
+                        aria-hidden
+                        className={`h-4 w-4 shrink-0 ${saved ? `fill-current ${GOLD_TEXT}` : ""}`}
+                    />
+                    {saved ? "Saved" : "Save"}
+                    <span className="sr-only">: {piece.name}</span>
+                </button>
+            ) : saved ? (
+                <span className="inline-flex min-h-[32px] items-center gap-1.5 text-xs text-foreground sm:text-sm">
+                    <Star aria-hidden className={`h-4 w-4 shrink-0 fill-current ${GOLD_TEXT}`} />
+                    Saved
+                </span>
+            ) : null}
         </div>
     );
 }

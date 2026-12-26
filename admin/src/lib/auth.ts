@@ -128,8 +128,7 @@ export function verifyStoredBallotSignature(
             parsed.award !== award ||
             parsed.juror !== juror ||
             parsed.signedAt !== ballot.signedAt ||
-            JSON.stringify(parsed.ranking) !== JSON.stringify(ballot.ranking) ||
-            JSON.stringify(parsed.conflicts) !== JSON.stringify(ballot.conflicts)
+            JSON.stringify(parsed.ranking) !== JSON.stringify(ballot.ranking)
         ) {
             return false;
         }
