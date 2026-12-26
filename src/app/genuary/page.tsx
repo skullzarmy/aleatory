@@ -19,6 +19,7 @@ import { GenuaryHero } from "@/components/genuary/GenuaryHero";
 import { GenuaryClosingCard, GenuaryTodayCard } from "@/components/genuary/GenuaryTodayCard";
 import { GenuaryInMemoryBadge } from "@/components/genuary/GenuaryTribute";
 import { HowToEnter } from "@/components/genuary/HowToEnter";
+import { JurySection } from "@/components/genuary/JurySection";
 import { LiveDayGrid, type LiveDayCardData } from "@/components/genuary/LiveDayGrid";
 import { ParticipationTracker } from "@/components/genuary/ParticipationTracker";
 import { BRAND, tzktLink } from "@/lib/config";
@@ -142,6 +143,7 @@ export default async function GenuaryPage({
                         ) : null
                     }
                 />
+                <JurySection />
                 <HowToEnter dayTag={dayTag} />
                 <DayGrid
                     windowStartIso={windowStartIso}
@@ -503,6 +505,8 @@ export default async function GenuaryPage({
                 ended={clock.phase === "after"}
                 claiming={claimsAreOpen()}
             />
+
+            <JurySection />
 
             {/* Weekly picks and grand prize */}
             <section

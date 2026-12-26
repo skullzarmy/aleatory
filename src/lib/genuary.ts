@@ -456,6 +456,34 @@ export const GENUARY = {
         drawMethodLabel: "Draw method",
     },
 
+    jury: {
+        heading: "Meet the jury",
+        summary: "They pick the four weekly winners and the grand prize.",
+        members: [
+            {
+                name: "skllzrmy",
+                organization: BRAND.name,
+                picture: "/genuary/jury-skllzrmy.webp",
+                href: "https://x.com/skllzarmy",
+                linkLabel: "@skllzarmy",
+            },
+            {
+                name: "RubisCO",
+                organization: "TTC, The Tezos Community",
+                picture: "/genuary/jury-rubisco.webp",
+                href: "https://x.com/AuRo404",
+                linkLabel: "@AuRo404",
+            },
+            {
+                name: "UnknownCollector",
+                organization: "Art on Tezos",
+                picture: "/genuary/jury-unknowncollector.webp",
+                href: "https://x.com/UnknownCo123",
+                linkLabel: "@UnknownCo123",
+            },
+        ],
+    },
+
     credits: {
         heading: "Credits",
         followHeading: "Follow",

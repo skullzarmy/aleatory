@@ -377,7 +377,11 @@ export default function GenuaryRulesPage() {
                             including entries by invited artists.
                         </RulesClause>
                         <RulesClause number="7.2">
-                            The Administrator announces the jury on the{" "}
+                            The Administrator announces the{" "}
+                            <Link href="/genuary#jury" className={RULES_LINK_CLASS}>
+                                jury
+                            </Link>{" "}
+                            on the{" "}
                             <Link href="/genuary" className={RULES_LINK_CLASS}>
                                 Genuary 2027 page
                             </Link>
