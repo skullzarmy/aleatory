@@ -17,7 +17,6 @@ import {
     dayCutoffIso,
     evaluateGenuaryEntry,
     formatDayTag,
-    formatTotalPoolLine,
     genuaryEntryDay,
     getGenuaryAwardsForWindow,
     getGenuaryClockState,
@@ -93,21 +92,16 @@ function readThemeVars(varName: string): { light: string; dark: string } {
 
 console.log("\nGenuary 2027\n");
 
-test("totalPool is shown via showTotal and per-tier amounts are public via showAmounts", () => {
-    assert.equal(GENUARY.prizes.totalPool, "3,400 XTZ");
-    assert.equal(GENUARY.prizes.creatorPool, "3,000 XTZ");
-    assert.equal(GENUARY.prizes.cupPool, "400 XTZ");
-    assert.equal(GENUARY.prizes.showTotal, true);
-    assert.equal(formatTotalPoolLine(), "3,400 XTZ in prizes");
-    assert.equal(formatTotalPoolLine({ totalPool: "3,400 XTZ", showTotal: false }), null);
-
-    assert.equal(GENUARY.prizes.showAmounts, true);
+test("prize amounts are said in tez, biggest first", () => {
+    assert.equal(GENUARY.prizes.totalPool, "3,400 tez");
+    assert.equal(GENUARY.prizes.creatorPool, "3,000 tez");
+    assert.equal(GENUARY.prizes.cupPool, "400 tez");
     assert.deepEqual(
         GENUARY.prizes.tiers.map((t) => [t.id, t.amount]),
         [
-            ["daily", "31 XTZ / day"],
-            ["weekly", "250 XTZ / week"],
-            ["grand", "1,000 XTZ"],
+            ["grand", "1,000 tez"],
+            ["weekly", "250 tez"],
+            ["daily", "31 tez"],
         ],
     );
     assert.deepEqual(
@@ -137,8 +131,6 @@ test("copy constraints: hero <= 20 words, no jargon above FAQ, no em dashes", ()
         GENUARY.hero.subtitle,
         GENUARY.hero.summary,
         ...GENUARY.whoItsFor.items.map((i) => i.text),
-        GENUARY.prizes.summary,
-        GENUARY.prizes.closer,
         ...GENUARY.prizes.tiers.map((t) => `${t.label} ${t.summary}`),
         ...GENUARY.howToEnter.steps.map((s) => s.title),
         GENUARY.howToEnter.tip,

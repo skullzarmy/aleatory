@@ -159,7 +159,7 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                                             )
                                         </p>
                                         <p className="mt-1 text-xs text-muted-foreground">
-                                            {result.forfeit.amountTez} XTZ moved to{" "}
+                                            {result.forfeit.amountTez} tez moved to{" "}
                                             {result.forfeit.destination.kind === "day"
                                                 ? `Day ${result.forfeit.destination.day}`
                                                 : "the grand prize"}

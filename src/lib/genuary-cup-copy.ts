@@ -18,7 +18,7 @@ export function tez(mutez: string | null): string | null {
 }
 
 /** The prize as it is said out loud: "400 tez". */
-export const CUP_PRIZE = GENUARY.prizes.cupPool.replace("XTZ", "tez");
+export const CUP_PRIZE = GENUARY.prizes.cupPool;
 
 /** What the Cup says about a mint: the news, and what comes next if anything. */
 export interface CupLine {

@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { AccountLink } from "@/components/account/AccountLink";
@@ -8,7 +7,7 @@ import { AutoList } from "@/components/feed/AutoGrid";
 import { GeneratorCard } from "@/components/generator/GeneratorCard";
 import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
 import { PrizeBand } from "@/components/genuary/PrizeBand";
-import { PrizeGroupHeading } from "@/components/genuary/PrizeGroupHeading";
+import { PrizesSection } from "@/components/genuary/PrizesSection";
 import { StampCardBand } from "@/components/genuary/StampCardBand";
 import { WrappedBand } from "@/components/genuary/WrappedBand";
 import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
@@ -26,7 +25,6 @@ import { BRAND, tzktLink } from "@/lib/config";
 import {
     currentGenuaryDayTag,
     dayCutoffIso,
-    formatTotalPoolLine,
     GENUARY,
     GENUARY_DAYS,
     genuaryDayDate,
@@ -98,9 +96,7 @@ export default async function GenuaryPage({
     const clockOffsetMs = rehearsal.active ? now.getTime() - Date.now() : 0;
     const awards = getGenuaryAwardsForWindow(windowStartIso);
     const clock = getGenuaryClockState(now.getTime(), windowStartIso);
-    const totalPoolLine = formatTotalPoolLine();
     const dayTag = currentGenuaryDayTag(now.getTime(), windowStartIso);
-    const showRules = GENUARY.showRules;
     const showCup = isCupVisible();
     const showGlobe = isGlobeSectionVisible(now.getTime());
     const claimOpens = getCupWindowDates(windowStartIso).windowEndDay;
@@ -130,8 +126,7 @@ export default async function GenuaryPage({
                 <WhoItsForSection />
                 <StampCardBand opens={claimOpens} ended={false} />
                 <PrizesSection
-                    totalPoolLine={totalPoolLine}
-                    showRules={showRules}
+                    phase={clock.phase}
                     cup={
                         showCup && cupState ? (
                             <CollectorsCupBand
@@ -549,11 +544,9 @@ export default async function GenuaryPage({
                                         )}
                                     </div>
 
-                                    {GENUARY.prizes.showAmounts && (
-                                        <p className="mt-1 font-mono text-lg font-bold text-foreground">
-                                            {award.prizeTez.toLocaleString("en-US")} XTZ
-                                        </p>
-                                    )}
+                                    <p className="mt-1 font-mono text-lg font-bold text-foreground">
+                                        {award.prizeTez.toLocaleString("en-US")} tez
+                                    </p>
 
                                     {pick?.declined ? (
                                         <div className="mt-4 rounded-lg border border-border/70 bg-muted/30 p-3">
@@ -610,8 +603,7 @@ export default async function GenuaryPage({
             <ParticipationTracker />
             <HowToEnter dayTag={dayTag} />
             <PrizesSection
-                totalPoolLine={totalPoolLine}
-                showRules={showRules}
+                phase={clock.phase}
                 cup={
                     showCup && cupState ? (
                         <CollectorsCupBand
@@ -673,125 +665,6 @@ function WhoItsForSection() {
                     </li>
                 ))}
             </ul>
-        </section>
-    );
-}
-
-/** A tier amount like "31 XTZ / day": the figure as the card headline, its period beside it. */
-function TierAmount({ amount }: { amount: string }) {
-    const [figure, period] = amount.split(" / ");
-    return (
-        <p className="mt-3 flex items-baseline gap-2">
-            <span className="text-4xl font-bold leading-none tracking-tight text-foreground sm:text-5xl">
-                {figure}
-            </span>
-            {period && (
-                <span className="text-base font-medium text-genuary-soft-foreground">
-                    / {period}
-                </span>
-            )}
-        </p>
-    );
-}
-
-function PrizesSection({
-    totalPoolLine,
-    showRules = GENUARY.showRules,
-    cup = null,
-}: {
-    totalPoolLine: string | null;
-    showRules?: boolean;
-    /** The Collector's Cup prize group, shown after the creator prizes. */
-    cup?: ReactNode;
-}) {
-    const { prizes } = GENUARY;
-    return (
-        <section
-            id="prizes"
-            aria-labelledby="genuary-prizes-heading"
-            className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
-        >
-            <h2
-                id="genuary-prizes-heading"
-                className="flex flex-wrap items-baseline gap-x-3 gap-y-1"
-            >
-                {totalPoolLine ? (
-                    <>
-                        <span className="text-[clamp(3.25rem,10vw,7rem)] font-bold leading-[0.9] tracking-[-0.04em] text-genuary">
-                            {prizes.totalPool}
-                        </span>
-                        <span className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-                            in prizes
-                        </span>
-                    </>
-                ) : (
-                    <span className="text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
-                        {prizes.heading}
-                    </span>
-                )}
-            </h2>
-
-            <div className="mt-10 sm:mt-12">
-                <PrizeGroupHeading
-                    label={prizes.creatorHeading}
-                    amount={totalPoolLine ? prizes.creatorPool : null}
-                />
-                <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-                    {prizes.summary}{" "}
-                    <a
-                        href={GENUARY.links.artOnTezos.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
-                    >
-                        {GENUARY.links.artOnTezos.name} ({GENUARY.links.artOnTezos.handle})
-                    </a>
-                    .
-                </p>
-
-                <ul className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
-                    {prizes.tiers.map((tier) => (
-                        <li
-                            key={tier.id}
-                            className="flex flex-col justify-between rounded-2xl border border-genuary/30 bg-genuary-soft p-6 sm:p-8"
-                        >
-                            <div>
-                                <h4 className="text-sm font-semibold uppercase tracking-wider text-genuary-soft-foreground">
-                                    {tier.label}
-                                </h4>
-                                {prizes.showAmounts && <TierAmount amount={tier.amount} />}
-                                <p className="mt-4 text-sm leading-relaxed text-foreground sm:text-base">
-                                    {tier.summary}
-                                </p>
-                                {tier.badge && (
-                                    <p className="mt-3 text-sm leading-relaxed text-genuary-soft-foreground">
-                                        {tier.badge}
-                                    </p>
-                                )}
-                            </div>
-                        </li>
-                    ))}
-                </ul>
-
-                <p className="mt-4 text-sm text-muted-foreground">{prizes.badgeNote}</p>
-                <p className="mt-5 text-sm font-medium text-foreground sm:text-base">
-                    {prizes.closer}
-                </p>
-            </div>
-
-            {cup}
-
-            {showRules && (
-                <p className="mt-8 text-sm text-muted-foreground">
-                    {GENUARY.rules.prefix}{" "}
-                    <Link
-                        href={GENUARY.rules.href}
-                        className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
-                    >
-                        {GENUARY.rules.linkLabel}
-                    </Link>
-                </p>
-            )}
         </section>
     );
 }

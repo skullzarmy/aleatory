@@ -92,7 +92,7 @@ export function GenuaryBanner({ rehearsalNotice = null }: { rehearsalNotice?: st
                     </span>
                     <span>
                         A new generative art theme every day in January on Tezos.{" "}
-                        <strong className="font-semibold">3,400 XTZ in prizes.</strong>
+                        <strong className="font-semibold">3,400 tez in prizes.</strong>
                     </span>
                     <Link
                         href="/genuary"

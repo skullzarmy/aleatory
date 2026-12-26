@@ -15,7 +15,6 @@ import { formatTezFixed, shortAddress } from "@/lib/utils";
 import { ALBUM, ALBUM_BUTTON } from "./album";
 import { CUP_STAKES, Stakes } from "./CupStakes";
 
-const ARTIST_PRIZES = GENUARY.prizes.creatorPool.replace("XTZ", "tez");
 /** One draw a day, and every jury award. */
 const CHANCES = GENUARY_DAYS + GENUARY_AWARDS.length;
 const BUTTON = `${ALBUM_BUTTON} max-sm:min-h-12 max-sm:py-2`;
@@ -71,7 +70,7 @@ export function PrizeBand({
                     icon={Paintbrush}
                     glow="bg-[radial-gradient(30rem_20rem_at_10%_40%,#7a2c1a,transparent)]"
                     label="Make art"
-                    prize={ARTIST_PRIZES}
+                    prize={GENUARY.prizes.creatorPool}
                     stakes={`for artists. ${CHANCES} chances to win!`}
                     under={`${GENUARY_DAILY_PRIZE_TEZ} tez every day, ${GENUARY_WEEKLY_PRIZE_TEZ} every week, and ${GENUARY_GRAND_PRIZE_TEZ.toLocaleString("en-US")} for the best of the month.`}
                 >

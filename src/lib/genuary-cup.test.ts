@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GET as getClockRoute } from "@/app/api/genuary/clock/route";
 import { metadata as cupPageMetadata } from "@/app/genuary/cup/page";
@@ -18,6 +18,7 @@ import GenuaryRulesPage from "@/app/genuary/rules/page";
 import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
 import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
 import { PrizeBand } from "@/components/genuary/PrizeBand";
+import { PrizesSection } from "@/components/genuary/PrizesSection";
 import { CupPodium } from "@/components/genuary/CupPodium";
 import { GenuaryHero } from "@/components/genuary/GenuaryHero";
 import { applyGenuaryPrefill, GENUARY, genuaryPrefillDay } from "./genuary";
@@ -32,6 +33,7 @@ import {
     CUP_PRIZE_TEZ,
     cupAnnounceDateIso,
     type CupConsoleInputs,
+    type CupCountResult,
     type CupFinalResult,
     type CupGeneratorInput,
     type CupRawTransaction,
@@ -1291,13 +1293,13 @@ async function run() {
         // Hero pill gating
         const heroHidden = renderToStaticMarkup(createElement(GenuaryHero, { showCup: false }));
         assert.equal(
-            heroHidden.includes("Collectors: win 400 XTZ in the Collector"),
+            heroHidden.includes("Collectors: win 400 tez in the Collector"),
             false,
             "hero pill must stay hidden when showCup is false",
         );
         const heroShown = renderToStaticMarkup(createElement(GenuaryHero, { showCup: true }));
         assert.ok(
-            heroShown.includes("Collectors: win 400 XTZ in the Collector&#x27;s Cup"),
+            heroShown.includes("Collectors: win 400 tez in the Collector&#x27;s Cup"),
             "hero pill must render exact copy when showCup is true",
         );
         assert.ok(heroShown.includes('href="#collectors-cup"'));
@@ -1358,10 +1360,9 @@ async function run() {
         );
         assert.ok(bandEmpty.includes('id="collectors-cup"'));
         assert.ok(bandEmpty.includes("Collector&#x27;s Cup"));
-        assert.ok(bandEmpty.includes("400 XTZ"));
-        assert.ok(bandEmpty.includes("400 tez."));
+        assert.ok(bandEmpty.includes("400 tez"));
         assert.ok(bandEmpty.includes("6 days left"));
-        assert.ok(bandEmpty.includes("One winner. Biggest collector takes it all!"));
+        assert.ok(bandEmpty.includes("Biggest collector takes it all!"));
         assert.ok(bandEmpty.includes("Get in the race"));
         const bandBefore = renderToStaticMarkup(
             createElement(CollectorsCupBand, {
@@ -1372,26 +1373,83 @@ async function run() {
             }),
         );
         assert.equal(bandBefore.includes("Get in the race"), false, "nothing to collect yet");
-        assert.ok(
-            bandEmpty.includes(
-                "Every tez you spend collecting Genuary 2027 pieces on Aleatory in January counts. The wallet with the highest total takes 400 XTZ and a permanent",
-            ),
+        assert.ok(bandEmpty.includes("Every tez you spend on Genuary art on Aleatory counts."));
+        assert.match(bandEmpty, /<a[^>]*href="\/genuary\/cup"[^>]*>Who&#x27;s winning<\/a>/);
+        assert.ok(bandEmpty.includes("The lead is wide open. Take it!"));
+
+        const ranked: CupCountResult = {
+            ...emptyCount,
+            standings: [W_ALICE, W_BOB].map((wallet, i) => ({
+                rank: i + 1,
+                wallet,
+                totalMutez: String(6_990_000 - i * 2_530_000),
+                countedCount: 1,
+                reachedAt: "2027-01-05T12:00:00Z",
+                reachedOpId: i + 1,
+            })),
+        };
+        const names = new Map([[W_ALICE, "alice.tez"]]);
+        const bandRanked = renderToStaticMarkup(
+            createElement(CollectorsCupBand, {
+                count: ranked,
+                finalResult: null,
+                nameMap: names,
+                race: { live: true, note: "Ends today!" },
+            }),
         );
-        assert.ok(bandEmpty.includes('href="https://fafolab.xyz"'));
-        assert.ok(bandEmpty.includes('rel="noopener noreferrer"'));
-        assert.ok(bandEmpty.includes('href="/genuary/cup"'));
-        assert.ok(bandEmpty.includes('href="/genuary/cup/rules"'));
-        assert.ok(bandEmpty.includes("Top collectors"));
-        assert.ok(
-            bandEmpty.includes(
-                "The board is wide open. Your first Genuary collect puts you on it.",
-            ),
+        assert.match(bandRanked, /1st.*alice\.tez.*6\.99.*2nd.*4\.46/);
+        assert.ok(bandRanked.includes(shortAddress(W_BOB)));
+        assert.equal(bandRanked.includes("wide open"), false);
+        const bandWon = renderToStaticMarkup(
+            createElement(CollectorsCupBand, {
+                count: ranked,
+                finalResult: {
+                    ...ranked,
+                    finalized: true,
+                    finalizedAt: "2027-02-01T00:10:00Z",
+                    finalizedBy: W_CREATOR,
+                    forfeits: [],
+                    payoutWallet: null,
+                },
+                nameMap: names,
+                race: { live: false, note: null },
+            }),
         );
+        assert.ok(bandWon.includes("alice.tez won the Collector&#x27;s Cup!"));
+        assert.equal(bandWon.includes("Who&#x27;s winning"), false);
+        assert.equal(bandWon.includes("Get in the race"), false);
+
+        // The prizes around it: artists first, one button a phase, everything linked once.
+        const prizes = (phase: "before" | "live" | "after", cup: ReactNode = null) =>
+            renderToStaticMarkup(createElement(PrizesSection, { phase, cup }));
+        const both = prizes("live", createElement("i", null, "the Cup"));
+        const order = [
+            "3,400 tez in prizes",
+            "3,000 tez",
+            "1,000 tez",
+            "250 tez",
+            "31 tez",
+            "Make today&#x27;s piece",
+            "the Cup",
+            "also earn a permanent badge",
+            'href="https://fafolab.xyz"',
+            'href="/genuary/rules"',
+            'href="/genuary/cup/rules"',
+        ].map((text) => both.indexOf(text));
+        assert.ok(
+            order.every((at, i) => at > (order[i - 1] ?? -1)),
+            String(order),
+        );
+        assert.match(prizes("before"), /href="#how-to-enter"[^>]*>How to enter/);
+        assert.equal(/How to enter|today&#x27;s piece/.test(prizes("after")), false);
+        const artistsOnly = prizes("live");
+        assert.ok(artistsOnly.includes("3,000 tez in prizes"));
+        assert.equal(/Cup|FAFOlab/.test(artistsOnly), false);
 
         // /genuary/cup metadata description
         assert.equal(
             cupPageMetadata.description,
-            "Win 400 XTZ in the Genuary 2027 Collector's Cup on Aleatory. Collect Genuary art in January; the top collector takes the prize.",
+            "Win 400 tez in the Genuary 2027 Collector's Cup on Aleatory. Collect Genuary art in January; the top collector takes the prize.",
         );
     });
 
