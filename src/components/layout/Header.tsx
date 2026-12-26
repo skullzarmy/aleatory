@@ -18,6 +18,7 @@ import { lineForPath, type SiteLine } from "@/lib/lines";
 // an artist picks one inside the deploy form, so nobody arrives at the list on
 // their way somewhere.
 const NAV = [
+    { href: "/genuary", label: "Genuary", weight: "font-bold" },
     { href: "/explore", label: "Explore" },
     { href: "/mints", label: "Mints" },
     { href: "/market", label: "Market" },
@@ -82,7 +83,7 @@ export function Header() {
 
                 <nav
                     aria-label="Main"
-                    className="hidden gap-4 text-sm text-muted-foreground sm:flex"
+                    className="hidden gap-4 text-sm text-muted-foreground md:flex"
                 >
                     {NAV.map((item) => {
                         const here = isHere(pathname, item.href);
@@ -92,8 +93,10 @@ export function Header() {
                                 href={item.href}
                                 aria-current={here ? "page" : undefined}
                                 className={`relative inline-flex items-center py-1 transition-colors hover:text-foreground ${
+                                    item.weight ?? (here ? "font-semibold" : "")
+                                } ${
                                     here
-                                        ? `font-semibold text-foreground after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:rounded-full ${
+                                        ? `text-foreground after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:rounded-full ${
                                               line ? ACTIVE_BAR_CLASS[line] : "after:bg-foreground"
                                           }`
                                         : ""
@@ -113,7 +116,7 @@ export function Header() {
                     )}
                     {/* Unlike the theme toggle, the network badge stays visible at every
                         width: which chain you're about to sign against isn't a preference. */}
-                    <span className="hidden sm:inline-flex">
+                    <span className="hidden md:inline-flex">
                         <ThemeToggle />
                     </span>
                     <ConnectButton />
@@ -124,7 +127,7 @@ export function Header() {
                         aria-expanded={open}
                         aria-controls="mobile-nav"
                         aria-label={open ? "Close menu" : "Open menu"}
-                        className="-mr-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground sm:hidden"
+                        className="-mr-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground md:hidden"
                     >
                         {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
                     </button>
@@ -135,7 +138,7 @@ export function Header() {
                 <nav
                     id="mobile-nav"
                     aria-label="Main"
-                    className="border-t border-border bg-background sm:hidden"
+                    className="border-t border-border bg-background md:hidden"
                 >
                     <ul className="mx-auto max-w-7xl px-2 py-2">
                         {NAV.map((item) => {
@@ -146,8 +149,10 @@ export function Header() {
                                         href={item.href}
                                         aria-current={here ? "page" : undefined}
                                         className={`flex min-h-[44px] items-center rounded-md px-3 text-base transition-colors hover:bg-accent ${
+                                            item.weight ?? (here ? "font-semibold" : "")
+                                        } ${
                                             here
-                                                ? "border-l-[3px] border-line-active font-semibold text-foreground"
+                                                ? "border-l-[3px] border-line-active text-foreground"
                                                 : "text-muted-foreground"
                                         }`}
                                     >
