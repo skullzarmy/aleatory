@@ -39,8 +39,8 @@ the site, so that file keeps its name and place.
 from the site's own drawing code, with the collection's picture beside it, and a
 test holds the program and the site to the same drawing.
 
-A full drawing is 27 KB for seven stamps and 223 KB for a complete month, 7 to
-56 tez of storage a card. The record is 250 bytes to 1.7 KB.
+A full drawing is 100 KB for seven stamps and 270 KB for a complete month, 26 to
+69 tez of storage a card. The record is 250 bytes to 1.7 KB.
 
 ## What it costs
 
@@ -48,12 +48,12 @@ Measured on a local chain running the current protocol.
 
 | | |
 |---|---|
-| The contract, once | 5.2 tez |
+| The contract, once | 5.7 tez |
 | A card with 7 stamps | 0.15 tez |
 | A card with 15 stamps | 0.21 tez |
-| A card with all 62 | 0.51 tez |
+| A card with all 62 | 0.52 tez |
 
-Three hundred cards come to about 65 tez, and 154 if every one were full.
+Three hundred cards come to about 65 tez, and 155 if every one were full.
 
 ## Who can do what
 
@@ -132,7 +132,7 @@ and go out once there is room.
 
 ## Setting it up
 
-The deployer wallet needs about 6 tez, 5.2 of them for the contract. On the machine
+The deployer wallet needs about 7 tez, 5.7 of them for the contract. On the machine
 you deploy from, with the environment the platform
 contracts were deployed with (`TEZOS_WALLET_PRIV_KEY`, `ALEA_ADMIN_ADDRESS`,
 `ALEA_TREASURY_ADDRESS`, `ALEA_AGENT_ADDRESS`):

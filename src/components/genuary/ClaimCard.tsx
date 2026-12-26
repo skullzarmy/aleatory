@@ -89,6 +89,7 @@ export function ClaimCard({
     const field = useRef<HTMLInputElement>(null);
     /** What the wallet signed, for as long as the site has not taken the claim. */
     const signed = useRef<SignedName | null>(null);
+    const top = useRef<HTMLElement>(null);
     const status = useRef<HTMLDivElement>(null);
     const pressed = useRef(false);
 
@@ -170,9 +171,13 @@ export function ClaimCard({
         if (address === wallet) field.current?.focus();
     }, [asked, address, wallet]);
 
-    // The button that was pressed is gone, so the focus moves to what replaced it.
+    // The button that was pressed is gone, so the focus moves to what replaced it,
+    // and a phone goes back up to the card that is about to land.
     useEffect(() => {
-        if (step >= 0 && pressed.current) status.current?.focus();
+        if (step >= 0 && pressed.current) {
+            status.current?.focus({ preventScroll: true });
+            top.current?.scrollIntoView({ block: "start" });
+        }
         pressed.current = false;
     }, [step]);
 
@@ -216,8 +221,9 @@ export function ClaimCard({
 
     return (
         <section
+            ref={top}
             aria-labelledby="claim-heading"
-            className="relative grid gap-7 overflow-hidden rounded-2xl border border-white/20 bg-[#15171b] bg-[radial-gradient(38rem_30rem_at_50%_78%,#7a2c1a,transparent)] p-5 text-white sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:items-center lg:gap-x-12 lg:gap-y-5 lg:bg-[radial-gradient(44rem_34rem_at_76%_50%,#7a2c1a,transparent)] lg:p-12"
+            className="relative scroll-mt-8 grid gap-7 overflow-hidden rounded-2xl border border-white/20 bg-[#15171b] bg-[radial-gradient(38rem_30rem_at_50%_78%,#7a2c1a,transparent)] p-5 text-white sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:items-center lg:gap-x-12 lg:gap-y-5 lg:bg-[radial-gradient(44rem_34rem_at_76%_50%,#7a2c1a,transparent)] lg:p-12"
         >
             <div className="min-w-0 space-y-5 lg:self-end">
                 <h2
