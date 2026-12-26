@@ -47,7 +47,11 @@ const END = Date.parse(eventWindowEndIso(GENUARY_START_ISO));
 const DAY = 86_400_000;
 const noon = (day: number) => new Date(START + (day - 1) * DAY + DAY / 2).toISOString();
 
-/** Time, set where a test needs it and fast enough that a retry's wait is over at once. */
+/**
+ * Time, set where a test needs it and fast enough that a retry's wait is over at
+ * once. It only goes forward: the reader of the indexer paces itself by it, and
+ * would wait for it to catch up.
+ */
 const PACE = 200;
 const RealDate = Date;
 const realTimeout = globalThis.setTimeout;
@@ -719,7 +723,7 @@ async function main() {
     );
 
     await test("a wallet's own signature is taken for the name it signed, whatever its key", async () => {
-        setClock(END, 1);
+        setClock(now(), 1);
         for (const { wallet, sign } of signers) {
             assert.equal(site.isSignedBy(wallet, await sign()), true, wallet);
             assert.equal(site.isSignedBy(wallet, await sign({ name: "" })), true, wallet);
@@ -784,7 +788,7 @@ async function main() {
     await test("the address answers a wallet, and refuses everything else", async () => {
         const [me, stranger] = signers;
         chain.owner = me.wallet;
-        setClock(END);
+        setClock(now());
         fresh();
         await site.foldCollects();
         setClock(now(), 1);

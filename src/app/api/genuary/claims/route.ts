@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
+import { callerTurn } from "@/lib/caller-turn";
 import { cardName, NAME_RULE } from "@/lib/genuary-card-art";
 import { claimState, isSignedBy, pressClaim } from "@/lib/genuary-claim-desk";
 import { isTezosWalletAddress } from "@/lib/genuary-draw-core.mjs";
-import { claimTurn, getGenuaryStorePrefix } from "@/lib/genuary-store";
 
 export const dynamic = "force-dynamic";
 
@@ -43,10 +43,7 @@ export async function POST(request: Request) {
     const name = text("name");
     if (cardName(name) !== name) return refuse(NAME_RULE, 400);
     try {
-        // Netlify sets this one itself, so a caller cannot pick its own.
-        const caller = request.headers.get("x-nf-client-connection-ip");
-        const turn = `${getGenuaryStorePrefix()}claims:press:${caller}`;
-        if (caller && !(await claimTurn(turn, PRESS_GAP))) {
+        if (!(await callerTurn(request, "claims:press", PRESS_GAP))) {
             return refuse("Give it a second, then try again.", 429);
         }
         const signed = {

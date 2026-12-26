@@ -1,5 +1,4 @@
 /** What the site answers when somebody claims their card, and while they wait. */
-import { getPkhfromPk, verifySignature } from "@taquito/utils";
 import { finishAfterResponse } from "./after-response";
 import { getGenuaryClockState } from "./genuary";
 import { cardName, readCardRecord } from "./genuary-card-art";
@@ -16,8 +15,8 @@ import type { ClaimState } from "./genuary-claim-state";
 import { readFinalCard } from "./genuary-stamp-card";
 import { earnedStamps, STAMPS_TO_CLAIM } from "./genuary-stamps";
 import { getGenuaryNow, getGenuaryWindowStartIso } from "./genuary-store";
+import { isMessageSignedBy } from "./message-signature";
 import { tapProvider } from "./provider-tap";
-import { messageBytes } from "./signed-message";
 
 /** The event is over and there is a contract to claim from. */
 export function claimsAreOpen(): boolean {
@@ -43,19 +42,13 @@ export async function claimState(wallet: string): Promise<ClaimState> {
 
 /** Whether a wallet itself asked for its card with this name on it, in the last day. */
 export function isSignedBy(wallet: string, signed: SignedName, now: Date = new Date()): boolean {
-    const { name, signedAt, publicKey, signature } = signed;
+    const { name, signedAt } = signed;
     if (cardName(name) !== name) return false;
     const at = new Date(signedAt);
     if (!(Math.abs(now.getTime() - at.getTime()) < SIGNED_FOR_MS)) return false;
     if (at.toISOString() !== signedAt) return false;
-    try {
-        if (getPkhfromPk(publicKey) !== wallet) return false;
-        const message = claimMessage({ wallet, name, contract: STAMP_CARD_CONTRACT, signedAt });
-        return verifySignature(messageBytes(message), publicKey, signature);
-    } catch {
-        // Not a key, or not a signature.
-        return false;
-    }
+    const message = claimMessage({ wallet, name, contract: STAMP_CARD_CONTRACT, signedAt });
+    return isMessageSignedBy(wallet, message, signed);
 }
 
 /**
