@@ -21,6 +21,7 @@ import {
     fetchTransactionsByIds,
     type TzktEventRow,
 } from "./genuary-cup-chain";
+import { OVERLAP, stretches } from "./genuary-cup-ledger";
 import { eventWindowEndIso } from "./genuary-draw-core.mjs";
 import { chunks, pool } from "./genuary-entry-read.mjs";
 import {
@@ -49,12 +50,6 @@ export interface CollectRow extends Collect {
 }
 
 const VERSION = 2;
-/**
- * Blocks before a mark that each read covers again, about 15 minutes. TzKT
- * answers from several servers, and one that is behind can miss a block another
- * has already called final.
- */
-const OVERLAP = 150;
 const REFRESH_SECONDS = 120;
 /** How long a mint noted ahead of the record is kept, which is long past the record catching up. */
 const NOTED_SECONDS = 3_600;
@@ -120,8 +115,8 @@ export interface LedgerSource {
 /**
  * Brings the record up to the newest final block. Generators at the same mark
  * are read together, and one that is new to the event starts from its first
- * day. The end of the last stretch is read again, for a block that came late. Any failed read throws before that group's mark moves, so the next turn
- * reads the same stretch again.
+ * day. A failed read throws before that stretch's mark moves, so the next turn
+ * reads it again.
  */
 export async function foldCollects(
     source: LedgerSource = chainSource,
@@ -134,32 +129,21 @@ export async function foldCollects(
         hgetAll(marksKey),
     ]);
 
-    const groups = new Map<number | null, string[]>();
-    for (const generator of generators) {
-        const mark = marks[generator];
-        const after = typeof mark === "number" ? mark : null;
-        if (after !== null && after >= toLevel) continue;
-        groups.set(after, [...(groups.get(after) ?? []), generator]);
-    }
-
-    for (const [after, group] of groups) {
-        for (const chunk of chunks(group, CHUNK_SIZE)) {
-            const from = after === null ? null : after - OVERLAP;
-            const rows = await source.collects(chunk, from, toLevel);
-            const first = new Map<string, CollectRow>();
-            for (const row of rows) {
-                const id = `${row.wallet}:${row.generator}`;
-                if (!first.has(id)) first.set(id, row);
-            }
-            await hsetMissing(
-                [...first.values()].map(({ wallet, generator, tokenId, seed, at }) => ({
-                    key: keyOf(windowStartIso, wallet),
-                    field: generator,
-                    value: { tokenId, seed, at } satisfies Collect,
-                })),
-            );
-            await hsetFields(marksKey, Object.fromEntries(chunk.map((g) => [g, toLevel])));
+    const markOf = (g: string) => (typeof marks[g] === "number" ? marks[g] : null);
+    for (const { afterLevel, part } of stretches(generators, markOf, toLevel)) {
+        const first = new Map<string, CollectRow>();
+        for (const row of await source.collects(part, afterLevel, toLevel)) {
+            const id = `${row.wallet}:${row.generator}`;
+            if (!first.has(id)) first.set(id, row);
         }
+        await hsetMissing(
+            [...first.values()].map(({ wallet, generator, tokenId, seed, at }) => ({
+                key: keyOf(windowStartIso, wallet),
+                field: generator,
+                value: { tokenId, seed, at } satisfies Collect,
+            })),
+        );
+        await hsetFields(marksKey, Object.fromEntries(part.map((g) => [g, toLevel])));
     }
 }
 

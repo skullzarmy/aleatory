@@ -31,7 +31,7 @@ const WRITE_SIZE = 500;
  * answers from several servers, and one that is behind can miss a block another
  * has already called final.
  */
-const OVERLAP = 150;
+export const OVERLAP = 150;
 
 /** A row under the id TzKT gave its event or operation, which orders rows by block. */
 export interface LedgerRow<T> {
@@ -97,7 +97,28 @@ class Rows<T> {
     }
 }
 
-const from = (mark: number) => mark - OVERLAP;
+/**
+ * What is left to read of `addresses` up to `toLevel`, those at the same mark
+ * together. A mark is the block an address has been read up to, or null.
+ */
+export function stretches(
+    addresses: Iterable<string>,
+    markOf: (address: string) => number | null,
+    toLevel: number,
+): { readonly afterLevel: number | null; readonly part: string[] }[] {
+    const byMark = new Map<number | null, string[]>();
+    for (const address of new Set(addresses)) {
+        const mark = markOf(address);
+        if (mark !== null && mark >= toLevel) continue;
+        byMark.set(mark, [...(byMark.get(mark) ?? []), address]);
+    }
+    return [...byMark].flatMap(([mark, group]) =>
+        chunks(group, CHUNK_SIZE).map((part) => ({
+            afterLevel: mark === null ? null : mark - OVERLAP,
+            part,
+        })),
+    );
+}
 
 /** Brings the ledger up to the newest final block, then counts what it holds at that block. */
 export async function countFromLedger(
@@ -116,25 +137,12 @@ export async function countFromLedger(
         hgetAll(keyOf("transactions")),
     ]);
     const transactions = new Rows<CupRawTransaction>(keyOf("transactions"), savedTransactions);
-    const markOf = (kind: "mints" | "sales", address: string) =>
-        marks[`${kind}:${address}`] as ContractMark | undefined;
-
-    /** Contracts still to read, those at the same mark together. */
-    const stretches = (kind: "mints" | "sales", addresses: Iterable<string>) => {
-        const byMark = new Map<number | null, string[]>();
-        for (const address of new Set(addresses)) {
-            const mark = markOf(kind, address)?.to ?? null;
-            if (mark !== null && mark >= toLevel) continue;
-            byMark.set(mark, [...(byMark.get(mark) ?? []), address]);
-        }
-        return [...byMark].flatMap(([mark, group]) =>
-            chunks(group, CHUNK_SIZE).map((part) => ({
-                afterLevel: mark === null ? null : from(mark),
-                part,
-            })),
+    const toRead = (kind: "mints" | "sales", addresses: Iterable<string>) =>
+        stretches(
+            addresses,
+            (a) => (marks[`${kind}:${a}`] as ContractMark | undefined)?.to ?? null,
+            toLevel,
         );
-    };
-
     const setMarks = (kind: "mints" | "sales", read: readonly string[]) =>
         hsetFields(
             marksKey,
@@ -144,7 +152,7 @@ export async function countFromLedger(
         );
 
     const addresses = field.generators.map((g) => g.address);
-    await pool(stretches("mints", addresses), async ({ afterLevel, part }) => {
+    await pool(toRead("mints", addresses), async ({ afterLevel, part }) => {
         await transactions.add(await source.mints(part, afterLevel, toLevel, transactions.ids));
         await setMarks("mints", part);
     });
@@ -154,7 +162,7 @@ export async function countFromLedger(
         ...field.marketplaces,
         ...Object.keys(marks).flatMap((f) => (f.startsWith("sales:") ? f.slice(6) : [])),
     ]);
-    await pool(stretches("sales", marketplaces), async ({ afterLevel, part }) => {
+    await pool(toRead("sales", marketplaces), async ({ afterLevel, part }) => {
         await transactions.add(await source.sales(part, afterLevel, toLevel, transactions.ids));
         await setMarks("sales", part);
     });
