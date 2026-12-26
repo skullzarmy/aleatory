@@ -31,7 +31,7 @@
         "test:providers": "npx tsx src/lib/providers.test.ts",
         "test:sort": "npx tsx src/lib/generator-sort.test.ts",
         "test:cover-health": "npx tsx src/lib/cover-health.test.ts",
-        "test:genuary": "npx tsx src/lib/genuary.test.ts && npx tsx src/lib/genuary-phase3.test.ts && npx tsx src/lib/genuary-entries.test.ts && npx tsx src/lib/genuary-entries.test.ts && npx tsx src/lib/genuary-cup.test.ts && npx tsx src/lib/genuary-cup-ledger.test.ts && npx tsx src/lib/genuary-cup-play.test.ts && npx tsx src/lib/genuary-stamps.test.ts && npx tsx src/lib/genuary-claims.test.ts && npx tsx src/lib/genuary-wrapped.test.ts && npx tsx src/lib/genuary-theater.test.ts && npx tsx src/lib/genuary-nav.test.ts && npx tsx src/lib/genuary-jury.test.ts",
+        "test:genuary": "npx tsx src/lib/genuary.test.ts && npx tsx src/lib/genuary-phase3.test.ts && npx tsx src/lib/genuary-entries.test.ts && npx tsx src/lib/genuary-cup.test.ts && npx tsx src/lib/genuary-cup-ledger.test.ts && npx tsx src/lib/genuary-cup-play.test.ts && npx tsx src/lib/genuary-stamps.test.ts && npx tsx src/lib/genuary-claims.test.ts && npx tsx src/lib/genuary-wrapped.test.ts && npx tsx src/lib/genuary-theater.test.ts && npx tsx src/lib/genuary-nav.test.ts && npx tsx src/lib/genuary-jury.test.ts",
         "test:tezos": "npx tsx src/lib/tezos.test.ts",
         "test:bridge": "npx tsx src/lib/bridge.test.ts",
         "test:home": "npx tsx src/lib/home.test.ts",
