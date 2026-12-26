@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { CupCountResult } from "@/lib/genuary-cup-core.mjs";
-import { CUP_PRIZE, CUP_SLOW, ordinal } from "@/lib/genuary-cup-copy";
+import { CUP_OPEN, CUP_PRIZE, CUP_SLOW, ordinal } from "@/lib/genuary-cup-copy";
 import type { CupRace } from "@/lib/genuary-cup-visibility";
 import { formatTezFixed, shortAddress } from "@/lib/utils";
 import { ALBUM_BUTTON, ALBUM_FOCUS } from "./album";
@@ -77,7 +77,7 @@ export function CollectorsCupBand({
                 ) : (
                     race.live && (
                         <p className="mt-3 border-t border-white/15 py-3 text-base text-[#d5d9e2]">
-                            {unread ? CUP_SLOW : "The lead is wide open. Take it!"}
+                            {unread ? CUP_SLOW : CUP_OPEN}
                         </p>
                     )
                 )}

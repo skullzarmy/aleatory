@@ -85,3 +85,6 @@ export function parseTez(input: string): bigint | null {
 
 /** An offer above this asks for a second look before it escrows real money. */
 export const CONFIRM_ABOVE_MUTEZ = 100_000_000n;
+
+/** A count with its noun: "1 piece", "2 pieces". */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

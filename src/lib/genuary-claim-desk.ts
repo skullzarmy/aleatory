@@ -23,7 +23,7 @@ export function claimsAreOpen(): boolean {
     return clock.phase === "after";
 }
 
-export function stateOf(claim: Claim): ClaimState {
+function stateOf(claim: Claim): ClaimState {
     const { status, stamps, opHash, tokenId } = claim;
     if (status === "minted" && tokenId !== undefined) {
         return { state: "minted", stamps, tokenId, opHash };

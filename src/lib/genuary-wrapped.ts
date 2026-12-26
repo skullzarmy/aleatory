@@ -10,6 +10,7 @@ import { hashSeed } from "./genuary-art";
 import { renderStamp, tiltOf } from "./genuary-stamp-art";
 import { earnedStamps, type EarnedStamp, type StampCard, type StampEntry } from "./genuary-stamps";
 import { computeParticipation } from "./genuary-streaks";
+import { plural } from "./utils";
 
 export interface Wrapped {
     readonly wallet: string;
@@ -87,8 +88,6 @@ export function wrapped(input: {
             : null,
     };
 }
-
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export type WrappedFactKey = "days" | "streak" | "made" | "collected" | "favorite" | "cup";
 

@@ -3,6 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 import type { StampCard, StampDay } from "@/lib/genuary-stamps";
 import { ALBUM, ALBUM_FOCUS } from "./album";
 import { StampArt, StampSlot } from "./StampArt";
+import { plural } from "@/lib/utils";
 
 const LIFT = "transition-transform duration-200 motion-safe:hover:-translate-y-0.5";
 /** A stamp comes down onto the sheet, one after another. */
@@ -48,8 +49,6 @@ function Place({
     );
 }
 
-const pieces = (n: number) => `${n} ${n === 1 ? "piece" : "pieces"}`;
-
 function DayTile({
     day,
     standing,
@@ -90,7 +89,7 @@ function DayTile({
                         href={earnable ? `/genuary?day=${day.day}#day-section` : null}
                         label={
                             earnable
-                                ? `${caption}: ${pieces(day.entryCount)} to pick from`
+                                ? `${caption}: ${plural(day.entryCount, "piece")} to pick from`
                                 : standing === "today"
                                   ? "Today"
                                   : "No stamp yet"

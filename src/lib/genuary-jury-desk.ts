@@ -1,6 +1,7 @@
 /** What a juror's ballot page and the server both know about its data. Free of server code. */
 import type { GenuaryAwardId, GenuaryAwardSchedule } from "./genuary";
 import type { TheaterEntry } from "./genuary-theater";
+import { plural } from "./utils";
 
 /** A juror's own signed vote. */
 export interface CastBallot {
@@ -60,7 +61,7 @@ export function timeLeft(ms: number): string {
     const days = Math.floor(minutes / 1440);
     const hours = Math.floor((minutes % 1440) / 60);
     const rest = minutes % 60;
-    const say = (n: number, unit: string) => (n > 0 ? `${n} ${unit}${n === 1 ? "" : "s"}` : "");
+    const say = (n: number, unit: string) => (n > 0 ? plural(n, unit) : "");
     const parts =
         days > 0
             ? [say(days, "day"), say(hours, "hour")]

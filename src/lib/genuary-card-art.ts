@@ -187,7 +187,8 @@ const PITCH = 150;
 const STAMP = 126;
 const SEAL = 70;
 
-function place(svg: string, x: number, y: number, size: number, tilt = 0): string {
+/** A drawing set into a larger one, turned about its own middle. */
+export function place(svg: string, x: number, y: number, size: number, tilt = 0): string {
     const sized = svg.replace("<svg ", `<svg x="${x}" y="${y}" width="${size}" height="${size}" `);
     return tilt
         ? `<g transform="rotate(${tilt} ${x + size / 2} ${y + size / 2})">${sized}</g>`

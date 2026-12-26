@@ -10,7 +10,7 @@ import { maxDprFor } from "@/lib/renderLimits";
 import type { Scene } from "./TheaterScene";
 
 /** How long each piece holds the stage. */
-export const SCENE_MS = 30_000;
+const SCENE_MS = 30_000;
 /** Longer than the crossfade in `TheaterScene`, so the old piece leaves unseen. */
 const FADE_MS = 900;
 const RETRY_MS = 30_000;

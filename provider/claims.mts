@@ -40,7 +40,7 @@ const CLAIMS_PER_TURN = CARDS_PER_CALL * 4;
 /** Blocks after which an operation nobody has seen land is sent again. */
 export const LOST_AFTER = 10;
 /** Blocks a Tezos head can still replace. */
-export const FINALITY = 2;
+const FINALITY = 2;
 /** Mutez that minting leaves the agent, which is hundreds of pieces published. */
 export const KEPT_FOR_PIECES = 5e6;
 
@@ -288,7 +288,7 @@ async function send(
  * Draws a card from its record, pins the drawing and the document, and answers
  * the document. `creator` is the address the document credits.
  */
-export async function pinCard(claim: Claim, creator: string): Promise<string> {
+async function pinCard(claim: Claim, creator: string): Promise<string> {
     const card = readCardRecord(claim.stamps);
     if (card.wallet !== claim.wallet) throw new Error("the record names another wallet");
     const svg = Buffer.from(renderCard(card));
@@ -330,7 +330,7 @@ interface CardStorage {
 }
 
 /** The card contract, through a node. */
-export async function cardChain(
+async function cardChain(
     tezos: TezosToolkit,
     address: string,
 ): Promise<CardChain & { readonly administrator: string; readonly minter: string }> {

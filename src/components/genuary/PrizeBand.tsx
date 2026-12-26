@@ -10,7 +10,7 @@ import {
     GENUARY_WEEKLY_PRIZE_TEZ,
 } from "@/lib/genuary";
 import type { CupCountResult } from "@/lib/genuary-cup-core.mjs";
-import { CUP_PRIZE } from "@/lib/genuary-cup-copy";
+import { CUP_OPEN, CUP_PRIZE } from "@/lib/genuary-cup-copy";
 import { formatTezFixed, shortAddress } from "@/lib/utils";
 import { ALBUM, ALBUM_BUTTON } from "./album";
 import { CUP_STAKES, Stakes } from "./CupStakes";
@@ -95,7 +95,7 @@ export function PrizeBand({
                                 ? `${cup.nameMap.get(leader.wallet) || shortAddress(leader.wallet)} is winning with ${formatTezFixed(Number(leader.totalMutez))}\u00a0XTZ.`
                                 : cup.unread
                                   ? "Biggest collector takes it all!"
-                                  : "The lead is wide open. Take it!"
+                                  : CUP_OPEN
                         }
                     >
                         <Link href="/genuary/cup" className={BUTTON}>

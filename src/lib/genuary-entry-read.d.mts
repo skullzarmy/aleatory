@@ -33,7 +33,6 @@ export interface SealedGenerator {
     readonly cover?: string;
 }
 
-export const GENERATORS_AT_ONCE: number;
 export const DOCUMENTS_AT_ONCE: number;
 
 export function chunks<T>(items: readonly T[], size: number): T[][];

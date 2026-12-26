@@ -13,6 +13,9 @@ export function ordinal(n: number): string {
 /** In XTZ. */
 export const CUP_PRIZE = GENUARY.prizes.cupPool;
 
+/** While the race is on and nobody is in it. */
+export const CUP_OPEN = "The lead is wide open. Take it!";
+
 /** In place of the race while nobody can say who is in it. */
 export const CUP_SLOW = "Tezos is running slow. This will be back soon.";
 

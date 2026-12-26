@@ -14,7 +14,7 @@
  */
 
 /** Addresses named in one request. A request line has room for about two hundred. */
-export const GENERATORS_AT_ONCE = 100;
+const GENERATORS_AT_ONCE = 100;
 /** Generators in one request for metadata, whose every row carries a document. */
 export const DOCUMENTS_AT_ONCE = 40;
 const GENERATORS_PAGE = 200;

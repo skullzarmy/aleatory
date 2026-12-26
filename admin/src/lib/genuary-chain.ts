@@ -32,7 +32,7 @@ export interface AdminGenuaryEntry {
 }
 
 /** A pinned cover as the site serves it, resized. Empty for anything that is not one. */
-export function coverUrlFor(uri: unknown): string | undefined {
+function coverUrlFor(uri: unknown): string | undefined {
     const cid = typeof uri === "string" ? /^ipfs:\/\/([A-Za-z0-9]{46,64})$/.exec(uri)?.[1] : null;
     if (!cid) return undefined;
     const query = new URLSearchParams({ url: `/api/img/${cid}`, w: "256", q: "75" });

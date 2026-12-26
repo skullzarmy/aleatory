@@ -1,5 +1,6 @@
 import { ImageResponse } from "next/og";
 import { BRAND } from "@/lib/config";
+import { place } from "@/lib/genuary-card-art";
 import { renderSlot, renderStamp, tiltOf } from "@/lib/genuary-stamp-art";
 import { readStampCard } from "@/lib/genuary-stamp-card";
 import { resolveName } from "@/lib/identity";
@@ -34,11 +35,6 @@ export default async function Image({ params }: { params: Promise<{ address: str
         .map((d, i) => {
             const x = (i % COLUMNS) * CELL.width;
             const y = Math.floor(i / COLUMNS) * CELL.height;
-            const place = (svg: string, dx: number, size: number, tilt: number) =>
-                `<g transform="rotate(${tilt} ${x + dx + size / 2} ${y + dx + size / 2})">${svg.replace(
-                    "<svg ",
-                    `<svg x="${x + dx}" y="${y + dx}" width="${size}" height="${size}" `,
-                )}</g>`;
             const { day, made, collected } = d;
             const base = collected
                 ? renderStamp({
@@ -49,11 +45,12 @@ export default async function Image({ params }: { params: Promise<{ address: str
                   })
                 : renderSlot({ day, tone: "waiting", sealed: made !== null });
             return [
-                place(base, 2, STAMP, collected ? tiltOf(collected.seed, 2.2) : 0),
+                place(base, x + 2, y + 2, STAMP, collected ? tiltOf(collected.seed, 2.2) : 0),
                 made
                     ? place(
                           renderStamp({ kind: "made", day, seed: made.seed }),
-                          STAMP - SEAL + 6,
+                          x + STAMP - SEAL + 6,
+                          y + STAMP - SEAL + 6,
                           SEAL,
                           tiltOf(made.seed, 14),
                       )

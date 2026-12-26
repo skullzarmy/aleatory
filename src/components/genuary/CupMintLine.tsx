@@ -40,7 +40,8 @@ const NAME = `inline-flex min-h-[24px] items-center rounded font-mono text-[11px
 /**
  * What this mint wins, above the Mint button: a stamp, and a place in the
  * Collector's Cup. Each is only shown when it is true for the wallet that is
- * here. The Cup's prize is there from the start, and the place joins it once the standings are read.
+ * here. The Cup's prize is there from the start, and the place joins it once the
+ * standings are read.
  */
 export function CupMintLine({
     generator,
