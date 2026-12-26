@@ -13,12 +13,13 @@ const ROW_SIZE: Record<GenuaryPrizeTier["id"], string> = {
 const LINK =
     "whitespace-nowrap font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary";
 
-/** What there is to win, artists first and the Collector's Cup beside them. */
+/** What there is to win until the event ends, artists first and the Collector's Cup beside them. */
 export function PrizesSection({
-    phase,
+    live = false,
     cup = null,
 }: {
-    phase: "before" | "live" | "after";
+    /** The event is running, so there is a piece to make today. */
+    live?: boolean;
     /** The collectors' half. The artists' half takes the full width without it. */
     cup?: ReactNode;
 }) {
@@ -72,19 +73,17 @@ export function PrizesSection({
                             ))}
                         </ul>
                     </div>
-                    {phase !== "after" && (
-                        <div className="mt-auto pt-4">
-                            {phase === "live" ? (
-                                <Link href="/studio/new" className={ALBUM_BUTTON}>
-                                    Make today&apos;s piece
-                                </Link>
-                            ) : (
-                                <a href="#how-to-enter" className={ALBUM_BUTTON}>
-                                    How to enter
-                                </a>
-                            )}
-                        </div>
-                    )}
+                    <div className="mt-auto pt-4">
+                        {live ? (
+                            <Link href="/studio/new" className={ALBUM_BUTTON}>
+                                Make today&apos;s piece
+                            </Link>
+                        ) : (
+                            <a href="#how-to-enter" className={ALBUM_BUTTON}>
+                                How to enter
+                            </a>
+                        )}
+                    </div>
                 </div>
                 {cup}
             </div>

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { AccountLink } from "@/components/account/AccountLink";
@@ -18,9 +19,9 @@ import { GenuaryHero } from "@/components/genuary/GenuaryHero";
 import { GenuaryClosingCard, GenuaryTodayCard } from "@/components/genuary/GenuaryTodayCard";
 import { GenuaryInMemoryBadge } from "@/components/genuary/GenuaryTribute";
 import { HowToEnter } from "@/components/genuary/HowToEnter";
+import { JuryPicks } from "@/components/genuary/JuryPicks";
 import { JurySection } from "@/components/genuary/JurySection";
 import { LiveDayGrid, type LiveDayCardData } from "@/components/genuary/LiveDayGrid";
-import { ParticipationTracker } from "@/components/genuary/ParticipationTracker";
 import { BRAND, tzktLink } from "@/lib/config";
 import {
     currentGenuaryDayTag,
@@ -123,34 +124,36 @@ export default async function GenuaryPage({
                     clockOffsetMs={clockOffsetMs}
                     showCup={showCup}
                 />
-                <WhoItsForSection />
-                <StampCardBand opens={claimOpens} ended={false} />
-                <PrizesSection
-                    phase={clock.phase}
-                    cup={
-                        showCup && cupState ? (
-                            <CollectorsCupBand
-                                count={cupState.data}
-                                finalResult={cupState.finalResult}
-                                nameMap={cupNameMap}
-                                race={race}
-                            />
-                        ) : null
-                    }
-                />
-                <JurySection />
-                <HowToEnter dayTag={dayTag} />
-                <DayGrid
-                    windowStartIso={windowStartIso}
-                    revealedThroughDay={0}
-                    activeDay={null}
-                    prompts={promptsRead.data}
-                    themesPublished={themesPublished}
-                />
-                <GlobeSection />
-                <GenuaryFaq />
-                <OpenByDesignSection showChangesLink={false} />
-                <CreditsSection />
+                <Chapter>
+                    <PrizesSection
+                        cup={
+                            showCup && cupState ? (
+                                <CollectorsCupBand
+                                    count={cupState.data}
+                                    nameMap={cupNameMap}
+                                    race={race}
+                                />
+                            ) : null
+                        }
+                    />
+                    <JurySection />
+                </Chapter>
+                <Chapter>
+                    <DayGrid
+                        windowStartIso={windowStartIso}
+                        revealedThroughDay={0}
+                        activeDay={null}
+                        prompts={promptsRead.data}
+                        themesPublished={themesPublished}
+                    />
+                    <HowToEnter dayTag={dayTag} />
+                    <WhoItsForSection />
+                    <StampCardBand opens={claimOpens} ended={false} />
+                </Chapter>
+                <Chapter>
+                    <GlobeSection />
+                </Chapter>
+                <SmallPrint showChangesLink={false} />
             </div>
         );
     }
@@ -255,42 +258,8 @@ export default async function GenuaryPage({
     const selectedDailyPayout = payouts[selectedAwardId] ?? null;
     const isSelectedToday = todayDay === selectedDay;
 
-    return (
-        <div className="pb-16 sm:pb-20">
-            {storeUnavailable && <EventStoreUnavailableNotice />}
-            {clock.phase === "live" ? (
-                <GenuaryTodayCard
-                    day={clock.day}
-                    dateLabel={(() => {
-                        const date = genuaryDayDate(clock.day, windowStartIso);
-                        return `${date.weekday}, ${date.month} ${date.date}`;
-                    })()}
-                    promptTitle={revealedPrompts[clock.day]?.title ?? null}
-                    promptCredit={revealedPrompts[clock.day]?.credit}
-                    promptInMemoryOf={revealedPrompts[clock.day]?.inMemoryOf}
-                    nextPromptIso={dayCutoffIso(clock.day, windowStartIso)}
-                    initialNowIso={now.toISOString()}
-                    entryCount={(entriesByDay.get(clock.day) ?? []).length}
-                />
-            ) : (
-                <GenuaryClosingCard />
-            )}
-
-            {clock.phase === "live" ? (
-                <PrizeBand
-                    cup={showCup && cupState ? { count: cupState.data, nameMap: cupNameMap } : null}
-                />
-            ) : (
-                showCup &&
-                cupState && (
-                    <CollectorsCupStrip
-                        count={cupState.data}
-                        finalResult={cupState.finalResult}
-                        nameMap={cupNameMap}
-                    />
-                )
-            )}
-
+    const days = (
+        <>
             <LiveDayGrid
                 days={dayCards}
                 selectedDay={selectedDay}
@@ -493,132 +462,112 @@ export default async function GenuaryPage({
                     </div>
                 )}
             </section>
-
-            {clock.phase === "after" && <WrappedBand />}
-            <StampCardBand
-                opens={claimOpens}
-                ended={clock.phase === "after"}
-                claiming={claimsAreOpen()}
+        </>
+    );
+    const jury = (
+        <JurySection>
+            <JuryPicks
+                awards={awards}
+                picks={picks}
+                payouts={payouts}
+                entryByAddress={entryByAddress}
             />
+        </JurySection>
+    );
 
-            <JurySection />
-
-            {/* Weekly picks and grand prize */}
-            <section
-                aria-labelledby="genuary-picks-heading"
-                className="mx-auto max-w-7xl px-4 pt-14 sm:pt-16"
-            >
-                <h2
-                    id="genuary-picks-heading"
-                    className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
-                >
-                    Weekly picks and grand prize
-                </h2>
-
-                <ul className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    {awards.map((award) => {
-                        const pick = picks[award.id];
-                        const payout = payouts[award.id];
-                        const entry =
-                            pick && !pick.declined ? entryByAddress.get(pick.generator) : undefined;
-                        return (
-                            <li
-                                key={award.id}
-                                className="flex flex-col justify-between rounded-xl border border-border bg-card-background p-5"
-                            >
-                                <div>
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <h3 className="text-sm font-semibold uppercase tracking-wider text-genuary">
-                                            {award.label}
-                                        </h3>
-                                        {payout?.status === "paid" && payout.opHash && (
-                                            <a
-                                                href={tzktLink(payout.opHash)}
-                                                target="_blank"
-                                                rel="noreferrer"
-                                                className="inline-flex items-center gap-1 rounded border border-success/40 bg-success/10 px-2 py-0.5 text-xs font-semibold text-foreground hover:underline"
-                                            >
-                                                Paid
-                                                <ArrowUpRight className="h-3 w-3" aria-hidden />
-                                            </a>
-                                        )}
-                                    </div>
-
-                                    <p className="mt-1 font-mono text-lg font-bold text-foreground">
-                                        {award.prizeTez.toLocaleString("en-US")} tez
-                                    </p>
-
-                                    {pick?.declined ? (
-                                        <div className="mt-4 rounded-lg border border-border/70 bg-muted/30 p-3">
-                                            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                                                From Aleatory
-                                            </p>
-                                            <p className="mt-1 text-sm leading-relaxed text-foreground">
-                                                {pick.announcement}
-                                            </p>
-                                        </div>
-                                    ) : pick ? (
-                                        <div className="mt-4 space-y-3">
-                                            {entry?.generatorSummary ? (
-                                                <GeneratorCard
-                                                    generator={entry.generatorSummary}
-                                                    showGenuaryBadge={false}
-                                                />
-                                            ) : (
-                                                <Link
-                                                    href={`/generator/${pick.generator}`}
-                                                    className="block rounded-lg border border-border bg-muted/40 p-3 text-sm font-medium text-foreground hover:border-genuary"
-                                                >
-                                                    {entry?.name ?? shortAddress(pick.generator)}
-                                                </Link>
-                                            )}
-
-                                            <div className="text-sm text-muted-foreground">
-                                                <AccountLink address={pick.wallet} withAvatar />
-                                            </div>
-
-                                            <div className="rounded-lg border border-border/70 bg-muted/30 p-3">
-                                                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                                                    From Aleatory
-                                                </p>
-                                                <p className="mt-1 text-sm leading-relaxed text-foreground">
-                                                    {pick.announcement}
-                                                </p>
-                                            </div>
-                                        </div>
-                                    ) : (
-                                        <p className="mt-3 text-sm text-muted-foreground">
-                                            {award.label}: announced {award.announceDateLabel}.
-                                        </p>
-                                    )}
-                                </div>
-                            </li>
-                        );
-                    })}
-                </ul>
-            </section>
-
-            {showGlobe && <GlobeSection />}
-
-            <ParticipationTracker />
-            <HowToEnter dayTag={dayTag} />
-            <PrizesSection
-                phase={clock.phase}
-                cup={
-                    showCup && cupState ? (
-                        <CollectorsCupBand
+    if (clock.phase === "after") {
+        return (
+            <div className="pb-16 sm:pb-20">
+                {storeUnavailable && <EventStoreUnavailableNotice />}
+                <GenuaryClosingCard />
+                <Chapter>
+                    <WrappedBand />
+                    <StampCardBand opens={claimOpens} ended claiming={claimsAreOpen()} />
+                </Chapter>
+                <Chapter>
+                    {/* Links shared during the event point here. */}
+                    <span id="prizes" aria-hidden="true" />
+                    {jury}
+                    {showCup && cupState && (
+                        <CollectorsCupStrip
                             count={cupState.data}
                             finalResult={cupState.finalResult}
                             nameMap={cupNameMap}
-                            race={race}
                         />
-                    ) : null
-                }
+                    )}
+                </Chapter>
+                <Chapter>{days}</Chapter>
+                {showGlobe && (
+                    <Chapter>
+                        <GlobeSection />
+                    </Chapter>
+                )}
+                <SmallPrint showChangesLink />
+            </div>
+        );
+    }
+
+    return (
+        <div className="pb-16 sm:pb-20">
+            {storeUnavailable && <EventStoreUnavailableNotice />}
+            <GenuaryTodayCard
+                day={clock.day}
+                dateLabel={(() => {
+                    const date = genuaryDayDate(clock.day, windowStartIso);
+                    return `${date.weekday}, ${date.month} ${date.date}`;
+                })()}
+                promptTitle={revealedPrompts[clock.day]?.title ?? null}
+                promptCredit={revealedPrompts[clock.day]?.credit}
+                promptInMemoryOf={revealedPrompts[clock.day]?.inMemoryOf}
+                nextPromptIso={dayCutoffIso(clock.day, windowStartIso)}
+                initialNowIso={now.toISOString()}
+                entryCount={(entriesByDay.get(clock.day) ?? []).length}
             />
-            <GenuaryFaq />
-            <OpenByDesignSection showChangesLink />
-            <CreditsSection />
+            <PrizeBand
+                cup={showCup && cupState ? { count: cupState.data, nameMap: cupNameMap } : null}
+            />
+            {days}
+            <Chapter>
+                <HowToEnter dayTag={dayTag} />
+                <StampCardBand opens={claimOpens} ended={false} />
+            </Chapter>
+            <Chapter>
+                <PrizesSection
+                    live
+                    cup={
+                        showCup && cupState ? (
+                            <CollectorsCupBand
+                                count={cupState.data}
+                                nameMap={cupNameMap}
+                                race={race}
+                            />
+                        ) : null
+                    }
+                />
+                {jury}
+            </Chapter>
+            {showGlobe && (
+                <Chapter>
+                    <GlobeSection />
+                </Chapter>
+            )}
+            <SmallPrint showChangesLink />
         </div>
+    );
+}
+
+/** A part of the page, set further from the one before it than its own sections are from each other. */
+function Chapter({ children }: { children: ReactNode }) {
+    return <div className="mt-6 sm:mt-10">{children}</div>;
+}
+
+function SmallPrint({ showChangesLink }: { showChangesLink: boolean }) {
+    return (
+        <Chapter>
+            <GenuaryFaq />
+            <OpenByDesignSection showChangesLink={showChangesLink} />
+            <CreditsSection />
+        </Chapter>
     );
 }
 

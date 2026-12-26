@@ -20,8 +20,9 @@ import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
 import { PrizeBand } from "@/components/genuary/PrizeBand";
 import { PrizesSection } from "@/components/genuary/PrizesSection";
 import { CupPodium } from "@/components/genuary/CupPodium";
+import { JuryPicks } from "@/components/genuary/JuryPicks";
 import { GenuaryHero } from "@/components/genuary/GenuaryHero";
-import { applyGenuaryPrefill, GENUARY, genuaryPrefillDay } from "./genuary";
+import { applyGenuaryPrefill, GENUARY, GENUARY_AWARDS, genuaryPrefillDay } from "./genuary";
 import { resetCupStandingsCacheForTesting, resolveCachedCupStandings } from "./genuary-cup-chain";
 import {
     activeCupWinner,
@@ -1353,7 +1354,6 @@ async function run() {
         const bandEmpty = renderToStaticMarkup(
             createElement(CollectorsCupBand, {
                 count: emptyCount,
-                finalResult: null,
                 nameMap: new Map(),
                 race: { live: true, note: "6 days left" },
             }),
@@ -1367,7 +1367,6 @@ async function run() {
         const bandBefore = renderToStaticMarkup(
             createElement(CollectorsCupBand, {
                 count: emptyCount,
-                finalResult: null,
                 nameMap: new Map(),
                 race: { live: false, note: "Starts January 1" },
             }),
@@ -1392,7 +1391,6 @@ async function run() {
         const bandRanked = renderToStaticMarkup(
             createElement(CollectorsCupBand, {
                 count: ranked,
-                finalResult: null,
                 nameMap: names,
                 race: { live: true, note: "Ends today!" },
             }),
@@ -1400,29 +1398,10 @@ async function run() {
         assert.match(bandRanked, /1st.*alice\.tez.*6\.99.*2nd.*4\.46/);
         assert.ok(bandRanked.includes(shortAddress(W_BOB)));
         assert.equal(bandRanked.includes("wide open"), false);
-        const bandWon = renderToStaticMarkup(
-            createElement(CollectorsCupBand, {
-                count: ranked,
-                finalResult: {
-                    ...ranked,
-                    finalized: true,
-                    finalizedAt: "2027-02-01T00:10:00Z",
-                    finalizedBy: W_CREATOR,
-                    forfeits: [],
-                    payoutWallet: null,
-                },
-                nameMap: names,
-                race: { live: false, note: null },
-            }),
-        );
-        assert.ok(bandWon.includes("alice.tez won the Collector&#x27;s Cup!"));
-        assert.equal(bandWon.includes("Who&#x27;s winning"), false);
-        assert.equal(bandWon.includes("Get in the race"), false);
-
-        // The prizes around it: artists first, one button a phase, everything linked once.
-        const prizes = (phase: "before" | "live" | "after", cup: ReactNode = null) =>
-            renderToStaticMarkup(createElement(PrizesSection, { phase, cup }));
-        const both = prizes("live", createElement("i", null, "the Cup"));
+        // The prizes around it: artists first, one button, everything linked once.
+        const prizes = (live: boolean, cup: ReactNode = null) =>
+            renderToStaticMarkup(createElement(PrizesSection, { live, cup }));
+        const both = prizes(true, createElement("i", null, "the Cup"));
         const order = [
             "3,400 tez in prizes",
             "3,000 tez",
@@ -1440,9 +1419,8 @@ async function run() {
             order.every((at, i) => at > (order[i - 1] ?? -1)),
             String(order),
         );
-        assert.match(prizes("before"), /href="#how-to-enter"[^>]*>How to enter/);
-        assert.equal(/How to enter|today&#x27;s piece/.test(prizes("after")), false);
-        const artistsOnly = prizes("live");
+        assert.match(prizes(false), /href="#how-to-enter"[^>]*>How to enter/);
+        const artistsOnly = prizes(true);
         assert.ok(artistsOnly.includes("3,000 tez in prizes"));
         assert.equal(/Cup|FAFOlab/.test(artistsOnly), false);
 
@@ -1557,17 +1535,84 @@ async function run() {
         assert.ok(closingWinner.includes("alice.tez won the Collector&#x27;s Cup."));
         assert.equal(closingWinner.includes("is winning"), false);
         assert.equal(closingWinner.includes("on the line"), false);
+    });
 
-        // 4. The page has one or the other directly under GenuaryTodayCard / GenuaryClosingCard
+    await test("/genuary says each thing once, in an order that fits the moment", () => {
         const pageSrc = readFileSync("src/app/genuary/page.tsx", "utf8");
-        const closingIdx = pageSrc.indexOf("<GenuaryClosingCard />");
-        const bandIdx = pageSrc.indexOf("<PrizeBand");
-        const stripIdx = pageSrc.indexOf("<CollectorsCupStrip");
-        const gridIdx = pageSrc.indexOf("<LiveDayGrid");
-        assert.ok(
-            closingIdx > 0 && bandIdx > closingIdx && stripIdx > bandIdx && gridIdx > stripIdx,
-            "PrizeBand and CollectorsCupStrip must appear directly under GenuaryTodayCard / GenuaryClosingCard and above LiveDayGrid",
-        );
+        const parts = (from: string, to: string) => {
+            const start = pageSrc.indexOf(from);
+            assert.ok(start > 0, from);
+            return [
+                ...pageSrc
+                    .slice(start, pageSrc.indexOf(to, start))
+                    .matchAll(/<([A-Z]\w+)|\{(days|jury)\}/g),
+            ]
+                .map((m) => m[1] ?? m[2])
+                .filter((name) => name !== "Chapter" && name !== "EventStoreUnavailableNotice");
+        };
+        assert.deepEqual(parts('phase === "before") {', "const promptsPublished"), [
+            "GenuaryHero",
+            "PrizesSection",
+            "CollectorsCupBand",
+            "JurySection",
+            "DayGrid",
+            "HowToEnter",
+            "WhoItsForSection",
+            "StampCardBand",
+            "GlobeSection",
+            "SmallPrint",
+        ]);
+        const over = 'phase === "after") {';
+        const running = "<GenuaryTodayCard";
+        assert.deepEqual(parts(over, running), [
+            "GenuaryClosingCard",
+            "WrappedBand",
+            "StampCardBand",
+            "jury",
+            "CollectorsCupStrip",
+            "days",
+            "GlobeSection",
+            "SmallPrint",
+        ]);
+        assert.deepEqual(parts(running, "function Chapter"), [
+            "GenuaryTodayCard",
+            "PrizeBand",
+            "days",
+            "HowToEnter",
+            "StampCardBand",
+            "PrizesSection",
+            "CollectorsCupBand",
+            "jury",
+            "GlobeSection",
+            "SmallPrint",
+        ]);
+        assert.deepEqual(parts("function SmallPrint", "function EventStore"), [
+            "GenuaryFaq",
+            "OpenByDesignSection",
+            "CreditsSection",
+        ]);
+    });
+
+    await test("the jury's picks open as they are made, and the rest say when", () => {
+        const at = (picks: Record<string, unknown>) =>
+            renderToStaticMarkup(
+                createElement(JuryPicks, {
+                    awards: GENUARY_AWARDS,
+                    picks: picks as never,
+                    payouts: {},
+                    entryByAddress: new Map(),
+                }),
+            );
+        const none = at({});
+        assert.equal((none.match(/<li/g) ?? []).length, 5);
+        assert.match(none, /Week 1<\/h4><p[^>]*>Announced January 11/);
+        assert.equal(/tez/.test(none), false, "the prizes above say the amounts");
+        const one = at({
+            "week-1": { declined: true, announcement: "No pick this week." },
+        });
+        assert.ok(one.indexOf("No pick this week.") < one.indexOf("Week 2"));
+        assert.equal(one.includes("Announced January 11"), false);
+        assert.equal((one.match(/<li/g) ?? []).length, 5);
     });
 
     await test("Wrapped opens when the month is over, in a rehearsal too", () => {

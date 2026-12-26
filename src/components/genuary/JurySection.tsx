@@ -1,14 +1,15 @@
+import type { ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { GENUARY } from "@/lib/genuary";
 
-/** Who picks the weekly winners and the grand prize. */
-export function JurySection() {
+/** Who picks the weekly winners and the grand prize, with what they picked under them. */
+export function JurySection({ children }: { children?: ReactNode }) {
     const { jury } = GENUARY;
     return (
         <section
             id="jury"
             aria-labelledby="genuary-jury-heading"
-            className="mx-auto max-w-7xl px-4 pt-14 sm:pt-16"
+            className="mx-auto max-w-7xl px-4 pt-12 sm:pt-14"
         >
             <h2
                 id="genuary-jury-heading"
@@ -54,6 +55,7 @@ export function JurySection() {
                     </li>
                 ))}
             </ul>
+            {children}
         </section>
     );
 }

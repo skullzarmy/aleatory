@@ -487,7 +487,7 @@ async function run() {
         // A rehearsal window reads its own days: Day 1 entered on Day 1 is a streak of 1.
         const rehearsalStart = "2026-12-20T00:00:00Z";
         const rehearsalDay1 = Date.parse("2026-12-20T19:00:00Z");
-        const p3 = computeParticipation(W1, [1], rehearsalDay1, undefined, rehearsalStart);
+        const p3 = computeParticipation(W1, [1], rehearsalDay1, rehearsalStart);
         assert.equal(p3.currentStreak, 1);
         assert.equal(computeParticipation(W1, [1], rehearsalDay1).currentStreak, 0);
 

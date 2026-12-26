@@ -19,7 +19,7 @@ export function StampCardBand({
     return (
         <section
             aria-labelledby="genuary-stamps-heading"
-            className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
+            className="mx-auto max-w-7xl px-4 pt-12 sm:pt-14"
         >
             <div
                 className={`grid gap-6 overflow-hidden rounded-2xl bg-[radial-gradient(40rem_30rem_at_50%_0%,#7a2c1a,transparent)] p-6 sm:p-10 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-center lg:gap-12 lg:bg-[radial-gradient(44rem_34rem_at_80%_50%,#7a2c1a,transparent)] ${ALBUM}`}

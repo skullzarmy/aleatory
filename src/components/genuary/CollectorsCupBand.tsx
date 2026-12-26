@@ -1,9 +1,5 @@
 import Link from "next/link";
-import {
-    activeCupWinner,
-    type CupCountResult,
-    type CupFinalResult,
-} from "@/lib/genuary-cup-core.mjs";
+import type { CupCountResult } from "@/lib/genuary-cup-core.mjs";
 import { CUP_PRIZE, ordinal } from "@/lib/genuary-cup-copy";
 import type { CupRace } from "@/lib/genuary-cup-visibility";
 import { formatTezFixed, shortAddress } from "@/lib/utils";
@@ -11,20 +7,16 @@ import { ALBUM_BUTTON, ALBUM_FOCUS } from "./album";
 import { GOLD } from "./CupStakes";
 import { PrizeLabel } from "./PrizesSection";
 
-/** The collectors' half of the prizes on `/genuary`, gated by `isCupVisible()`. */
+/** The collectors' half of the prizes until the event ends, gated by `isCupVisible()`. */
 export function CollectorsCupBand({
     count,
-    finalResult,
     nameMap,
     race,
 }: {
     count: CupCountResult;
-    finalResult: CupFinalResult | null;
     nameMap: ReadonlyMap<string, string>;
     race: CupRace;
 }) {
-    const winner = finalResult ? activeCupWinner(finalResult) : null;
-    const nameOf = (wallet: string) => nameMap.get(wallet) || shortAddress(wallet);
     const top = count.standings.slice(0, 3);
 
     return (
@@ -54,11 +46,9 @@ export function CollectorsCupBand({
                         href="/genuary/cup"
                         className={`rounded font-bold text-white underline decoration-white/40 underline-offset-4 hover:decoration-white ${ALBUM_FOCUS}`}
                     >
-                        {winner
-                            ? `${nameOf(winner.wallet)} won the Collector's Cup!`
-                            : "Who's winning"}
+                        Who&apos;s winning
                     </Link>
-                    {!winner && race.note && ` · ${race.note}`}
+                    {race.note && ` · ${race.note}`}
                 </h4>
                 {top.length > 0 ? (
                     <ol className="mt-3 text-base text-[#d5d9e2]">
@@ -71,7 +61,7 @@ export function CollectorsCupBand({
                                     {ordinal(i + 1)}
                                 </span>
                                 <span className="min-w-0 flex-1 truncate" title={row.wallet}>
-                                    {nameOf(row.wallet)}
+                                    {nameMap.get(row.wallet) || shortAddress(row.wallet)}
                                 </span>
                                 <span className="shrink-0 tabular-nums">
                                     {formatTezFixed(Number(row.totalMutez))} tez

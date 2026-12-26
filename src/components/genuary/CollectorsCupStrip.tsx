@@ -10,9 +10,8 @@ import { formatTezFixed, shortAddress } from "@/lib/utils";
 import { ALBUM, ALBUM_BUTTON } from "./album";
 
 /**
- * Compact Collector's Cup strip shown directly under the Closing card on
- * `/genuary` after the event, gated by `isCupVisible()`. While the event runs,
- * `PrizeBand` has its place.
+ * How the Collector's Cup came out, on `/genuary` after the event, gated by
+ * `isCupVisible()`. Until then `CollectorsCupBand` has the race.
  */
 export function CollectorsCupStrip({
     count,
@@ -38,7 +37,11 @@ export function CollectorsCupStrip({
     }
 
     return (
-        <aside aria-label="Collector's Cup status" className="mx-auto max-w-7xl px-4 pt-4">
+        <aside
+            id="collectors-cup"
+            aria-label="Collector's Cup status"
+            className="mx-auto max-w-7xl px-4 pt-12 sm:pt-14"
+        >
             <div
                 className={`flex flex-col gap-4 rounded-2xl bg-[radial-gradient(30rem_14rem_at_10%_50%,#7a2c1a,transparent)] px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-8 ${ALBUM}`}
             >

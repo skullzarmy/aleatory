@@ -1,55 +1,19 @@
 import { NextResponse } from "next/server";
-import { fetchGenuaryEntries } from "@/lib/genuary-chain";
-import {
-    getAllDrawResults,
-    getGenuaryNow,
-    getGenuaryWindowStartIso,
-    safePublicRead,
-} from "@/lib/genuary-store";
-import { computeParticipation, drawEntrantDays, resolveTezosInput } from "@/lib/genuary-streaks";
+import { resolveTezosInput } from "@/lib/genuary-streaks";
 
 export const dynamic = "force-dynamic";
 
+/** Whose card or Wrapped a lookup is after: an address, a `.tez` name or a `hack.tez` one. */
 export async function GET(request: Request) {
-    const url = new URL(request.url);
-    const q = url.searchParams.get("q") ?? "";
-
-    const resolved = await resolveTezosInput(q);
+    const resolved = await resolveTezosInput(new URL(request.url).searchParams.get("q") ?? "");
     if (!resolved.ok) {
         return NextResponse.json(
             { ok: false, reason: resolved.reason },
             { status: resolved.reason === "invalid" ? 400 : 404 },
         );
     }
-
-    const [snapshot, { data: results }, now] = await Promise.all([
-        fetchGenuaryEntries({ noted: true }).catch(() => ({
-            factories: [],
-            entries: [],
-            excluded: [],
-        })),
-        safePublicRead("participation:results", () => getAllDrawResults(), {}),
-        Promise.resolve(getGenuaryNow()),
-    ]);
-
-    const days: number[] = [];
-    for (const entry of snapshot.entries) {
-        if (entry.creators.includes(resolved.address)) {
-            days.push(entry.day);
-        }
-    }
-    days.push(...drawEntrantDays(resolved.address, results));
-
-    const data = computeParticipation(
-        resolved.address,
-        days,
-        now.getTime(),
-        resolved.resolvedFrom,
-        getGenuaryWindowStartIso(),
-    );
-
     return NextResponse.json(
-        { ok: true, data },
+        { ok: true, data: { address: resolved.address } },
         {
             headers: {
                 "Cache-Control": "public, max-age=30, s-maxage=30",
