@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { Trophy } from "lucide-react";
 import {
@@ -28,13 +29,18 @@ export function CollectorsCupStrip({
     const winner = finalResult ? activeCupWinner(finalResult) : null;
     const leader = count.standings[0] ?? null;
 
-    let statusText: string;
+    let statusText: ReactNode;
     if (finalResult && winner) {
         const winnerLabel = nameMap.get(winner.wallet) || shortAddress(winner.wallet);
         statusText = `${winnerLabel} won the Collector's Cup.`;
     } else if (leader) {
         const leaderLabel = nameMap.get(leader.wallet) || shortAddress(leader.wallet);
-        statusText = `${leaderLabel} finished on top with ${formatTezFixed(Number(leader.totalMutez))} tez. Final count ${finalCount}.`;
+        statusText = (
+            <>
+                {leaderLabel} finished on top with {formatTezFixed(Number(leader.totalMutez))}
+                <sub>&nbsp;XTZ</sub>. Final count {finalCount}.
+            </>
+        );
     } else {
         return null;
     }
@@ -55,7 +61,10 @@ export function CollectorsCupStrip({
                         aria-hidden="true"
                     />
                     <div className="min-w-0 space-y-2">
-                        <p className="text-xl font-bold">Collector&apos;s Cup · {CUP_PRIZE}</p>
+                        <p className="text-xl font-bold">
+                            Collector&apos;s Cup · {CUP_PRIZE}
+                            <sub>&nbsp;XTZ</sub>
+                        </p>
                         <p className="text-base text-[#d5d9e2]">{statusText}</p>
                     </div>
                 </div>

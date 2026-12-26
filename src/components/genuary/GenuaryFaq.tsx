@@ -30,6 +30,12 @@ export function GenuaryFaq() {
                         </summary>
                         <div className="px-5 pb-5 pt-1 text-sm leading-relaxed text-muted-foreground sm:px-6">
                             <p>
+                                {item.xtz && (
+                                    <>
+                                        {item.xtz}
+                                        <sub>&nbsp;XTZ</sub>{" "}
+                                    </>
+                                )}
                                 {item.answer}
                                 {item.link && (
                                     <>

@@ -111,6 +111,7 @@ export interface GenuaryPrizeTier {
     readonly id: "daily" | "weekly" | "grand";
     readonly label: string;
     readonly summary: string;
+    /** In XTZ. */
     readonly amount: string;
 }
 
@@ -144,6 +145,8 @@ export interface GenuaryStep {
 export interface GenuaryFaqItem {
     readonly id: string;
     readonly question: string;
+    /** An amount of XTZ that opens the answer. */
+    readonly xtz?: string;
     readonly answer: string;
     readonly link?: { readonly label: string; readonly href: string; readonly external?: boolean };
 }
@@ -212,7 +215,7 @@ export const GENUARY = {
 
     meta: {
         title: `Genuary ${GENUARY_YEAR}`,
-        description: `A daily generative art theme in January on ${BRAND.name}. Make something, publish on chain, win from 3,400 tez in prizes.`,
+        description: `A daily generative art theme in January on ${BRAND.name}. Make something, publish on chain, win from 3,400 XTZ in prizes.`,
         ogAlt: `Genuary ${GENUARY_YEAR} on ${BRAND.name}, Jan 1–31`,
         ogTagline: `on ${BRAND.name} · Jan 1–31 · Daily themes on Tezos`,
         ogFooter: "Supported by Art on Tezos",
@@ -226,7 +229,7 @@ export const GENUARY = {
         subtitle: `on ${BRAND.name}`,
         startLabel: "Jan 1, 2027 · 00:00 UTC",
         summary:
-            "A daily generative art theme in January. Make something, publish on chain, win from 3,400 tez in prizes.",
+            "A daily generative art theme in January. Make something, publish on chain, win from 3,400 XTZ in prizes.",
         primaryCtaBefore: "How to enter",
         primaryCtaLive: "Enter today's theme",
         secondaryCta: "Follow along",
@@ -255,10 +258,10 @@ export const GENUARY = {
     },
 
     prizes: {
-        // Creator prizes plus the Collector's Cup.
-        totalPool: "3,400 tez",
-        creatorPool: "3,000 tez",
-        cupPool: "400 tez",
+        // In XTZ. The total is the creator prizes plus the Collector's Cup.
+        totalPool: "3,400",
+        creatorPool: "3,000",
+        cupPool: "400",
         // Set when the public payout wallet address is finalized.
         payoutWallet: "",
         weeks: [
@@ -271,19 +274,19 @@ export const GENUARY = {
         tiers: [
             {
                 id: "grand",
-                amount: `${GENUARY_GRAND_PRIZE_TEZ.toLocaleString("en-US")} tez`,
+                amount: GENUARY_GRAND_PRIZE_TEZ.toLocaleString("en-US"),
                 label: "Grand prize",
                 summary: "The best piece of the whole month.",
             },
             {
                 id: "weekly",
-                amount: `${GENUARY_WEEKLY_PRIZE_TEZ} tez`,
+                amount: `${GENUARY_WEEKLY_PRIZE_TEZ}`,
                 label: "Every week",
                 summary: "The jury picks a favorite, four weeks running.",
             },
             {
                 id: "daily",
-                amount: `${GENUARY_DAILY_PRIZE_TEZ} tez`,
+                amount: `${GENUARY_DAILY_PRIZE_TEZ}`,
                 label: "Every day",
                 summary: `One entry wins at random, all ${GENUARY_DAYS} days.`,
             },
@@ -401,7 +404,8 @@ export const GENUARY = {
             {
                 id: "cost",
                 question: "How much does publishing cost?",
-                answer: `About ${PUBLISH_COST.min} to ${PUBLISH_COST.max} tez in Tezos storage burn for a typical 2 to 10 KB sketch, paid once when you publish. Studio shows the exact amount before you sign. Whatever you make stays on chain, rendering, for as long as Tezos does.`,
+                xtz: `About ${PUBLISH_COST.min} to ${PUBLISH_COST.max}`,
+                answer: "in Tezos storage burn for a typical 2 to 10 KB sketch, paid once when you publish. Studio shows the exact amount before you sign. Whatever you make stays on chain, rendering, for as long as Tezos does.",
             },
             {
                 id: "every-day",

@@ -33,7 +33,7 @@ function Half({
     label: string;
     prize: string;
     stakes: string;
-    under: string;
+    under: ReactNode;
     children: ReactNode;
 }) {
     return (
@@ -77,7 +77,14 @@ export function PrizeBand({
                     label="Make art"
                     prize={GENUARY.prizes.creatorPool}
                     stakes={`for artists. ${CHANCES} chances to win!`}
-                    under={`${GENUARY_DAILY_PRIZE_TEZ} tez every day, ${GENUARY_WEEKLY_PRIZE_TEZ} every week, and ${GENUARY_GRAND_PRIZE_TEZ.toLocaleString("en-US")} for the best of the month.`}
+                    under={
+                        <>
+                            {GENUARY_DAILY_PRIZE_TEZ}
+                            <sub>&nbsp;XTZ</sub> every day, {GENUARY_WEEKLY_PRIZE_TEZ} every week,
+                            and {GENUARY_GRAND_PRIZE_TEZ.toLocaleString("en-US")} for the best of
+                            the month.
+                        </>
+                    }
                 >
                     <a href="#prizes" className={BUTTON}>
                         See the prizes
@@ -91,11 +98,17 @@ export function PrizeBand({
                         prize={CUP_PRIZE}
                         stakes={CUP_STAKES}
                         under={
-                            leader
-                                ? `${cup.nameMap.get(leader.wallet) || shortAddress(leader.wallet)} is winning with ${formatTezFixed(Number(leader.totalMutez))} tez.`
-                                : cup.unread
-                                  ? "Biggest collector takes it all!"
-                                  : "The lead is wide open. Take it!"
+                            leader ? (
+                                <>
+                                    {cup.nameMap.get(leader.wallet) || shortAddress(leader.wallet)}{" "}
+                                    is winning with {formatTezFixed(Number(leader.totalMutez))}
+                                    <sub>&nbsp;XTZ</sub>.
+                                </>
+                            ) : cup.unread ? (
+                                "Biggest collector takes it all!"
+                            ) : (
+                                "The lead is wide open. Take it!"
+                            )
                         }
                     >
                         <Link href="/genuary/cup" className={BUTTON}>

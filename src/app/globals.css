@@ -132,6 +132,11 @@ body {
         @apply bg-background text-foreground;
     }
 
+    /* The XTZ after an amount: half its size, and never under 11px. */
+    sub {
+        font-size: max(0.5em, 0.6875rem);
+    }
+
     /* 2.4.7 Focus Visible, and 1.4.11 for the indicator itself.
        Keyboard only, so a mouse click does not leave a ring behind. Three
        components set `outline-none` and put nothing back; this is what they

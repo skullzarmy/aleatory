@@ -107,7 +107,9 @@ export function GenuaryBanner({
                         ) : (
                             <>
                                 A new generative art theme every day in January on Tezos.{" "}
-                                <strong className="font-semibold">3,400 tez in prizes.</strong>
+                                <strong className="font-semibold">
+                                    3,400<sub>&nbsp;XTZ</sub> in prizes.
+                                </strong>
                             </>
                         )}
                     </span>
