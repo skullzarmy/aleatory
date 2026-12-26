@@ -8,7 +8,15 @@
 import { finishAfterResponse } from "./after-response";
 import { cacheWrap } from "./cache";
 import { CONTRACTS } from "./config";
-import { CHUNK_SIZE, chunkArray, fetchGenuaryEntries, runPool, tzktJson } from "./genuary-chain";
+import {
+    CHUNK_SIZE,
+    chunkArray,
+    fetchGenuaryEntries,
+    OutOfTime,
+    runPool,
+    tzktJson,
+    within,
+} from "./genuary-chain";
 import {
     computeCollectorsCup,
     computeCupInputsHash,
@@ -21,6 +29,7 @@ import {
 import { recount } from "./genuary-cup-projection";
 import { countFromLedger, type CupLedgerSource, type LedgerRow } from "./genuary-cup-ledger";
 import { eventWindowEndIso } from "./genuary-draw-core.mjs";
+import { readHandovers, readWindowAdmins } from "./genuary-entry-read.mjs";
 import {
     getCupConsoleInputs,
     getCupFinalResult,
@@ -73,12 +82,6 @@ export async function cupRead<T>(path: string): Promise<T> {
     return rows;
 }
 
-interface TzktStorageHistoryRow {
-    level?: number;
-    timestamp?: string;
-    value?: { administrator?: string };
-}
-
 /** Blocks a Tezos head can still replace. */
 export const FINALITY = 2;
 
@@ -104,36 +107,17 @@ export async function fetchPaginatedEvents(baseQuery: string): Promise<TzktEvent
     return out;
 }
 
+/** Everyone who administered each generator in the window, up to block `level`. */
 export async function fetchWindowAdmins(
-    generator: string,
+    generators: readonly string[],
     windowStartIso: string,
-    windowEndIso: string,
-    stateLevel: number | null,
-): Promise<string[]> {
-    const levelQ = stateLevel !== null ? `&level.le=${stateLevel}` : "";
-    const rows = await cupRead<TzktStorageHistoryRow[]>(
-        `/v1/contracts/${generator}/storage/history?limit=100${levelQ}`,
-    );
-    const startMs = Date.parse(windowStartIso);
-    const endMs = Date.parse(windowEndIso);
-    const admins = new Set<string>();
-    let latestBeforeStart: { ms: number; admin: string } | null = null;
-    for (const row of rows) {
-        const admin = row.value?.administrator;
-        if (typeof admin !== "string" || !admin) continue;
-        if (stateLevel !== null && row.level !== undefined && row.level > stateLevel) continue;
-        const ms = row.timestamp ? Date.parse(row.timestamp) : Number.NaN;
-        if (!Number.isFinite(ms)) continue;
-        if (ms < startMs) {
-            if (!latestBeforeStart || ms > latestBeforeStart.ms) {
-                latestBeforeStart = { ms, admin };
-            }
-        } else if (ms < endMs) {
-            admins.add(admin);
-        }
-    }
-    if (latestBeforeStart) admins.add(latestBeforeStart.admin);
-    return [...admins];
+    level: number | null,
+): Promise<Map<string, string[]>> {
+    return readWindowAdmins(cupRead, generators, {
+        startIso: windowStartIso,
+        endIso: eventWindowEndIso(windowStartIso),
+        level,
+    });
 }
 
 export async function fetchTransactionsByIds(
@@ -347,23 +331,14 @@ export function cupChain(windowStartIso: string): CupLedgerSource {
         transfers: (senders, targets, afterLevel, toLevel) =>
             fetchPlainTransfers(senders, targets, range(afterLevel, toLevel)),
 
-        async calledBesidesMint(generators, afterLevel, toLevel) {
-            const called = new Set<string>();
-            for (let offset = 0; ; offset += PAGE_SIZE) {
-                const page = await cupRead<TzktTxRow[]>(
-                    `/v1/operations/transactions?target.in=${generators.join(",")}&status=applied&level.gt=${afterLevel}&level.le=${toLevel}&limit=${PAGE_SIZE}&offset=${offset}&select=id,target,parameter`,
-                );
-                for (const tx of page) {
-                    if (tx.target?.address && tx.parameter?.entrypoint !== "mint") {
-                        called.add(tx.target.address);
-                    }
-                }
-                if (page.length < PAGE_SIZE) return [...called];
-            }
+        async handedOver(generators, afterLevel, toLevel) {
+            const accepted = await readHandovers(cupRead, generators, afterLevel);
+            return accepted.flatMap((h) =>
+                h.target?.address && h.level <= toLevel ? [h.target.address] : [],
+            );
         },
 
-        admins: (generator, toLevel) =>
-            fetchWindowAdmins(generator, windowStartIso, windowEndIso, toLevel),
+        admins: (generators, toLevel) => fetchWindowAdmins(generators, windowStartIso, toLevel),
     };
 }
 
@@ -398,6 +373,24 @@ export async function computeLiveCollectorsCup(options: {
             })),
         ],
         marketplaces: [...marketplaces, CONTRACTS.marketplace].filter(Boolean),
+    });
+}
+
+/** How long one count may take. A page waits on it when nothing is cached. */
+const COUNT_MS = 45_000;
+
+/**
+ * The live count, or the store's error when it takes too long to wait for. What
+ * it had read by then is in the ledger, and the next one goes on from there.
+ */
+async function countInTime(
+    options: Parameters<typeof computeLiveCollectorsCup>[0],
+): Promise<CupCountResult> {
+    const counting = computeLiveCollectorsCup(options);
+    finishAfterResponse(counting);
+    return within(Date.now() + COUNT_MS, () => counting).catch((err) => {
+        if (!(err instanceof OutOfTime)) throw err;
+        throw new StoreUnavailableError("The count is still being read");
     });
 }
 
@@ -509,15 +502,11 @@ export async function resolveCachedCupStandings(deps: CupStandingsDeps = {}): Pr
               () =>
                   cacheWrap<CupCountResult>(
                       `genuary:cup:live:${windowStartIso}:${inputsHash}`,
-                      () =>
-                          computeLiveCollectorsCup({
-                              windowStartIso,
-                              consoleInputs: inputsRead.data,
-                          }),
+                      () => countInTime({ windowStartIso, consoleInputs: inputsRead.data }),
                       {
                           freshMs: 120_000,
                           l1Ms: 60_000,
-                          redisTtlSec: 600,
+                          redisTtlSec: 86_400,
                           staleOk: () => true,
                           keepAlive: finishAfterResponse,
                       },

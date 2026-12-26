@@ -63,6 +63,7 @@ import {
     normalizeWindowStartIso,
     stateLevelForCutoff,
 } from "../src/lib/genuary-draw-core.mjs";
+import { paced, readSealed } from "../src/lib/genuary-entry-read.mjs";
 import {
     createGenuaryStoreKeys,
     genuaryStorePrefixFor,
@@ -138,17 +139,6 @@ function parseArgs(argv, env = process.env) {
         out.router = env.NEXT_PUBLIC_ROUTER_ADDRESS || readDefaultRouter(out.network) || "";
     }
     return out;
-}
-
-function bytesToString(hex) {
-    if (typeof hex !== "string") return "";
-    const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
-    if (!clean || clean.length % 2 !== 0) return "";
-    const bytes = new Uint8Array(clean.length / 2);
-    for (let i = 0; i < bytes.length; i++) {
-        bytes[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16);
-    }
-    return new TextDecoder().decode(bytes);
 }
 
 function isRecord(v) {
@@ -731,89 +721,18 @@ async function fetchFactories(api, router, fetchImpl) {
     return [...new Set(list)];
 }
 
-async function fetchAllFactoryGenerators(api, factory, fetchImpl) {
-    const out = [];
-    const limit = 200;
-    for (let offset = 0; ; offset += limit) {
-        const page = await fetchJson(
-            `${api}/v1/contracts?creator=${factory}&sort.desc=firstActivityTime&limit=${limit}&offset=${offset}&select=address,alias,firstActivityTime,lastActivityTime`,
-            { fetchImpl },
-        );
-        if (!Array.isArray(page) || page.length === 0) break;
-        out.push(...page);
-        if (page.length < limit) break;
-    }
-    return out;
-}
-
-async function fetchSealTime(api, contract, fetchImpl) {
-    const txs = await fetchJson(
-        `${api}/v1/operations/transactions?target=${contract.address}&entrypoint=seal_code&status=applied&sort.asc=level&limit=1&select=timestamp`,
-        { fetchImpl },
-    );
-    if (Array.isArray(txs) && txs[0]?.timestamp) return txs[0].timestamp;
-    const sealed = await fetchJson(
-        `${api}/v1/contracts/${contract.address}/storage?path=art.code_sealed`,
-        { fetchImpl },
-    );
-    if (sealed === false) return null;
-    return contract.firstActivityTime ?? null;
-}
-
-/**
- * Reads metadata and confirmed creators at `cutoffLevel - 1` (the last block
- * before 00:00:00 UTC) so edits inside the cutoff block itself are excluded.
- */
-async function fetchEntryAtCutoff(api, contract, sealedAt, cutoffLevel, fetchImpl) {
-    const stateLevel = stateLevelForCutoff(cutoffLevel);
-    const [updates, collab, admin] = await Promise.all([
-        fetchJson(
-            `${api}/v1/contracts/${contract.address}/bigmaps/metadata/keys/content/updates?level.le=${stateLevel}&sort.desc=id&limit=1&select=value`,
-            { fetchImpl },
-        ),
-        fetchJson(
-            `${api}/v1/contracts/${contract.address}/storage?level=${stateLevel}&path=collab`,
-            { fetchImpl },
-        ),
-        fetchJson(
-            `${api}/v1/contracts/${contract.address}/storage?level=${stateLevel}&path=administrator`,
-            { fetchImpl },
-        ),
-    ]);
-
-    let name = contract.alias || contract.address;
-    let tags = [];
-    const hex = Array.isArray(updates) ? updates[0]?.value : null;
-    if (typeof hex === "string" && hex) {
-        try {
-            const doc = JSON.parse(bytesToString(hex));
-            if (typeof doc.name === "string" && doc.name) name = doc.name;
-            tags = doc.tags ?? [];
-        } catch {
-            // Ignore malformed metadata JSON.
-        }
-    }
-
-    const confirmed = Array.isArray(collab?.confirmed)
-        ? collab.confirmed.filter((a) => typeof a === "string")
-        : [];
-    const sorted = [...confirmed].sort();
-    const creators =
-        sorted.length > 0
-            ? typeof admin === "string" && sorted.includes(admin)
-                ? [admin, ...sorted.filter((a) => a !== admin)]
-                : sorted
-            : typeof admin === "string"
-              ? [admin]
-              : [];
-
-    return {
-        address: contract.address,
-        name,
-        sealedAt,
-        tagsAtCutoff: tags,
-        creators,
-    };
+/** Every generator sealed on one of `cutoffLevels`' days, as that day's cutoff found it. */
+function readPublishedEntries(api, factories, windowStartIso, cutoffLevels, fetchImpl) {
+    const get = paced((path) => fetchJson(`${api}${path}`, { fetchImpl }));
+    return readSealed(get, factories, {
+        windowStartIso,
+        windowEndIso: eventWindowEndIso(windowStartIso),
+        dayOf: (sealedAt) => {
+            const day = genuaryEntryDayCore(sealedAt, windowStartIso);
+            return cutoffLevels.has(day) ? day : null;
+        },
+        stateLevelOf: async (day) => stateLevelForCutoff(cutoffLevels.get(day)),
+    });
 }
 
 function formatCsvSummary(csvSummary) {
@@ -1146,8 +1065,6 @@ export async function runDraw(argv, runtime = {}) {
     const writeClosedAt = args.write ? now().toISOString() : null;
 
     const windowStartIso = args.windowStart;
-    const windowStartMs = Date.parse(windowStartIso);
-    const windowEndMs = Date.parse(eventWindowEndIso(windowStartIso));
 
     if (args.write) {
         const freeLoaded = args.freeEntries
@@ -1241,28 +1158,13 @@ export async function runDraw(argv, runtime = {}) {
         const ineligibleHistory = extractHistoryList(ineligibleRaw);
 
         const factories = await fetchFactories(api, args.router, fetchImpl);
-        const contractMap = new Map();
-        for (const f of factories) {
-            const rows = await fetchAllFactoryGenerators(api, f, fetchImpl);
-            for (const c of rows) {
-                if (!c.address || contractMap.has(c.address)) continue;
-                const firstMs = c.firstActivityTime ? Date.parse(c.firstActivityTime) : 0;
-                const lastMs = c.lastActivityTime ? Date.parse(c.lastActivityTime) : 0;
-                if (firstMs >= windowEndMs) continue;
-                if (lastMs > 0 && lastMs < windowStartMs) continue;
-                contractMap.set(c.address, c);
-            }
-        }
-
-        const publishedEntries = [];
-        for (const contract of contractMap.values()) {
-            const sealedAt = await fetchSealTime(api, contract, fetchImpl);
-            if (genuaryEntryDayCore(sealedAt, windowStartIso) === args.day) {
-                publishedEntries.push(
-                    await fetchEntryAtCutoff(api, contract, sealedAt, seedBlock.level, fetchImpl),
-                );
-            }
-        }
+        const publishedEntries = await readPublishedEntries(
+            api,
+            factories,
+            windowStartIso,
+            new Map([[args.day, seedBlock.level]]),
+            fetchImpl,
+        );
 
         const blockedAddresses = new Set(filterActiveEntriesAt(blocklistHistory, writeClosedAt));
         const ineligibleAddresses = new Set(
@@ -1449,31 +1351,16 @@ export async function runDraw(argv, runtime = {}) {
     const blocklistHistory = extractHistoryList(blocklistRaw);
     const ineligibleHistory = extractHistoryList(ineligibleRaw);
 
-    // Scan router factories once and group sealed generators by event day.
+    // Read everything sealed up to the day once, and take each day's from it.
     const factories = await fetchFactories(api, args.router, fetchImpl);
-    const contractMap = new Map();
-    for (const f of factories) {
-        const rows = await fetchAllFactoryGenerators(api, f, fetchImpl);
-        for (const c of rows) {
-            if (!c.address || contractMap.has(c.address)) continue;
-            const firstMs = c.firstActivityTime ? Date.parse(c.firstActivityTime) : 0;
-            const lastMs = c.lastActivityTime ? Date.parse(c.lastActivityTime) : 0;
-            if (firstMs >= windowEndMs) continue;
-            if (lastMs > 0 && lastMs < windowStartMs) continue;
-            contractMap.set(c.address, c);
-        }
-    }
-
-    const sealedByDay = new Map();
-    for (const contract of contractMap.values()) {
-        const sealedAt = await fetchSealTime(api, contract, fetchImpl);
-        const entryDay = genuaryEntryDayCore(sealedAt, windowStartIso);
-        if (entryDay !== null && entryDay <= args.day) {
-            const list = sealedByDay.get(entryDay) ?? [];
-            list.push({ contract, sealedAt });
-            sealedByDay.set(entryDay, list);
-        }
-    }
+    const cutoffLevels = new Map([...seedBlocks].map(([d, block]) => [d, block.level]));
+    const sealed = await readPublishedEntries(
+        api,
+        factories,
+        windowStartIso,
+        cutoffLevels,
+        fetchImpl,
+    );
 
     const results = [];
     const comparisons = [];
@@ -1484,13 +1371,7 @@ export async function runDraw(argv, runtime = {}) {
 
     for (let d = 1; d <= args.day; d++) {
         const seedBlock = seedBlocks.get(d);
-        const dayContracts = sealedByDay.get(d) ?? [];
-        const publishedEntries = [];
-        for (const { contract, sealedAt } of dayContracts) {
-            publishedEntries.push(
-                await fetchEntryAtCutoff(api, contract, sealedAt, seedBlock.level, fetchImpl),
-            );
-        }
+        const publishedEntries = sealed.filter((entry) => entry.day === d);
 
         const freeTarget =
             args.freeEntries && d === args.day

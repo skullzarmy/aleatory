@@ -108,8 +108,7 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
             from <= clock ? [{ level: from / 6000, hash: "B", timestamp: "" }] : [],
         );
     }
-    if (of && path.endsWith("/updates")) return Response.json([{ value: doc(of.day) }]);
-    if (of && path.endsWith("/keys/content")) return Response.json({ value: doc(of.day) });
+    if (of && path.includes("/bigmaps/metadata/")) return Response.json({ value: doc(of.day) });
     if (of && q.get("path") === "administrator") {
         return Response.json(makers.get(of.address) ?? ARTIST);
     }
@@ -591,6 +590,13 @@ async function main() {
         };
         for (let i = 0; i < 40; i++) assert.equal(await res(), 200);
         assert.equal(await res(), 429);
+        // Asking again meanwhile doesn't put it off.
+        for (let second = 5; second < 60; second += 5) {
+            clock += 5_000;
+            assert.equal(await res(), 429);
+        }
+        clock += 5_000;
+        assert.equal(await res(), 200);
     });
 
     await test("the clock reads in days, hours and minutes, and opens on the vote that is on", () => {

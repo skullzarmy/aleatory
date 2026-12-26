@@ -48,6 +48,8 @@ jobs:
           diff -u src/lib/genuary-store-records.mjs admin/src/lib/genuary-store-records.mjs
           diff -u src/lib/genuary-store-records.d.mts admin/src/lib/genuary-store-records.d.mts
           diff -u src/lib/genuary-jury-core.ts admin/src/lib/genuary-jury-core.ts
+          diff -u src/lib/genuary-entry-read.mjs admin/src/lib/genuary-entry-read.mjs
+          diff -u src/lib/genuary-entry-read.d.mts admin/src/lib/genuary-entry-read.d.mts
 
       - name: Types
         run: npx tsc --noEmit

@@ -237,6 +237,7 @@ const memHashes = new Map<string, Map<string, string>>();
 const memSets = new Map<string, Set<string>>();
 const memLists = new Map<string, string[]>();
 const memStrings = new Map<string, string>();
+const memCounters = new Map<string, { total: number; until: number }>();
 const loggedMalformed = new Set<string>();
 const lastGoodCache = new Map<string, unknown>();
 
@@ -305,6 +306,7 @@ export function resetGenuaryStoreForTesting() {
     memSets.clear();
     memLists.clear();
     memStrings.clear();
+    memCounters.clear();
     loggedMalformed.clear();
     lastGoodCache.clear();
     migrationPromises.clear();
@@ -677,22 +679,28 @@ export async function hsetMissing(
     }
 }
 
-/** Adds to a counter that starts at zero and is gone `seconds` after it was last touched. */
+/**
+ * Adds to a counter that starts at zero and is gone `seconds` after its first
+ * use, however much it is used in between.
+ */
 export async function addToCounter(key: string, by: number, seconds: number): Promise<number> {
     const redis = getActiveRedis();
     if (redis) {
         try {
-            const pipe = redis.pipeline();
+            const pipe = redis.multi();
+            pipe.set(key, 0, { nx: true, ex: seconds });
             pipe.incrby(key, by);
-            pipe.expire(key, seconds);
-            return Number((await pipe.exec())[0]);
+            return Number((await pipe.exec())[1]);
         } catch (err) {
             wrapRedisError("INCRBY", key, err);
         }
     }
-    const next = Number(memStrings.get(key) ?? 0) + by;
-    memStrings.set(key, String(next));
-    return next;
+    const now = Date.now();
+    const kept = memCounters.get(key);
+    const next = kept && now < kept.until ? kept : { total: 0, until: now + seconds * 1000 };
+    next.total += by;
+    memCounters.set(key, next);
+    return next.total;
 }
 
 /** True for one caller in every `seconds`, across every running instance. */

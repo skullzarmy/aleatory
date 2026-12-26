@@ -24,7 +24,7 @@ import {
 } from "./genuary-cup-core.mjs";
 import { getGenuaryStorePrefix, hgetAll, hsetFields } from "./genuary-store";
 
-const VERSION = 1;
+const VERSION = 2;
 const WRITE_SIZE = 500;
 /**
  * Blocks before a mark that each read covers again, about 15 minutes. TzKT
@@ -61,14 +61,14 @@ export interface CupLedgerSource {
         afterLevel: number | null,
         toLevel: number,
     ): Promise<LedgerRow<CupChainTransfer>[]>;
-    /** Generators called on any entrypoint but `mint`, which cannot move the admin role. */
-    calledBesidesMint(
+    /** Generators whose admin role was accepted by somebody new. */
+    handedOver(
         generators: readonly string[],
         afterLevel: number,
         toLevel: number,
     ): Promise<string[]>;
-    /** Every wallet that held a generator's admin role in the window, up to `toLevel`. */
-    admins(generator: string, toLevel: number): Promise<string[]>;
+    /** Every wallet that held each generator's admin role in the window, up to `toLevel`. */
+    admins(generators: readonly string[], toLevel: number): Promise<Map<string, string[]>>;
 }
 
 export interface CupField {
@@ -91,6 +91,9 @@ interface TransferMark {
 }
 
 const TRANSFERS = "transfers";
+
+/** Wallets one read of transfers names on each side, which together fit a request line. */
+const WALLETS_AT_ONCE = 80;
 
 /** One saved hash of rows, with what this count adds to it. */
 class Rows<T> {
@@ -190,11 +193,10 @@ export async function countFromLedger(
         async ({ afterLevel, part }) => {
             await transactions.add(await source.mints(part, afterLevel, toLevel, transactions.ids));
             const asked =
-                afterLevel === null
-                    ? part
-                    : await source.calledBesidesMint(part, afterLevel, toLevel);
-            for (const address of asked) {
-                admins.set(address, await source.admins(address, toLevel));
+                afterLevel === null ? part : await source.handedOver(part, afterLevel, toLevel);
+            if (asked.length > 0) {
+                const held = await source.admins(asked, toLevel);
+                for (const address of asked) admins.set(address, held.get(address) ?? []);
             }
             await hsetFields(
                 marksKey,
@@ -236,32 +238,43 @@ export async function countFromLedger(
 
     const wallets = walletsOf(counting, generators);
     const mark = marks[TRANSFERS] as TransferMark | undefined;
-    const known = mark?.wallets ?? [];
-    const knownSet = new Set(known);
-    const joining = wallets.filter((w) => !knownSet.has(w));
-    const all = [...known, ...joining];
-    const allSet = new Set(all);
-    const reads: (() => Promise<LedgerRow<CupChainTransfer>[]>)[] = [];
+    let known = mark?.wallets ?? [];
+    const readTransfers = async (
+        reads: readonly (() => Promise<LedgerRow<CupChainTransfer>[]>)[],
+        field: readonly string[],
+    ) => {
+        const found = (await runPool(reads, (read) => read())).flat();
+        const inField = new Set(field);
+        await transfers.add(
+            found.filter(({ row }) => inField.has(row.from) && inField.has(row.to)),
+        );
+        await hsetFields(marksKey, {
+            [TRANSFERS]: { to: toLevel, wallets: field } satisfies TransferMark,
+        });
+        known = field;
+    };
     if (mark && mark.to < toLevel) {
-        for (const senders of chunkArray(known, CHUNK_SIZE)) {
-            reads.push(() => source.transfers(senders, null, from(mark.to), toLevel));
-        }
+        const stretch = chunkArray(known, WALLETS_AT_ONCE).map(
+            (senders) => () => source.transfers(senders, null, from(mark.to), toLevel),
+        );
+        await readTransfers(stretch, known);
     }
     // A wallet new to the field may have sent or been sent tez before it bought anything.
-    for (const part of chunkArray(joining, CHUNK_SIZE)) {
-        for (const others of chunkArray(all, CHUNK_SIZE)) {
-            reads.push(() => source.transfers(part, others, null, toLevel));
-        }
-        for (const senders of chunkArray(known, CHUNK_SIZE)) {
-            reads.push(() => source.transfers(senders, part, null, toLevel));
-        }
-    }
-    if (reads.length > 0) {
-        const found = (await runPool(reads, (read) => read())).flat();
-        await transfers.add(found.filter(({ row }) => allSet.has(row.from) && allSet.has(row.to)));
-        await hsetFields(marksKey, {
-            [TRANSFERS]: { to: toLevel, wallets: all } satisfies TransferMark,
-        });
+    // Each part is marked as it is read, so a count cut short goes on from there.
+    const knownSet = new Set(known);
+    const joining = wallets.filter((w) => !knownSet.has(w));
+    for (const part of chunkArray(joining, WALLETS_AT_ONCE)) {
+        const before = chunkArray(known, WALLETS_AT_ONCE);
+        await readTransfers(
+            [
+                () => source.transfers(part, part, null, toLevel),
+                ...before.flatMap((others) => [
+                    () => source.transfers(part, others, null, toLevel),
+                    () => source.transfers(others, part, null, toLevel),
+                ]),
+            ],
+            [...known, ...part],
+        );
     }
 
     const inField = new Set(wallets);
