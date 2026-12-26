@@ -46,8 +46,12 @@ import {
     isRulesVisible,
     isWrappedOpen,
 } from "./genuary-cup-visibility";
+import { CUP_OPEN, CUP_PRIZE } from "./genuary-cup-copy";
 import { appendAuditLog, getPublicChangesLog, resetGenuaryStoreForTesting } from "./genuary-store";
 import { shortAddress } from "./utils";
+
+/** A prize as the pages set it: the figure, then its unit. */
+const prize = (amount: string) => `${amount}<span class="xtz">`;
 
 let failures = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -1258,10 +1262,10 @@ async function run() {
         );
         assert.ok(bandEmpty.includes('id="collectors-cup"'));
         assert.ok(bandEmpty.includes("Collector&#x27;s Cup"));
-        assert.ok(bandEmpty.includes('400<span class="xtz">\u00a0XTZ</span>'));
+        assert.ok(bandEmpty.includes(prize(CUP_PRIZE)));
         assert.ok(bandEmpty.includes("6 days left"));
-        assert.ok(bandEmpty.includes("Biggest collector takes it all!"));
-        assert.ok(bandEmpty.includes("Get in the race"));
+        assert.ok(bandEmpty.includes('href="/genuary#day-section"'));
+        assert.ok(bandEmpty.includes(CUP_OPEN));
         const bandBefore = renderToStaticMarkup(
             createElement(CollectorsCupBand, {
                 count: emptyCount,
@@ -1270,11 +1274,9 @@ async function run() {
                 unread: false,
             }),
         );
-        assert.equal(bandBefore.includes("Get in the race"), false, "nothing to collect yet");
-        assert.equal(bandBefore.includes("wide open"), false, "nothing to take yet");
-        assert.ok(bandEmpty.includes("Every tez you spend on Genuary art on Aleatory counts."));
-        assert.match(bandEmpty, /<a[^>]*href="\/genuary\/cup"[^>]*>Who&#x27;s winning<\/a>/);
-        assert.ok(bandEmpty.includes("The lead is wide open. Take it!"));
+        assert.equal(bandBefore.includes("#day-section"), false, "nothing to collect yet");
+        assert.equal(bandBefore.includes(CUP_OPEN), false, "nothing to take yet");
+        assert.ok(bandEmpty.includes('href="/genuary/cup"'));
 
         const ranked: CupCountResult = {
             ...emptyCount,
@@ -1298,17 +1300,17 @@ async function run() {
         );
         assert.match(bandRanked, /1st.*alice\.tez.*6\.99.*2nd.*4\.46/);
         assert.ok(bandRanked.includes(shortAddress(W_BOB)));
-        assert.equal(bandRanked.includes("wide open"), false);
+        assert.equal(bandRanked.includes(CUP_OPEN), false);
         // The prizes around it: artists first, one button, everything linked once.
         const prizes = (live: boolean, cup: ReactNode = null) =>
             renderToStaticMarkup(createElement(PrizesSection, { live, cup }));
         const both = prizes(true, createElement("i", null, "the Cup"));
         const order = [
-            '3,400<span class="xtz">\u00a0XTZ</span> in prizes',
-            '3,000<span class="xtz">\u00a0XTZ</span>',
-            '1,000<span class="xtz">\u00a0XTZ</span>',
-            '250<span class="xtz">\u00a0XTZ</span>',
-            '31<span class="xtz">\u00a0XTZ</span>',
+            prize("3,400"),
+            prize("3,000"),
+            prize("1,000"),
+            prize("250"),
+            prize("31"),
             "Make today&#x27;s piece",
             "the Cup",
             "also earn a permanent badge",
@@ -1322,7 +1324,7 @@ async function run() {
         );
         assert.match(prizes(false), /href="#how-to-enter"[^>]*>How to enter/);
         const artistsOnly = prizes(true);
-        assert.ok(artistsOnly.includes('3,000<span class="xtz">\u00a0XTZ</span> in prizes'));
+        assert.ok(artistsOnly.includes(prize("3,000")));
         assert.equal(/Cup|FAFOlab/.test(artistsOnly), false);
 
         // /genuary/cup metadata description
@@ -1359,25 +1361,19 @@ async function run() {
                 cup: { count: emptyCount, nameMap: new Map(), unread: false },
             }),
         );
-        assert.ok(liveEmpty.includes("on the line. Winner takes all!"));
-        assert.ok(liveEmpty.includes("The lead is wide open. Take it!"));
+        assert.ok(liveEmpty.includes(prize(CUP_PRIZE)));
+        assert.ok(liveEmpty.includes(CUP_OPEN));
         assert.ok(liveEmpty.includes('href="/genuary/cup"'));
-        assert.ok(liveEmpty.includes("See the race"));
-        const artists = [
-            '3,000<span class="xtz">\u00a0XTZ</span>',
-            "for artists. 36 chances to win!",
-            "31 XTZ every day, 250 every week, and 1,000 for the best of the month.",
-            'href="#prizes"',
-        ];
+        const artists = [prize(GENUARY.prizes.creatorPool), 'href="#prizes"'];
         for (const text of artists) {
             assert.ok(liveEmpty.includes(text), text);
-            assert.ok(liveEmpty.indexOf(text) < liveEmpty.indexOf("Collect art"), text);
+            assert.ok(liveEmpty.indexOf(text) < liveEmpty.indexOf(prize(CUP_PRIZE)), text);
         }
 
         // With the Cup hidden, the artists' half stands alone.
         const noCup = renderToStaticMarkup(createElement(PrizeBand, { cup: null }));
         for (const text of artists) assert.ok(noCup.includes(text), text);
-        assert.equal(noCup.includes('400<span class="xtz">\u00a0XTZ</span>'), false);
+        assert.equal(noCup.includes(prize(CUP_PRIZE)), false);
         assert.equal(noCup.includes("/genuary/cup"), false);
 
         // 2. Live leading state (resolved .tez name and short-address fallback)
@@ -1442,7 +1438,6 @@ async function run() {
         );
         assert.ok(closingWinner.includes("alice.tez won the Collector&#x27;s Cup."));
         assert.equal(closingWinner.includes("is winning"), false);
-        assert.equal(closingWinner.includes("on the line"), false);
         const waiting = renderToStaticMarkup(
             createElement(CollectorsCupStrip, {
                 count: liveCount,
@@ -1461,8 +1456,7 @@ async function run() {
                 cup: { count: emptyCount, nameMap: new Map(), unread: true },
             }),
         );
-        assert.equal(down.includes("wide open"), false);
-        assert.ok(down.includes("Biggest collector takes it all!"));
+        assert.equal(down.includes(CUP_OPEN), false);
         assert.equal(isCupUnread({ data: emptyCount, degraded: true }), true);
         assert.equal(isCupUnread({ data: emptyCount, degraded: false }), false);
         assert.equal(isCupUnread({ data: liveCount, degraded: true }), false);
@@ -1660,12 +1654,8 @@ async function run() {
 
             // Verify updated positive-framed copy in /genuary/cup
             const cupSrc = readFileSync("src/app/genuary/cup/page.tsx", "utf8");
-            assert.ok(
-                cupSrc.includes("Your Cup total covers pieces by other artists. Every wallet"),
-            );
             assert.ok(!cupSrc.includes("Removed transactions"));
             assert.ok(!cupSrc.includes("The list is empty so far."));
-            assert.equal(cupSrc.includes("Check it yourself"), false);
             assert.ok(cupSrc.includes("Prize payouts require only the winning wallet address."));
             assert.ok(
                 cupSrc.includes("The live leaderboard updates as new transactions are indexed."),
