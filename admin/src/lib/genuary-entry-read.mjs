@@ -48,21 +48,29 @@ const LEAVE_CREATORS = [
     "propose_admin",
 ].join(",");
 
-function chunks(items, size) {
+/** `items`, no more than `size` at a time. */
+export function chunks(items, size) {
     const out = [];
     for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
     return out;
 }
 
-async function pool(items, work) {
+/** `work` on every item, a few of them at once. Its answers keep the order of the items. */
+export async function pool(items, work) {
+    const out = new Array(items.length);
     let next = 0;
     const worker = async () => {
-        while (next < items.length) await work(items[next++]);
+        while (next < items.length) {
+            const i = next++;
+            out[i] = await work(items[i]);
+        }
     };
     await Promise.all(Array.from({ length: Math.min(ABREAST, items.length) }, worker));
+    return out;
 }
 
-async function pages(get, path, size = ROWS_PAGE) {
+/** Every row `path` has, a page at a time. */
+export async function pages(get, path, size = ROWS_PAGE) {
     const out = [];
     for (;;) {
         const page = await get(`${path}&limit=${size}&offset=${out.length}`);

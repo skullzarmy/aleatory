@@ -13,17 +13,21 @@ import {
     type CupRawTransaction,
 } from "@/lib/genuary-cup-core.mjs";
 import { eventWindowEndIso, hasGenuaryTagCore } from "@/lib/genuary-draw-core.mjs";
-import { readStorageHistory, readWindowAdmins } from "@/lib/genuary-entry-read.mjs";
+import {
+    chunks,
+    pages,
+    pool,
+    readStorageHistory,
+    readWindowAdmins,
+} from "@/lib/genuary-entry-read.mjs";
 import {
     getCupConsoleInputs,
     getEffectiveBlocklistSet,
     getGenuaryWindowStartIso,
 } from "./genuary-store";
 
-const PAGE_SIZE = 1000;
 const CHUNK_SIZE = 40;
 const TX_CHUNK_SIZE = 100;
-const CONCURRENCY = 6;
 const LIVE_CACHE_TTL_MS = 60_000;
 
 interface TzktEventRow {
@@ -64,28 +68,6 @@ export function invalidateAdminCupCache(): void {
     cachedLiveCup = null;
 }
 
-async function runPool<T, R>(items: readonly T[], worker: (item: T) => Promise<R>): Promise<R[]> {
-    const results = new Array<R>(items.length);
-    let cursor = 0;
-    async function next() {
-        for (;;) {
-            const idx = cursor++;
-            if (idx >= items.length) return;
-            results[idx] = await worker(items[idx]);
-        }
-    }
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, () => next()));
-    return results;
-}
-
-function chunkArray<T>(items: readonly T[], size: number): T[][] {
-    const out: T[][] = [];
-    for (let i = 0; i < items.length; i += size) {
-        out.push(items.slice(i, i + size));
-    }
-    return out;
-}
-
 /**
  * Reads every marketplace the router has ever pointed at (including the one set
  * at origination) via router storage history, matching `lineage()` on the site.
@@ -109,23 +91,13 @@ export async function fetchMarketplaceLineage(): Promise<string[]> {
     return [...new Set(out)];
 }
 
-async function fetchPaginatedEvents(baseQuery: string): Promise<TzktEventRow[]> {
-    const out: TzktEventRow[] = [];
-    for (let offset = 0; ; offset += PAGE_SIZE) {
-        const page = await tzkt<TzktEventRow[]>(
-            `/v1/contracts/events?${baseQuery}&limit=${PAGE_SIZE}&offset=${offset}`,
-        );
-        if (!page || page.length === 0) break;
-        out.push(...page);
-        if (page.length < PAGE_SIZE) break;
-    }
-    return out;
-}
+const fetchPaginatedEvents = (query: string) =>
+    pages<TzktEventRow>(tzkt, `/v1/contracts/events?${query}`);
 
 async function fetchTransactionsByIds(ids: readonly number[]): Promise<Map<number, TzktTxRow>> {
     const map = new Map<number, TzktTxRow>();
     const unique = [...new Set(ids.filter((id) => Number.isFinite(id)))];
-    await runPool(chunkArray(unique, TX_CHUNK_SIZE), async (chunk) => {
+    await pool(chunks(unique, TX_CHUNK_SIZE), async (chunk) => {
         const rows = await tzkt<TzktTxRow[]>(
             `/v1/operations/transactions?id.in=${chunk.join(",")}&select=id,hash,level,timestamp,status,sender,target,amount,bakerFee,storageFee,allocationFee`,
         );
@@ -227,13 +199,13 @@ export async function computeAdminCollectorsCup(options?: {
     const timeQ = `timestamp.ge=${encodeURIComponent(windowStartIso)}&timestamp.lt=${encodeURIComponent(windowEndIso)}${levelQ}`;
 
     const mintEvents = (
-        await runPool(chunkArray([...genSet], CHUNK_SIZE), (chunk) =>
+        await pool(chunks([...genSet], CHUNK_SIZE), (chunk) =>
             fetchPaginatedEvents(`contract.in=${chunk.join(",")}&tag=mint&${timeQ}`),
         )
     ).flat();
 
     const saleEvents: TzktEventRow[] = [];
-    for (const chunk of chunkArray(marketplaces, CHUNK_SIZE)) {
+    for (const chunk of chunks(marketplaces, CHUNK_SIZE)) {
         const rows = await fetchPaginatedEvents(`contract.in=${chunk.join(",")}&tag=sale&${timeQ}`);
         for (const ev of rows) {
             const col = ev.payload?.collection;

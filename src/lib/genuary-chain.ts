@@ -74,34 +74,8 @@ export interface GenuaryCatalogSnapshot {
     readonly unsure?: boolean;
 }
 
-const CONCURRENCY = 6;
 /** Addresses named in one TzKT query. */
 export const CHUNK_SIZE = 40;
-
-export function chunkArray<T>(items: readonly T[], size: number): T[][] {
-    const out: T[][] = [];
-    for (let i = 0; i < items.length; i += size) {
-        out.push(items.slice(i, i + size));
-    }
-    return out;
-}
-
-export async function runPool<T, R>(
-    items: readonly T[],
-    worker: (item: T) => Promise<R>,
-): Promise<R[]> {
-    const results = new Array<R>(items.length);
-    let cursor = 0;
-    async function next() {
-        for (;;) {
-            const idx = cursor++;
-            if (idx >= items.length) return;
-            results[idx] = await worker(items[idx]);
-        }
-    }
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, () => next()));
-    return results;
-}
 
 export class OutOfTime extends Error {}
 

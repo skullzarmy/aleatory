@@ -8,14 +8,7 @@
 import { finishAfterResponse } from "./after-response";
 import { cacheWrap } from "./cache";
 import { CONTRACTS } from "./config";
-import {
-    CHUNK_SIZE,
-    chunkArray,
-    fetchGenuaryEntries,
-    OutOfTime,
-    runPool,
-    within,
-} from "./genuary-chain";
+import { fetchGenuaryEntries, OutOfTime, within } from "./genuary-chain";
 import {
     computeCollectorsCup,
     computeCupInputsHash,
@@ -27,7 +20,7 @@ import {
 import { recount } from "./genuary-cup-projection";
 import { countFromLedger, type CupLedgerSource, type LedgerRow } from "./genuary-cup-ledger";
 import { eventWindowEndIso } from "./genuary-draw-core.mjs";
-import { readHandovers, readWindowAdmins } from "./genuary-entry-read.mjs";
+import { chunks, pages, pool, readHandovers, readWindowAdmins } from "./genuary-entry-read.mjs";
 import {
     getCupConsoleInputs,
     getCupFinalResult,
@@ -38,7 +31,6 @@ import {
 import { lineage } from "./router";
 import { indexerJson } from "./tzkt";
 
-const PAGE_SIZE = 1000;
 const TX_CHUNK_SIZE = 100;
 
 export interface TzktEventRow {
@@ -91,18 +83,8 @@ export async function fetchFinalizedLevel(): Promise<number> {
     return head.level - FINALITY;
 }
 
-export async function fetchPaginatedEvents(baseQuery: string): Promise<TzktEventRow[]> {
-    const out: TzktEventRow[] = [];
-    for (let offset = 0; ; offset += PAGE_SIZE) {
-        const page = await cupRead<TzktEventRow[]>(
-            `/v1/contracts/events?${baseQuery}&limit=${PAGE_SIZE}&offset=${offset}`,
-        );
-        if (page.length === 0) break;
-        out.push(...page);
-        if (page.length < PAGE_SIZE) break;
-    }
-    return out;
-}
+export const fetchPaginatedEvents = (query: string) =>
+    pages<TzktEventRow>(cupRead, `/v1/contracts/events?${query}`);
 
 /** Everyone who administered each generator in the window, up to block `level`. */
 export async function fetchWindowAdmins(
@@ -122,7 +104,7 @@ export async function fetchTransactionsByIds(
 ): Promise<Map<number, TzktTxRow>> {
     const map = new Map<number, TzktTxRow>();
     const unique = [...new Set(ids.filter((id) => Number.isFinite(id)))];
-    for (const chunk of chunkArray(unique, TX_CHUNK_SIZE)) {
+    for (const chunk of chunks(unique, TX_CHUNK_SIZE)) {
         const rows = await cupRead<TzktTxRow[]>(
             `/v1/operations/transactions?id.in=${chunk.join(",")}&select=id,hash,counter,nonce,level,timestamp,status,sender,target,amount,bakerFee,storageFee,allocationFee`,
         );
@@ -200,7 +182,7 @@ async function saleTransactions(
 ): Promise<LedgerRow<CupRawTransaction>[]> {
     const has = (value: unknown) => value !== undefined && value !== null;
     const sales = events.filter((ev) => has(ev.payload?.offer_id) || has(ev.payload?.listing_id));
-    const offers = await runPool(sales, (ev) =>
+    const offers = await pool(sales, (ev) =>
         has(ev.payload?.offer_id)
             ? fetchOfferEvent(ev.contract?.address ?? "", String(ev.payload?.offer_id))
             : Promise.resolve(null),

@@ -36,6 +36,10 @@ export interface SealedGenerator {
 export const GENERATORS_AT_ONCE: number;
 export const DOCUMENTS_AT_ONCE: number;
 
+export function chunks<T>(items: readonly T[], size: number): T[][];
+export function pool<T, R>(items: readonly T[], work: (item: T) => Promise<R>): Promise<R[]>;
+export function pages<Row>(get: TzktGet, path: string, size?: number): Promise<Row[]>;
+
 export function paced(
     read: <T>(path: string) => Promise<T | null>,
     everyMs?: number,

@@ -13,7 +13,7 @@
  * record, and a generator's mark moves only after its rows are saved. Raising
  * `VERSION` rebuilds everything from the first block of the event.
  */
-import { CHUNK_SIZE, chunkArray, fetchGenuaryEntries, runPool } from "./genuary-chain";
+import { CHUNK_SIZE, fetchGenuaryEntries } from "./genuary-chain";
 import {
     FINALITY,
     fetchFinalizedLevel,
@@ -22,6 +22,7 @@ import {
     type TzktEventRow,
 } from "./genuary-cup-chain";
 import { eventWindowEndIso } from "./genuary-draw-core.mjs";
+import { chunks, pool } from "./genuary-entry-read.mjs";
 import {
     claimTurn,
     getGenuaryStorePrefix,
@@ -142,7 +143,7 @@ export async function foldCollects(
     }
 
     for (const [after, group] of groups) {
-        for (const chunk of chunkArray(group, CHUNK_SIZE)) {
+        for (const chunk of chunks(group, CHUNK_SIZE)) {
             const from = after === null ? null : after - OVERLAP;
             const rows = await source.collects(chunk, from, toLevel);
             const first = new Map<string, CollectRow>();
@@ -240,7 +241,7 @@ async function readCollects(
     const soldFrom = [...new Set(sales.map((ev) => text(ev.payload?.collection)))];
     const allMints =
         soldFrom.length > 0 && (afterLevel !== null || wanted === null)
-            ? await runPool(chunkArray(soldFrom, CHUNK_SIZE), (part) =>
+            ? await pool(chunks(soldFrom, CHUNK_SIZE), (part) =>
                   fetchPaginatedEvents(
                       `contract.in=${part.join(",")}&tag=mint&level.le=${toLevel}`,
                   ),

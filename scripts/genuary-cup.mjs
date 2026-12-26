@@ -26,7 +26,9 @@ import {
     stateLevelForCutoff,
 } from "../src/lib/genuary-draw-core.mjs";
 import {
+    chunks,
     paced,
+    pages,
     readSealed,
     readStorageHistory,
     readWindowAdmins,
@@ -42,7 +44,6 @@ const DEFAULT_SITE = {
     shadownet: "https://shadownet.aleatory.art",
 };
 
-const PAGE_SIZE = 1000;
 const CHUNK_SIZE = 40;
 const TX_CHUNK_SIZE = 100;
 
@@ -83,14 +84,6 @@ function parseArgs(argv) {
     if (!out.router) {
         out.router =
             process.env.NEXT_PUBLIC_ROUTER_ADDRESS || readDefaultCupRouter(out.network) || "";
-    }
-    return out;
-}
-
-function chunkArray(items, size) {
-    const out = [];
-    for (let i = 0; i < items.length; i += size) {
-        out.push(items.slice(i, i + size));
     }
     return out;
 }
@@ -157,18 +150,7 @@ async function fetchStateLevel(get, day, windowStartIso) {
     return Array.isArray(rows) && rows[0] ? stateLevelForCutoff(rows[0].level) : null;
 }
 
-async function fetchPaginatedEvents(get, baseQuery) {
-    const out = [];
-    for (let offset = 0; ; offset += PAGE_SIZE) {
-        const page = await get(
-            `/v1/contracts/events?${baseQuery}&limit=${PAGE_SIZE}&offset=${offset}`,
-        );
-        if (!Array.isArray(page) || page.length === 0) break;
-        out.push(...page);
-        if (page.length < PAGE_SIZE) break;
-    }
-    return out;
-}
+const fetchPaginatedEvents = (get, query) => pages(get, `/v1/contracts/events?${query}`);
 
 function formatHuman(computed, comparison, published) {
     const lines = [];
@@ -319,7 +301,7 @@ async function main() {
     const timeQ = `timestamp.ge=${encodeURIComponent(windowStartIso)}&timestamp.lt=${encodeURIComponent(windowEndIso)}${levelQ}`;
 
     const mintEvents = [];
-    for (const chunk of chunkArray([...genSet], CHUNK_SIZE)) {
+    for (const chunk of chunks([...genSet], CHUNK_SIZE)) {
         mintEvents.push(
             ...(await fetchPaginatedEvents(
                 get,
@@ -329,7 +311,7 @@ async function main() {
     }
 
     const saleEvents = [];
-    for (const chunk of chunkArray(marketplaces, CHUNK_SIZE)) {
+    for (const chunk of chunks(marketplaces, CHUNK_SIZE)) {
         const rows = await fetchPaginatedEvents(
             get,
             `contract.in=${chunk.join(",")}&tag=sale&${timeQ}`,
@@ -375,7 +357,7 @@ async function main() {
     ];
 
     const txMap = new Map();
-    for (const chunk of chunkArray(txIds, TX_CHUNK_SIZE)) {
+    for (const chunk of chunks(txIds, TX_CHUNK_SIZE)) {
         const rows = await get(
             `/v1/operations/transactions?id.in=${chunk.join(",")}&select=id,hash,level,timestamp,status,sender,target,amount,bakerFee,storageFee,allocationFee`,
         );

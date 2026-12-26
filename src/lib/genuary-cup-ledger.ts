@@ -13,7 +13,7 @@
  * `VERSION` rebuilds everything from the first block of the event, and the final
  * count reads the whole window without this record.
  */
-import { CHUNK_SIZE, chunkArray, runPool } from "./genuary-chain";
+import { CHUNK_SIZE } from "./genuary-chain";
 import {
     computeCollectorsCup,
     type CupConsoleInputs,
@@ -21,6 +21,7 @@ import {
     type CupGeneratorInput,
     type CupRawTransaction,
 } from "./genuary-cup-core.mjs";
+import { chunks, pool } from "./genuary-entry-read.mjs";
 import { getGenuaryStorePrefix, hgetAll, hsetFields } from "./genuary-store";
 
 const VERSION = 2;
@@ -93,7 +94,7 @@ class Rows<T> {
 
     async add(found: readonly LedgerRow<T>[]): Promise<void> {
         const fresh = found.filter(({ id }) => !this.rows.has(id));
-        for (const part of chunkArray(fresh, WRITE_SIZE)) {
+        for (const part of chunks(fresh, WRITE_SIZE)) {
             await hsetFields(this.key, Object.fromEntries(part.map(({ id, row }) => [id, row])));
         }
         for (const { id, row } of fresh) this.rows.set(id, row);
@@ -135,7 +136,7 @@ export async function countFromLedger(
             byMark.set(mark, [...(byMark.get(mark) ?? []), address]);
         }
         return [...byMark].flatMap(([mark, group]) =>
-            chunkArray(group, CHUNK_SIZE).map((part) => ({
+            chunks(group, CHUNK_SIZE).map((part) => ({
                 afterLevel: mark === null ? null : from(mark),
                 part,
             })),
@@ -145,7 +146,7 @@ export async function countFromLedger(
     const admins = new Map(
         field.generators.map(({ address }) => [address, markOf("mints", address)?.admins ?? []]),
     );
-    await runPool(
+    await pool(
         stretches(
             "mints",
             field.generators.map((g) => g.address),
@@ -175,7 +176,7 @@ export async function countFromLedger(
         ...field.marketplaces,
         ...Object.keys(marks).flatMap((f) => (f.startsWith("sales:") ? f.slice(6) : [])),
     ]);
-    await runPool(stretches("sales", marketplaces), async ({ afterLevel, part }) => {
+    await pool(stretches("sales", marketplaces), async ({ afterLevel, part }) => {
         await transactions.add(await source.sales(part, afterLevel, toLevel, transactions.ids));
         await hsetFields(
             marksKey,
