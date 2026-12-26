@@ -323,8 +323,8 @@ export default function GenuaryRulesPage() {
                             jury picks, {tez(GENUARY_GRAND_PRIZE_TEZ)} for the grand prize and a
                             reserve of {tez(reserve)} for transfer fees. The Sponsor transfers the
                             full prize pool to Aleatory&apos;s Genuary 2027 payout wallet, and every
-                            prize is paid from that wallet. The balance of the reserve after the
-                            final weekly payout is added to the grand prize.
+                            prize is paid from that wallet. The balance of the reserve covers
+                            network fees and incidental costs of the Event.
                         </RulesClause>
                         <RulesClause number="5.3">
                             Prizes are paid in tez (XTZ). Prize amounts are fixed in tez. The value

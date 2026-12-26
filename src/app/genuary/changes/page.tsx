@@ -54,6 +54,13 @@ const STATIC_RULES_CHANGES: readonly StaticChangeEntry[] = [
         action: "rules.update",
         target: "rules",
         summary:
+            "Official Rules 5.2 updated: the balance of the reserve covers network fees and incidental costs of the Event.",
+    },
+    {
+        at: "2026-12-26",
+        action: "rules.update",
+        target: "rules",
+        summary:
             "Official Rules 6.3 and 8.1 updated: each daily draw is published on the Genuary 2027 page once it is recorded.",
     },
     {

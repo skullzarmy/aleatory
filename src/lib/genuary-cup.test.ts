@@ -899,6 +899,10 @@ async function run() {
             assert.match(rulesHtml, /a reserve of 39 tez for transfer fees/);
             assert.match(
                 rulesHtml,
+                /balance of the reserve covers network fees and incidental costs of the Event/,
+            );
+            assert.match(
+                rulesHtml,
                 /Each day(?:&#x27;|')s winner is drawn at random from all valid entries for that UTC day, including free entries received by email\. The winner is posted on the Genuary 2027 page once the draw is recorded\./,
             );
             assert.doesNotMatch(rulesHtml, /seeded by|block hash/i);
