@@ -18,7 +18,7 @@ export function JurySection() {
             </h2>
             <p className="mt-1 text-sm text-muted-foreground sm:text-base">{jury.summary}</p>
 
-            <ul className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
+            <ul className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {jury.members.map((juror) => (
                     <li
                         key={juror.name}
@@ -31,10 +31,10 @@ export function JurySection() {
                             width={88}
                             height={88}
                             loading="lazy"
-                            className="h-[88px] w-[88px] shrink-0 rounded-full object-cover md:h-16 md:w-16 lg:h-[88px] lg:w-[88px]"
+                            className="h-[88px] w-[88px] shrink-0 rounded-full object-cover lg:h-16 lg:w-16 xl:h-[88px] xl:w-[88px]"
                         />
                         <div className="min-w-0">
-                            <h3 className="break-words text-lg font-bold leading-tight text-foreground lg:text-xl">
+                            <h3 className="break-words text-lg font-bold leading-tight text-foreground xl:text-xl">
                                 {juror.name}
                             </h3>
                             <p className="mt-1 text-sm text-muted-foreground">
