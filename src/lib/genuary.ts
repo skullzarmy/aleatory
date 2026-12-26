@@ -431,7 +431,7 @@ export const GENUARY = {
             {
                 id: "payouts",
                 question: "How are winners paid?",
-                answer: "Prizes are sent to the winning wallet from one published payout wallet. Each week's daily draw prizes are paid with that week's jury pick, on the day the pick is announced (January 11, 18 and 25, and February 4). The grand prize is paid on February 8. You will never have to log in, claim a prize, connect a wallet, or share a recovery phrase to get paid. Anyone asking you to claim a prize is trying to scam you.",
+                answer: "Prizes are sent to the winning wallet from Aleatory's Genuary 2027 payout wallet. Each week's daily draw prizes are paid with that week's jury pick, on the day the pick is announced (January 11, 18 and 25, and February 4). The grand prize is paid on February 8. You will never have to log in, claim a prize, connect a wallet, or share a recovery phrase to get paid. Anyone asking you to claim a prize is trying to scam you.",
             },
         ] as readonly GenuaryFaqItem[],
     },

@@ -344,9 +344,6 @@ export function CupScreen({
                             Winner: {finalPreview.count.standings[0]?.wallet ?? "None"} · Inputs
                             hash: {finalPreview.count.inputsHash}
                         </p>
-                        <p className="font-mono text-fg">
-                            Compare with: <code>node scripts/genuary-cup.mjs</code>
-                        </p>
                     </div>
                 )}
 
@@ -363,8 +360,7 @@ export function CupScreen({
                             </div>
                         </div>
                         <p className="break-all font-mono text-xs text-dim">
-                            Compare with: <code>node scripts/genuary-cup.mjs</code> · Inputs hash:{" "}
-                            {finalResult.inputsHash}
+                            Inputs hash: {finalResult.inputsHash}
                         </p>
 
                         {activeWinner && (
