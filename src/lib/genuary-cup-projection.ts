@@ -99,6 +99,18 @@ function generatorsOf(
     return generators;
 }
 
+/** A count's own rows, counted again under the console's inputs as they are now. */
+export function recount(count: CupCountResult, consoleInputs: CupConsoleInputs): CupCountResult {
+    return computeCollectorsCup({
+        windowStartIso: count.windowStartIso,
+        stateLevel: count.stateLevel,
+        generators: [...generatorsOf(count, []).values()],
+        transactions: [...count.counted, ...count.excluded],
+        chainTransfers: [...count.chainLinks],
+        consoleInputs,
+    });
+}
+
 export function cupMintEffect(input: {
     readonly count: CupCountResult;
     readonly entries: readonly CupGeneratorInput[];

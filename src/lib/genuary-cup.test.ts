@@ -1240,6 +1240,27 @@ async function run() {
         assert.equal(warmDegraded.degraded, true);
         assert.equal(warmDegraded.data.standings[0]?.wallet, W_ALICE);
 
+        // TzKT is away just as a collector is seated on the jury: the last good count, without them.
+        const seated = await resolveCachedCupStandings({
+            windowStartIso: win,
+            readFinal: async () => ({ data: null, degraded: false }),
+            readInputs: async () => ({
+                data: {
+                    genuaryIneligible: [
+                        { address: W_ALICE, source: "juror", addedAt: "2027-01-20T00:00:00Z" },
+                    ],
+                },
+                degraded: false,
+            }),
+            readLive: async (_window, _hash, _inputs, fallback) => ({
+                data: fallback,
+                degraded: true,
+            }),
+        });
+        assert.equal(seated.degraded, true);
+        assert.deepEqual(seated.data.standings, []);
+        assert.deepEqual(seated.data.counted, []);
+
         // 3. Finalized read caches the final result; a subsequent degraded finalRead serves it instead of live recount.
         const finalRec: CupFinalResult = {
             ...goodLive,

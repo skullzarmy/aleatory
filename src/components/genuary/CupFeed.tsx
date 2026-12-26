@@ -103,8 +103,10 @@ export function CupFeed({ initial, live }: { initial: readonly CupFeedItem[]; li
             const res = await fetch("/genuary/cup/feed.json");
             if (!res.ok) return;
             const body = (await res.json()) as { items: CupFeedItem[]; degraded: boolean };
-            if (body.degraded || body.items.length === 0) return;
-            if (body.items[0].id !== items[0]?.id) router.refresh();
+            if (body.degraded) return;
+            // A collect can leave as well as land, when its wallet is taken out of the running.
+            const ids = (list: readonly CupFeedItem[]) => list.map((i) => i.id).join();
+            if (ids(body.items) !== ids(items)) router.refresh();
             setItems(body.items);
         } catch {
             /* the next poll tries again */

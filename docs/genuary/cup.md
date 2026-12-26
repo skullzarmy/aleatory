@@ -43,7 +43,7 @@ Every excluded transaction stays in the published output with its code, plain re
 | --- | --- | --- |
 | `blocklisted` | The generator is on Aleatory's published blocklist ([/genuary/blocklist.json](https://aleatory.art/genuary/blocklist.json)). | Generator on the Genuary blocklist |
 | `contract-sender` | The buyer is a `KT1` contract address. | Sent from a contract address |
-| `ineligible` | During any part of the window, the wallet appears on the effective Genuary ineligible list ([/genuary/ineligible.json](https://aleatory.art/genuary/ineligible.json), including dated jurors) or the Cup's own ineligible list. | Wallet not eligible for the Cup |
+| `ineligible` | During any part of the window, the wallet appears on the effective Genuary ineligible list ([/genuary/ineligible.json](https://aleatory.art/genuary/ineligible.json), including dated jurors) or the Cup's own ineligible list. A wallet linked to a juror is one participant with them, so it takes this code too. | Wallet not eligible for the Cup |
 | `disqualified` | Aleatory disqualified the wallet in the console. | Wallet disqualified: {reason} |
 | `excluded` | Aleatory excluded this specific transaction (by operation hash, and content index for multi-content batches) in the console. | Excluded by Aleatory: {reason} |
 | `own-generator` | The buyer is a creator of the piece's generator: confirmed creators at the entry's cutoff, plus any wallet that held the generator's `administrator` role at any point during the window. | Piece from the collector's own generator |

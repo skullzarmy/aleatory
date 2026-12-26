@@ -62,6 +62,7 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
         (d) => d.address === address && !d.removedAt,
     );
     const isIneligible =
+        excludedTxs.some((t) => t.code === "ineligible") ||
         (inputs.genuaryIneligible ?? []).some(
             (e) =>
                 e.address === address && isEntryActiveDuringWindow(e, windowStartMs, windowEndMs),

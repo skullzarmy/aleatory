@@ -18,6 +18,7 @@ import {
     type CupFinalResult,
     type CupRawTransaction,
 } from "./genuary-cup-core.mjs";
+import { recount } from "./genuary-cup-projection";
 import { countFromLedger, type CupLedgerSource, type LedgerRow } from "./genuary-cup-ledger";
 import { eventWindowEndIso } from "./genuary-draw-core.mjs";
 import {
@@ -495,7 +496,11 @@ export async function resolveCachedCupStandings(deps: CupStandingsDeps = {}): Pr
     }
 
     const inputsHash = computeCupInputsHash(inputsRead.data);
-    const liveFallback = lastGoodLiveByWindow.get(windowStartIso) ?? emptyFallback;
+    // The last good count may predate a juror's seat or a disqualification, and
+    // nobody left out may come back with it while TzKT is away.
+    const lastGood = lastGoodLiveByWindow.get(windowStartIso) ?? emptyFallback;
+    const liveFallback =
+        lastGood.inputsHash === inputsHash ? lastGood : recount(lastGood, inputsRead.data);
 
     const liveRead = deps.readLive
         ? await deps.readLive(windowStartIso, inputsHash, inputsRead.data, liveFallback)

@@ -504,6 +504,17 @@ export function computeCollectorsCup({
         return { linkedTo: other, source: "group", path };
     };
 
+    // A juror's linked wallets are one participant with the juror, so the whole
+    // group sits the Cup out. Keyed by group, with the juror who puts it there.
+    const juryGroups = new Map();
+    for (const [juror, { source }] of ineligibleMap) {
+        const group = findGroup(juror);
+        const known = juryGroups.get(group);
+        if (source === "juror" && (known === undefined || compareAddresses(juror, known) < 0)) {
+            juryGroups.set(group, juror);
+        }
+    }
+
     // 7. Detect sold-back pairs of the same token. A sale is a marketplace
     //    `buy` or `offer` from its seller, or a `mint`, which counts as a sale
     //    from the generator's creators. If wallet A got (generator, tokenId) from
@@ -588,6 +599,15 @@ export function computeCollectorsCup({
                 code: "ineligible",
                 reason: "Wallet not eligible for the Cup",
                 evidence: { source: info.source, detail: info.reason },
+            };
+        } else if (juryGroups.has(findGroup(tx.wallet))) {
+            exclusion = {
+                code: "ineligible",
+                reason: "Wallet not eligible for the Cup",
+                evidence: {
+                    ...linkEvidenceFor(tx.wallet, juryGroups.get(findGroup(tx.wallet))),
+                    detail: "Linked to a jury member's wallet",
+                },
             };
         } else if (disqualifiedMap.has(tx.wallet)) {
             const dqReason = disqualifiedMap.get(tx.wallet);
