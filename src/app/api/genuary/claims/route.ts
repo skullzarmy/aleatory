@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { callerTurn } from "@/lib/caller-turn";
 import { claimState, pressClaim } from "@/lib/genuary-claim-desk";
 import { isTezosWalletAddress } from "@/lib/genuary-draw-core.mjs";
+import { claimTurn, getGenuaryStorePrefix } from "@/lib/genuary-store";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +39,10 @@ export async function POST(request: Request) {
     const wallet = typeof body?.wallet === "string" ? body.wallet.trim() : "";
     if (!isTezosWalletAddress(wallet)) return refuse("Pass a Tezos wallet as `wallet`.", 400);
     try {
-        if (!(await callerTurn(request, "claims:press", PRESS_GAP))) {
+        // Netlify sets this one itself, so a caller cannot pick its own.
+        const caller = request.headers.get("x-nf-client-connection-ip");
+        const turn = `${getGenuaryStorePrefix()}claims:press:${caller}`;
+        if (caller && !(await claimTurn(turn, PRESS_GAP))) {
             return refuse("Give it a second, then try again.", 429);
         }
         return NextResponse.json(await pressClaim(wallet), { headers: NO_STORE });
