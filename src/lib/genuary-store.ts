@@ -55,6 +55,7 @@ import {
     parseForfeit,
     parsePayout,
     parsePick,
+    parseSaves,
     type StoredBallot,
     type StoredDayFreeEntries,
     type StoredFreeEntry,
@@ -236,6 +237,7 @@ const memHashes = new Map<string, Map<string, string>>();
 const memSets = new Map<string, Set<string>>();
 const memLists = new Map<string, string[]>();
 const memStrings = new Map<string, string>();
+const memCounters = new Map<string, { total: number; until: number }>();
 const loggedMalformed = new Set<string>();
 const lastGoodCache = new Map<string, unknown>();
 
@@ -304,6 +306,7 @@ export function resetGenuaryStoreForTesting() {
     memSets.clear();
     memLists.clear();
     memStrings.clear();
+    memCounters.clear();
     loggedMalformed.clear();
     lastGoodCache.clear();
     migrationPromises.clear();
@@ -538,7 +541,7 @@ async function ensureMigrated(): Promise<void> {
     await p;
 }
 
-async function hgetAll(key: string): Promise<Record<string, unknown>> {
+export async function hgetAll(key: string): Promise<Record<string, unknown>> {
     await ensureMigrated();
     const redis = getActiveRedis();
     if (redis) {
@@ -563,7 +566,21 @@ async function hgetAll(key: string): Promise<Record<string, unknown>> {
     return out;
 }
 
-async function hgetField(key: string, field: string): Promise<unknown> {
+/** Whether anything has been saved under `key`. */
+export async function hashExists(key: string): Promise<boolean> {
+    await ensureMigrated();
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            return (await redis.exists(key)) === 1;
+        } catch (err) {
+            wrapRedisError("EXISTS", key, err);
+        }
+    }
+    return (memHashes.get(key)?.size ?? 0) > 0;
+}
+
+export async function hgetField(key: string, field: string): Promise<unknown> {
     await ensureMigrated();
     const redis = getActiveRedis();
     if (redis) {
@@ -577,6 +594,22 @@ async function hgetField(key: string, field: string): Promise<unknown> {
     }
     const raw = memHashes.get(key)?.get(field);
     return raw === undefined ? null : parseMaybeJson(raw, `${key}:${field}`);
+}
+
+/** Several fields of one hash in a single command, in the order asked, null for a missing one. */
+export async function hgetFields(key: string, fields: readonly string[]): Promise<unknown[]> {
+    if (fields.length === 0) return [];
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            const raw = await redis.hmget<Record<string, unknown>>(key, ...fields);
+            return fields.map((f) => parseMaybeJson(raw?.[f] ?? null, `${key}:${f}`));
+        } catch (err) {
+            wrapRedisError("HMGET", key, err);
+        }
+    }
+    const map = memHashes.get(key);
+    return fields.map((f) => parseMaybeJson(map?.get(f) ?? null, `${key}:${f}`));
 }
 
 async function hgetFieldRaw(key: string, field: string): Promise<string | null> {
@@ -612,7 +645,95 @@ async function hsetField(key: string, field: string, value: unknown): Promise<vo
     memHashes.set(key, map);
 }
 
-async function hdelField(key: string, field: string): Promise<void> {
+/** Sets many fields of one hash in a single command. */
+export async function hsetFields(
+    key: string,
+    fields: Readonly<Record<string, unknown>>,
+): Promise<void> {
+    const entries = Object.entries(fields).map(([f, v]) => [f, JSON.stringify(v)] as const);
+    if (entries.length === 0) return;
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            await redis.hset(key, Object.fromEntries(entries));
+            return;
+        } catch (err) {
+            wrapRedisError("HSET", key, err);
+        }
+    }
+    const map = memHashes.get(key) ?? new Map<string, string>();
+    for (const [f, v] of entries) map.set(f, v);
+    memHashes.set(key, map);
+}
+
+/** Sets each field its hash does not hold yet, in one round trip. The first write stands. */
+export async function hsetMissing(
+    writes: readonly { readonly key: string; readonly field: string; readonly value: unknown }[],
+    seconds?: number,
+): Promise<void> {
+    if (writes.length === 0) return;
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            const pipe = redis.pipeline();
+            for (const w of writes) {
+                pipe.hsetnx(w.key, w.field, JSON.stringify(w.value));
+                if (seconds !== undefined) pipe.expire(w.key, seconds);
+            }
+            await pipe.exec();
+            return;
+        } catch (err) {
+            wrapRedisError("HSETNX", writes[0].key, err);
+        }
+    }
+    for (const w of writes) {
+        const map = memHashes.get(w.key) ?? new Map<string, string>();
+        if (!map.has(w.field)) map.set(w.field, JSON.stringify(w.value));
+        memHashes.set(w.key, map);
+    }
+}
+
+/**
+ * Adds to a counter that starts at zero and is gone `seconds` after its first
+ * use, however much it is used in between.
+ */
+export async function addToCounter(key: string, by: number, seconds: number): Promise<number> {
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            const pipe = redis.multi();
+            pipe.set(key, 0, { nx: true, ex: seconds });
+            pipe.incrby(key, by);
+            return Number((await pipe.exec())[1]);
+        } catch (err) {
+            wrapRedisError("INCRBY", key, err);
+        }
+    }
+    const now = Date.now();
+    const kept = memCounters.get(key);
+    const next = kept && now < kept.until ? kept : { total: 0, until: now + seconds * 1000 };
+    next.total += by;
+    memCounters.set(key, next);
+    return next.total;
+}
+
+/** True for one caller in every `seconds`, across every running instance. */
+export async function claimTurn(key: string, seconds: number): Promise<boolean> {
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            return (await redis.set(key, "1", { nx: true, ex: seconds })) === "OK";
+        } catch (err) {
+            wrapRedisError("SET NX", key, err);
+        }
+    }
+    const until = Number(memStrings.get(key) ?? 0);
+    if (Date.now() < until) return false;
+    memStrings.set(key, String(Date.now() + seconds * 1000));
+    return true;
+}
+
+export async function hdelField(key: string, field: string): Promise<void> {
     await ensureMigrated();
     const redis = getActiveRedis();
     if (redis) {
@@ -927,15 +1048,34 @@ export async function setBallot(
     await hsetField(ballotsKeyForAward(award), juror, ballot);
 }
 
-export async function getAllForfeits(): Promise<Record<number, StoredForfeit>> {
-    const raw = await hgetAll(GENUARY_STORE_KEYS.forfeits);
-    const out: Record<number, StoredForfeit> = {};
-    for (const [k, v] of Object.entries(raw)) {
-        const day = parseDayKey(k);
-        const parsed = day ? parseForfeit(day, v) : null;
-        if (day && parsed) out[day] = parsed;
+/** What each juror has starred, by wallet. */
+export async function getAllSaves(): Promise<Record<string, string[]>> {
+    const raw = await hgetAll(GENUARY_STORE_KEYS.saves);
+    return Object.fromEntries(Object.entries(raw).map(([juror, v]) => [juror, parseSaves(v)]));
+}
+
+/**
+ * Changes one juror's stars, trying again when another tab got there first.
+ * `change` answers the new list, or null to leave it as it is.
+ */
+export async function mutateSaves(
+    juror: string,
+    change: (current: readonly string[]) => string[] | null,
+    maxRetries = 12,
+): Promise<{ before: string[]; after: string[] }> {
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+        const raw = await hgetFieldRaw(GENUARY_STORE_KEYS.saves, juror);
+        const before = raw
+            ? parseSaves(parseMaybeJson(raw, `${GENUARY_STORE_KEYS.saves}:${juror}`))
+            : [];
+        const after = change(before);
+        if (!after) return { before, after: before };
+        const next = JSON.stringify({ generators: after, updatedAt: new Date().toISOString() });
+        if (await hsetFieldCas(GENUARY_STORE_KEYS.saves, juror, raw, next)) {
+            return { before, after };
+        }
     }
-    return out;
+    throw new StoreUnavailableError(STORE_UNAVAILABLE_MESSAGE);
 }
 
 export async function getAllPicks(): Promise<Partial<Record<GenuaryAwardId, StoredPick>>> {
@@ -1721,74 +1861,6 @@ export async function getCupIneligibleAdditions(): Promise<Record<string, Stored
     return out;
 }
 
-export async function addCupIneligibleWallet(
-    address: string,
-    reason: string,
-    addedAtIso?: string,
-): Promise<void> {
-    if (!isTezosWalletAddress(address)) throw new Error("Invalid Tezos wallet address");
-    const cleanReason = reason.trim();
-    const ts = addedAtIso ?? getGenuaryNow().toISOString();
-    const existing = (await getCupIneligibleAdditions())[address];
-    const prior = existing?.periods ? [...existing.periods] : [];
-    const last = prior[prior.length - 1];
-    let periods: ExclusionPeriod[];
-    if (last && !last.removedAt) {
-        periods = [...prior.slice(0, -1), { ...last, reason: cleanReason }];
-    } else {
-        periods = [...prior, { addedAt: ts, reason: cleanReason }];
-    }
-    const latest = periods[periods.length - 1];
-    await hsetField(GENUARY_STORE_KEYS.cupIneligible, address, {
-        reason: latest.reason ?? cleanReason,
-        addedAt: latest.addedAt,
-        periods,
-    });
-}
-
-export async function removeCupIneligibleWallet(
-    address: string,
-    removedReason = "Removed",
-    removedAtIso?: string,
-): Promise<void> {
-    const existing = (await getCupIneligibleAdditions())[address];
-    if (!existing) return;
-    const ts = removedAtIso ?? getGenuaryNow().toISOString();
-    const cleanRemovedReason = removedReason.trim() || "Removed";
-    const prior = existing.periods
-        ? [...existing.periods]
-        : [
-              {
-                  addedAt: existing.addedAt,
-                  reason: existing.reason,
-                  ...(existing.removedAt ? { removedAt: existing.removedAt } : {}),
-                  ...(existing.removedReason ? { removedReason: existing.removedReason } : {}),
-              },
-          ];
-    let closedIdx = -1;
-    for (let i = prior.length - 1; i >= 0; i--) {
-        if (!prior[i].removedAt) {
-            closedIdx = i;
-            break;
-        }
-    }
-    if (closedIdx >= 0) {
-        prior[closedIdx] = {
-            ...prior[closedIdx],
-            removedAt: ts,
-            removedReason: cleanRemovedReason,
-        };
-    }
-    const latest = prior[prior.length - 1];
-    await hsetField(GENUARY_STORE_KEYS.cupIneligible, address, {
-        reason: latest?.reason ?? existing.reason,
-        addedAt: latest?.addedAt ?? existing.addedAt,
-        removedAt: latest?.removedAt ?? ts,
-        removedReason: latest?.removedReason ?? cleanRemovedReason,
-        periods: prior,
-    });
-}
-
 export async function getCupLinks(): Promise<Record<string, StoredCupLink>> {
     const raw = await hgetAll(GENUARY_STORE_KEYS.cupLinks);
     const out: Record<string, StoredCupLink> = {};
@@ -1812,24 +1884,6 @@ export async function getCupLinks(): Promise<Record<string, StoredCupLink>> {
         };
     }
     return out;
-}
-
-export async function addCupLink(
-    walletA: string,
-    walletB: string,
-    reason: string,
-    addedAtIso?: string,
-): Promise<StoredCupLink> {
-    const pairKey = canonicalWalletPairKey(walletA, walletB);
-    const [a, b] = pairKey.split("|");
-    const entry: StoredCupLink = {
-        walletA: a,
-        walletB: b,
-        reason: reason.trim(),
-        addedAt: addedAtIso ?? getGenuaryNow().toISOString(),
-    };
-    await hsetField(GENUARY_STORE_KEYS.cupLinks, pairKey, entry);
-    return entry;
 }
 
 export async function getCupDisqualifications(): Promise<
@@ -1890,10 +1944,6 @@ export async function getCupFinalResult(): Promise<StoredCupFinalResult | null> 
     const raw = await hgetField(GENUARY_STORE_KEYS.cupResult, "final");
     if (!isRecord(raw) || raw.finalized !== true || !Array.isArray(raw.standings)) return null;
     return raw as unknown as StoredCupFinalResult;
-}
-
-export async function deleteCupFinalResult(): Promise<void> {
-    await hdelField(GENUARY_STORE_KEYS.cupResult, "final");
 }
 
 /**

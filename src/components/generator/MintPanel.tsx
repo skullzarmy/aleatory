@@ -4,14 +4,16 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useWallet } from "@/context/WalletContext";
-import { fetchMintedTokenId, OpRevertedError } from "@/lib/tzkt";
+import { creatorsFromStorage, fetchMintedTokenId, OpRevertedError } from "@/lib/tzkt";
 import { tzktLink } from "@/lib/config";
 import { formatTez, shortAddress } from "@/lib/utils";
 import { fetchGeneratorPreflight, type Generator } from "@/lib/generator";
+import type { OpenEntry } from "@/lib/genuary-cup-visibility";
 import { invalidateCache } from "@/lib/cache";
 import { resolveParams, encodeParams, type ParamsSchema, type ParamSpec } from "@/lib/params";
 import * as ops from "@/lib/ops";
 import { AccountLink } from "@/components/account/AccountLink";
+import { CupMintLine } from "@/components/genuary/CupMintLine";
 
 /**
  * Buy one piece. One signature covers the price and the render gas, and the
@@ -24,6 +26,7 @@ export function MintPanel({
     values: valuesProp,
     onValuesChange,
     onPreview,
+    openEntry = null,
 }: {
     generator: Generator;
     /** The generator's declared parameters, when it has any. */
@@ -35,6 +38,8 @@ export function MintPanel({
      * seed is a stand-in: theirs does not exist until their operation lands.
      */
     onPreview?: (values: Record<string, unknown>, previewSeed: string) => void;
+    /** Set while this generator is a Genuary entry whose mints count. */
+    openEntry?: OpenEntry | null;
 }) {
     const router = useRouter();
     const { address, connect, getClient } = useWallet();
@@ -228,20 +233,30 @@ export function MintPanel({
                     until its artist picks another.
                 </p>
             ) : (
-                <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => (address ? void mint() : void connect())}
-                    className="w-full rounded-md bg-alea-600 px-3 py-2 text-sm font-medium text-white hover:bg-alea-700 disabled:opacity-60"
-                >
-                    {address
-                        ? busy
-                            ? hash
-                                ? "Finding your piece"
-                                : "Confirming"
-                            : "Mint"
-                        : "Connect to mint"}
-                </button>
+                <>
+                    {openEntry && (
+                        <CupMintLine
+                            generator={generator.address}
+                            artists={creatorsFromStorage(generator.collab, generator.artist) ?? []}
+                            wallet={address}
+                            entry={openEntry}
+                        />
+                    )}
+                    <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => (address ? void mint() : void connect())}
+                        className="w-full rounded-md bg-alea-600 px-3 py-2 text-sm font-medium text-white hover:bg-alea-700 disabled:opacity-60"
+                    >
+                        {address
+                            ? busy
+                                ? hash
+                                    ? "Finding your piece"
+                                    : "Confirming"
+                                : "Mint"
+                            : "Connect to mint"}
+                    </button>
+                </>
             )}
 
             <p className="text-xs text-muted-foreground">
@@ -343,19 +358,4 @@ async function waitForToken(
         await new Promise((r) => setTimeout(r, 2_000));
     }
     return null;
-}
-
-/**
- * A stand-in seed for the preview, shaped like an operation hash. Not the
- * collector's seed, which is the hash of an operation that does not exist yet.
- */
-export function randomPreviewSeed(): string {
-    const bytes = crypto.getRandomValues(new Uint8Array(32));
-    return (
-        "oo" +
-        Array.from(bytes)
-            .map((b) => b.toString(16).padStart(2, "0"))
-            .join("")
-            .slice(0, 49)
-    );
 }

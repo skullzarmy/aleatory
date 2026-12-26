@@ -3,6 +3,7 @@
  * Genuary 2027 admin API routes.
  */
 import type { AdminGenuaryEntry } from "./genuary-chain";
+import { CONSOLE_JUROR } from "./config";
 import {
     activeCupWinner,
     CUP_PRIZE_MUTEZ,
@@ -22,7 +23,9 @@ import {
     type GenuaryAwardId,
     type GenuaryAwardSchedule,
     type GenuaryPayoutKey,
+    type AuditLogEntry,
     type StoredBallot,
+    type StoredJurorEntry,
     type StoredPayout,
     type StoredPick,
 } from "./genuary-store";
@@ -35,23 +38,36 @@ export function awardForDay(day: number): GenuaryAwardId {
 }
 
 /**
- * Returns entries eligible for an award's ballots, tally, and pick:
- * sealed inside the award's day range, not blocklisted, and having no
- * ineligible creator wallets.
+ * Whether a vote is still kept from the console. Whoever runs it is a juror too,
+ * so how the others voted waits until their own vote is in or voting has closed.
  */
-export function filterEligibleAwardEntries(
-    entries: readonly AdminGenuaryEntry[],
-    award: GenuaryAwardSchedule,
-    blocked: ReadonlySet<string>,
-    ineligible: ReadonlySet<string>,
-): AdminGenuaryEntry[] {
-    return entries.filter((e) => {
-        if (e.day < award.startDay || e.day > award.endDay) return false;
-        if (blocked.has(e.address)) return false;
-        if (e.creators.length === 0) return false;
-        if (e.creators.some((c) => ineligible.has(c))) return false;
-        return true;
-    });
+export function isAwardSealed(input: {
+    readonly award: GenuaryAwardSchedule;
+    readonly nowMs: number;
+    readonly ballots: Readonly<Record<string, StoredBallot>>;
+    readonly jurors: readonly string[];
+    readonly jurorEntries: Readonly<Record<string, StoredJurorEntry>>;
+    readonly consoleWallet: string;
+}): boolean {
+    const { award, nowMs, ballots, jurors, jurorEntries, consoleWallet } = input;
+    if (nowMs >= Date.parse(award.votingEndIso)) return false;
+    return !jurors.some(
+        (juror) =>
+            ballots[juror] &&
+            (juror === consoleWallet || jurorEntries[juror]?.name === CONSOLE_JUROR),
+    );
+}
+
+/** The audit log without what a sealed vote says. */
+export function sealAudit(
+    audit: readonly AuditLogEntry[],
+    sealedLabels: ReadonlySet<string>,
+): AuditLogEntry[] {
+    return audit.map((e) =>
+        e.action === "ballot.submit" && sealedLabels.has(e.target)
+            ? { ...e, before: null, after: null }
+            : e,
+    );
 }
 
 /**
@@ -64,10 +80,10 @@ export function countableBallots(
     ballots: Readonly<Record<string, StoredBallot>>,
     seatedJurors: ReadonlySet<string>,
     verify: (award: GenuaryAwardId, juror: string, ballot: StoredBallot) => boolean,
-): { juror: string; ranking: string[]; conflicts: string[] }[] {
+): { juror: string; ranking: string[] }[] {
     return Object.entries(ballots)
         .filter(([juror, b]) => seatedJurors.has(juror) && verify(award, juror, b))
-        .map(([juror, b]) => ({ juror, ranking: [...b.ranking], conflicts: [...b.conflicts] }));
+        .map(([juror, b]) => ({ juror, ranking: [...b.ranking] }));
 }
 
 export interface AwardPayoutReadiness {

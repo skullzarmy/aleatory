@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GET as getClockRoute } from "@/app/api/genuary/clock/route";
 import { metadata as cupPageMetadata } from "@/app/genuary/cup/page";
@@ -17,9 +17,12 @@ import GenuaryCupRulesPage, { metadata as cupRulesMetadata } from "@/app/genuary
 import GenuaryRulesPage from "@/app/genuary/rules/page";
 import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
 import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
+import { PrizeBand } from "@/components/genuary/PrizeBand";
+import { PrizesSection } from "@/components/genuary/PrizesSection";
 import { CupPodium } from "@/components/genuary/CupPodium";
+import { JuryPicks } from "@/components/genuary/JuryPicks";
 import { GenuaryHero } from "@/components/genuary/GenuaryHero";
-import { applyGenuaryPrefill, GENUARY, genuaryPrefillDay } from "./genuary";
+import { applyGenuaryPrefill, GENUARY, GENUARY_AWARDS, genuaryPrefillDay } from "./genuary";
 import { resetCupStandingsCacheForTesting, resolveCachedCupStandings } from "./genuary-cup-chain";
 import {
     activeCupWinner,
@@ -31,11 +34,19 @@ import {
     CUP_PRIZE_TEZ,
     cupAnnounceDateIso,
     type CupConsoleInputs,
+    type CupCountResult,
     type CupFinalResult,
     type CupGeneratorInput,
     type CupRawTransaction,
 } from "./genuary-cup-core.mjs";
-import { getCupWindowDates, isCupVisible, isRulesVisible } from "./genuary-cup-visibility";
+import {
+    cupRace,
+    getCupWindowDates,
+    isCupUnread,
+    isCupVisible,
+    isRulesVisible,
+    isWrappedOpen,
+} from "./genuary-cup-visibility";
 import { appendAuditLog, getPublicChangesLog, resetGenuaryStoreForTesting } from "./genuary-store";
 import { shortAddress } from "./utils";
 
@@ -888,7 +899,7 @@ async function run() {
             assert.match(rulesHtml, /a reserve of 39 tez for transfer fees/);
             assert.match(
                 rulesHtml,
-                /Each day(?:&#x27;|')s winner is drawn at random from all valid entries for that UTC day, including free entries received by email\. The winner is posted here once the draw is recorded\./,
+                /Each day(?:&#x27;|')s winner is drawn at random from all valid entries for that UTC day, including free entries received by email\. The winner is posted on the Genuary 2027 page once the draw is recorded\./,
             );
             assert.doesNotMatch(rulesHtml, /seeded by|block hash/i);
             assert.doesNotMatch(rulesHtml, /reproduce|draw script/);
@@ -1230,6 +1241,27 @@ async function run() {
         assert.equal(warmDegraded.degraded, true);
         assert.equal(warmDegraded.data.standings[0]?.wallet, W_ALICE);
 
+        // TzKT is away just as a collector is seated on the jury: the last good count, without them.
+        const seated = await resolveCachedCupStandings({
+            windowStartIso: win,
+            readFinal: async () => ({ data: null, degraded: false }),
+            readInputs: async () => ({
+                data: {
+                    genuaryIneligible: [
+                        { address: W_ALICE, source: "juror", addedAt: "2027-01-20T00:00:00Z" },
+                    ],
+                },
+                degraded: false,
+            }),
+            readLive: async (_window, _hash, _inputs, fallback) => ({
+                data: fallback,
+                degraded: true,
+            }),
+        });
+        assert.equal(seated.degraded, true);
+        assert.deepEqual(seated.data.standings, []);
+        assert.deepEqual(seated.data.counted, []);
+
         // 3. Finalized read caches the final result; a subsequent degraded finalRead serves it instead of live recount.
         const finalRec: CupFinalResult = {
             ...goodLive,
@@ -1284,13 +1316,13 @@ async function run() {
         // Hero pill gating
         const heroHidden = renderToStaticMarkup(createElement(GenuaryHero, { showCup: false }));
         assert.equal(
-            heroHidden.includes("Collectors: win 400 XTZ in the Collector"),
+            heroHidden.includes("Collectors: win 400 tez in the Collector"),
             false,
             "hero pill must stay hidden when showCup is false",
         );
         const heroShown = renderToStaticMarkup(createElement(GenuaryHero, { showCup: true }));
         assert.ok(
-            heroShown.includes("Collectors: win 400 XTZ in the Collector&#x27;s Cup"),
+            heroShown.includes("Collectors: win 400 tez in the Collector&#x27;s Cup"),
             "hero pill must render exact copy when showCup is true",
         );
         assert.ok(heroShown.includes('href="#collectors-cup"'));
@@ -1344,45 +1376,100 @@ async function run() {
         const bandEmpty = renderToStaticMarkup(
             createElement(CollectorsCupBand, {
                 count: emptyCount,
-                finalResult: null,
                 nameMap: new Map(),
+                race: { live: true, note: "6 days left" },
+                unread: false,
             }),
         );
         assert.ok(bandEmpty.includes('id="collectors-cup"'));
         assert.ok(bandEmpty.includes("Collector&#x27;s Cup"));
-        assert.ok(bandEmpty.includes("400 XTZ"));
-        assert.ok(bandEmpty.includes("For the biggest collector of Genuary art."));
-        assert.ok(
-            bandEmpty.includes(
-                "Every tez you spend collecting Genuary 2027 pieces on Aleatory in January counts. The wallet with the highest total takes 400 XTZ. The chain keeps score, and every wallet is counted automatically.",
-            ),
+        assert.ok(bandEmpty.includes("400 tez"));
+        assert.ok(bandEmpty.includes("6 days left"));
+        assert.ok(bandEmpty.includes("Biggest collector takes it all!"));
+        assert.ok(bandEmpty.includes("Get in the race"));
+        const bandBefore = renderToStaticMarkup(
+            createElement(CollectorsCupBand, {
+                count: emptyCount,
+                nameMap: new Map(),
+                race: { live: false, note: "Starts January 1" },
+                unread: false,
+            }),
         );
-        assert.ok(bandEmpty.includes("Mint Genuary pieces from other artists."));
-        assert.ok(
-            bandEmpty.includes(
-                "Buy them on Aleatory&#x27;s marketplace, or have your offers accepted.",
-            ),
+        assert.equal(bandBefore.includes("Get in the race"), false, "nothing to collect yet");
+        assert.equal(bandBefore.includes("wide open"), false, "nothing to take yet");
+        assert.ok(bandEmpty.includes("Every tez you spend on Genuary art on Aleatory counts."));
+        assert.match(bandEmpty, /<a[^>]*href="\/genuary\/cup"[^>]*>Who&#x27;s winning<\/a>/);
+        assert.ok(bandEmpty.includes("The lead is wide open. Take it!"));
+
+        const ranked: CupCountResult = {
+            ...emptyCount,
+            standings: [W_ALICE, W_BOB].map((wallet, i) => ({
+                rank: i + 1,
+                wallet,
+                totalMutez: String(6_990_000 - i * 2_530_000),
+                countedCount: 1,
+                reachedAt: "2027-01-05T12:00:00Z",
+                reachedOpId: i + 1,
+            })),
+        };
+        const names = new Map([[W_ALICE, "alice.tez"]]);
+        const bandRanked = renderToStaticMarkup(
+            createElement(CollectorsCupBand, {
+                count: ranked,
+                nameMap: names,
+                race: { live: true, note: "Ends today!" },
+                unread: false,
+            }),
         );
-        assert.ok(bandEmpty.includes("Top the leaderboard when January ends."));
-        assert.ok(bandEmpty.includes('href="https://fafolab.xyz"'));
-        assert.ok(bandEmpty.includes('rel="noopener noreferrer"'));
-        assert.ok(bandEmpty.includes('href="/genuary/cup"'));
-        assert.ok(bandEmpty.includes('href="/genuary/cup/rules"'));
-        assert.ok(bandEmpty.includes("Top collectors"));
+        assert.match(bandRanked, /1st.*alice\.tez.*6\.99.*2nd.*4\.46/);
+        assert.ok(bandRanked.includes(shortAddress(W_BOB)));
+        assert.equal(bandRanked.includes("wide open"), false);
+        // The prizes around it: artists first, one button, everything linked once.
+        const prizes = (live: boolean, cup: ReactNode = null) =>
+            renderToStaticMarkup(createElement(PrizesSection, { live, cup }));
+        const both = prizes(true, createElement("i", null, "the Cup"));
+        const order = [
+            "3,400 tez in prizes",
+            "3,000 tez",
+            "1,000 tez",
+            "250 tez",
+            "31 tez",
+            "Make today&#x27;s piece",
+            "the Cup",
+            "also earn a permanent badge",
+            'href="https://fafolab.xyz"',
+            'href="/genuary/rules"',
+            'href="/genuary/cup/rules"',
+        ].map((text) => both.indexOf(text));
         assert.ok(
-            bandEmpty.includes(
-                "The board is wide open. Your first Genuary collect puts you on it.",
-            ),
+            order.every((at, i) => at > (order[i - 1] ?? -1)),
+            String(order),
         );
+        assert.match(prizes(false), /href="#how-to-enter"[^>]*>How to enter/);
+        const artistsOnly = prizes(true);
+        assert.ok(artistsOnly.includes("3,000 tez in prizes"));
+        assert.equal(/Cup|FAFOlab/.test(artistsOnly), false);
 
         // /genuary/cup metadata description
         assert.equal(
             cupPageMetadata.description,
-            "Win 400 XTZ in the Genuary 2027 Collector's Cup on Aleatory. Collect Genuary art in January; the top collector takes the prize.",
+            "Win 400 tez in the Genuary 2027 Collector's Cup on Aleatory. Collect Genuary art in January; the top collector takes the prize.",
         );
     });
 
-    await test("CollectorsCupStrip renders live (empty & leading) and closing (finalized winner) states and is wired under Today/Closing cards", async () => {
+    await test("the Cup counts its last days in UTC and stops when it is over", () => {
+        const start = "2027-01-01T00:00:00.000Z";
+        const at = (iso: string) => cupRace(Date.parse(iso), start);
+        assert.deepEqual(at("2026-12-31T23:59:59Z"), { live: false, note: "Starts January 1" });
+        assert.equal(at("2027-01-01T00:00:00Z").note, "31 days left");
+        assert.equal(at("2027-01-26T09:00:00Z").note, "6 days left");
+        assert.equal(at("2027-01-30T23:59:59Z").note, "2 days left");
+        assert.equal(at("2027-01-31T00:00:00Z").note, "Ends today!");
+        assert.equal(at("2027-01-31T23:59:59Z").note, "Ends today!");
+        assert.deepEqual(at("2027-02-01T00:00:00Z"), { live: false, note: null });
+    });
+
+    await test("PrizeBand sells both prizes while the event runs, and CollectorsCupStrip has the result after it", async () => {
         const emptyCount = computeCollectorsCup({
             windowStartIso: "2027-01-01T00:00:00.000Z",
             stateLevel: null,
@@ -1394,20 +1481,30 @@ async function run() {
 
         // 1. Live empty state
         const liveEmpty = renderToStaticMarkup(
-            createElement(CollectorsCupStrip, {
-                count: emptyCount,
-                finalResult: null,
-                nameMap: new Map(),
+            createElement(PrizeBand, {
+                cup: { count: emptyCount, nameMap: new Map(), unread: false },
             }),
         );
-        assert.ok(liveEmpty.includes("Collector&#x27;s Cup · 400 XTZ"));
-        assert.ok(
-            liveEmpty.includes(
-                "The board is wide open. Your first Genuary collect puts you on it.",
-            ),
-        );
+        assert.ok(liveEmpty.includes("on the line. Winner takes all!"));
+        assert.ok(liveEmpty.includes("The lead is wide open. Take it!"));
         assert.ok(liveEmpty.includes('href="/genuary/cup"'));
-        assert.ok(liveEmpty.includes("See the leaderboard"));
+        assert.ok(liveEmpty.includes("See the race"));
+        const artists = [
+            "3,000 tez",
+            "for artists. 36 chances to win!",
+            "31 tez every day, 250 every week, and 1,000 for the best of the month.",
+            'href="#prizes"',
+        ];
+        for (const text of artists) {
+            assert.ok(liveEmpty.includes(text), text);
+            assert.ok(liveEmpty.indexOf(text) < liveEmpty.indexOf("Collect art"), text);
+        }
+
+        // With the Cup hidden, the artists' half stands alone.
+        const noCup = renderToStaticMarkup(createElement(PrizeBand, { cup: null }));
+        for (const text of artists) assert.ok(noCup.includes(text), text);
+        assert.equal(noCup.includes("400 tez"), false);
+        assert.equal(noCup.includes("/genuary/cup"), false);
 
         // 2. Live leading state (resolved .tez name and short-address fallback)
         const liveCount = computeCollectorsCup({
@@ -1435,22 +1532,22 @@ async function run() {
             consoleInputs: {},
         });
         const liveNamed = renderToStaticMarkup(
-            createElement(CollectorsCupStrip, {
-                count: liveCount,
-                finalResult: null,
-                nameMap: new Map([[W_ALICE, "alice.tez"]]),
+            createElement(PrizeBand, {
+                cup: {
+                    count: liveCount,
+                    nameMap: new Map([[W_ALICE, "alice.tez"]]),
+                    unread: false,
+                },
             }),
         );
-        assert.ok(liveNamed.includes("Leading: alice.tez · 42.15 ꜩ"));
+        assert.ok(liveNamed.includes("alice.tez is winning with 42.15 tez."));
 
         const liveShort = renderToStaticMarkup(
-            createElement(CollectorsCupStrip, {
-                count: liveCount,
-                finalResult: null,
-                nameMap: new Map(),
+            createElement(PrizeBand, {
+                cup: { count: liveCount, nameMap: new Map(), unread: false },
             }),
         );
-        assert.ok(liveShort.includes(`Leading: ${shortAddress(W_ALICE)} · 42.15 ꜩ`));
+        assert.ok(liveShort.includes(`${shortAddress(W_ALICE)} is winning with 42.15 tez.`));
 
         // 3. Closing phase with finalized winner
         const finalRec: CupFinalResult = {
@@ -1467,20 +1564,159 @@ async function run() {
                 count: finalRec,
                 finalResult: finalRec,
                 nameMap: new Map([[W_ALICE, "alice.tez"]]),
+                finalCount: "February 8",
             }),
         );
         assert.ok(closingWinner.includes("alice.tez won the Collector&#x27;s Cup."));
-        assert.equal(closingWinner.includes("Leading:"), false);
-
-        // 4. Verify src/app/genuary/page.tsx renders CollectorsCupStrip directly under GenuaryTodayCard / GenuaryClosingCard gated by showCup
-        const pageSrc = readFileSync("src/app/genuary/page.tsx", "utf8");
-        const closingIdx = pageSrc.indexOf("<GenuaryClosingCard />");
-        const stripIdx = pageSrc.indexOf("<CollectorsCupStrip");
-        const gridIdx = pageSrc.indexOf("<LiveDayGrid");
-        assert.ok(
-            closingIdx > 0 && stripIdx > closingIdx && gridIdx > stripIdx,
-            "CollectorsCupStrip must appear directly under GenuaryTodayCard / GenuaryClosingCard and above LiveDayGrid",
+        assert.equal(closingWinner.includes("is winning"), false);
+        assert.equal(closingWinner.includes("on the line"), false);
+        const waiting = renderToStaticMarkup(
+            createElement(CollectorsCupStrip, {
+                count: liveCount,
+                finalResult: null,
+                nameMap: new Map([[W_ALICE, "alice.tez"]]),
+                finalCount: "February 8",
+            }),
         );
+        assert.ok(
+            waiting.includes("alice.tez finished on top with 42.15 tez. Final count February 8."),
+        );
+
+        // 4. An empty board nobody could read is no invitation.
+        const down = renderToStaticMarkup(
+            createElement(PrizeBand, {
+                cup: { count: emptyCount, nameMap: new Map(), unread: true },
+            }),
+        );
+        assert.equal(down.includes("wide open"), false);
+        assert.ok(down.includes("Biggest collector takes it all!"));
+        assert.equal(isCupUnread({ data: emptyCount, degraded: true }), true);
+        assert.equal(isCupUnread({ data: emptyCount, degraded: false }), false);
+        assert.equal(isCupUnread({ data: liveCount, degraded: true }), false);
+    });
+
+    await test("/genuary says each thing once, in an order that fits the moment", () => {
+        const pageSrc = readFileSync("src/app/genuary/page.tsx", "utf8");
+        const parts = (from: string, to: string) => {
+            const start = pageSrc.indexOf(from);
+            assert.ok(start > 0, from);
+            return [
+                ...pageSrc
+                    .slice(start, pageSrc.indexOf(to, start))
+                    .matchAll(/<([A-Z]\w+)|\{(days|jury)\}/g),
+            ]
+                .map((m) => m[1] ?? m[2])
+                .filter((name) => name !== "Chapter" && name !== "EventStoreUnavailableNotice");
+        };
+        assert.deepEqual(parts('phase === "before") {', "const promptsPublished"), [
+            "GenuaryHero",
+            "PrizesSection",
+            "CollectorsCupBand",
+            "JurySection",
+            "DayGrid",
+            "HowToEnter",
+            "WhoItsForSection",
+            "StampCardBand",
+            "GlobeSection",
+            "SmallPrint",
+        ]);
+        const over = 'phase === "after") {';
+        const running = "<GenuaryTodayCard";
+        assert.deepEqual(parts(over, running), [
+            "GenuaryClosingCard",
+            "WrappedBand",
+            "StampCardBand",
+            "jury",
+            "CollectorsCupStrip",
+            "days",
+            "GlobeSection",
+            "SmallPrint",
+        ]);
+        assert.deepEqual(parts(running, "function Chapter"), [
+            "GenuaryTodayCard",
+            "PrizeBand",
+            "days",
+            "HowToEnter",
+            "StampCardBand",
+            "PrizesSection",
+            "CollectorsCupBand",
+            "jury",
+            "GlobeSection",
+            "SmallPrint",
+        ]);
+        assert.deepEqual(parts("function SmallPrint", "function EventStore"), [
+            "GenuaryFaq",
+            "OpenByDesignSection",
+            "CreditsSection",
+        ]);
+    });
+
+    await test("the jury's picks open as they are made, and the rest say when", () => {
+        const at = (picks: Record<string, unknown>, now = "2027-01-10T23:59:59Z") =>
+            renderToStaticMarkup(
+                createElement(JuryPicks, {
+                    awards: GENUARY_AWARDS,
+                    nowMs: Date.parse(now),
+                    picks: picks as never,
+                    payouts: {},
+                    entryByAddress: new Map([
+                        [G_ONE, { address: G_ONE, name: "Two hands", creators: [W_ALICE, W_BOB] }],
+                    ]) as never,
+                }),
+            );
+        const none = at({});
+        assert.equal((none.match(/<li/g) ?? []).length, 5);
+        assert.match(none, /Week 1<\/h4><p[^>]*>Pick announced January 11/);
+        assert.match(at({}, "2027-01-11T00:00:00Z"), /Week 1<\/h4><p[^>]*>Pick coming soon/);
+        assert.equal(/tez/.test(none), false, "the prizes above say the amounts");
+        const one = at({
+            "week-1": { declined: true, announcement: "No pick this week." },
+        });
+        assert.ok(one.indexOf("No pick this week.") < one.indexOf("Week 2"));
+        assert.equal(one.includes("announced January 11"), false);
+        const tie = at({
+            "week-1": {
+                generator: G_ONE,
+                wallet: W_ALICE,
+                splitWinners: [
+                    { generator: G_ONE, wallet: W_ALICE },
+                    { generator: G_TWO, wallet: W_CREATOR },
+                ],
+                announcement: "Two winners.",
+            },
+        });
+        assert.ok(tie.includes("It&#x27;s a tie! They split the prize."));
+        for (const artist of [W_ALICE, W_BOB, W_CREATOR]) {
+            assert.ok(tie.includes(`/wallet/${artist}`), artist);
+        }
+        assert.equal((one.match(/<li/g) ?? []).length, 5);
+    });
+
+    await test("Wrapped opens when the month is over, in a rehearsal too", () => {
+        const names = [
+            "NEXT_PUBLIC_TEZOS_NETWORK",
+            "GENUARY_DEPLOY_CONTEXT",
+            "GENUARY_REHEARSAL_START",
+            "GENUARY_REHEARSAL_DATE",
+        ] as const;
+        const before = names.map((name) => process.env[name]);
+        try {
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
+            process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";
+            process.env.GENUARY_REHEARSAL_START = "2026-11-26";
+            const at = (iso: string) => {
+                process.env.GENUARY_REHEARSAL_DATE = iso;
+                return isWrappedOpen();
+            };
+            assert.equal(at("2026-11-26T00:00:00Z"), false);
+            assert.equal(at("2026-12-26T23:59:59Z"), false);
+            assert.equal(at("2026-12-27T00:00:00Z"), true);
+        } finally {
+            names.forEach((name, i) => {
+                if (before[i] === undefined) delete process.env[name];
+                else process.env[name] = before[i];
+            });
+        }
     });
 
     await test("GenuaryCupRulesPage renders all 12 official rule headings, section 9.2 next-wallet clause, and updated /genuary/cup copy", async () => {
@@ -1558,7 +1794,7 @@ async function run() {
             );
             assert.ok(!cupSrc.includes("Removed transactions"));
             assert.ok(!cupSrc.includes("The list is empty so far."));
-            assert.ok(cupSrc.includes("Collector&apos;s Cup counting method"));
+            assert.equal(cupSrc.includes("Check it yourself"), false);
             assert.ok(cupSrc.includes("Prize payouts require only the winning wallet address."));
             assert.ok(
                 cupSrc.includes("The live leaderboard updates as new transactions are indexed."),

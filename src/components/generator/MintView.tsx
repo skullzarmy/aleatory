@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 import { ArtifactFrame } from "@/components/piece/ArtifactFrame";
-import { MintPanel, randomPreviewSeed } from "./MintPanel";
+import { MintPanel } from "./MintPanel";
 import type { Generator } from "@/lib/generator";
+import type { OpenEntry } from "@/lib/genuary-cup-visibility";
 import { randomValues, type ParamsSchema } from "@/lib/params";
+import { randomPreviewSeed } from "@/lib/preview-seed";
 import { maxDprFor } from "@/lib/renderLimits";
 import { ShareButtons, type ArtistHandles } from "@/components/ShareButtons";
 import { AcceptCredit } from "./AcceptCredit";
@@ -27,6 +29,7 @@ export function MintView({
     shareText,
     shareHashtags,
     artistHandles,
+    openEntry,
 }: {
     generator: Generator;
     schema?: ParamsSchema | null;
@@ -36,6 +39,8 @@ export function MintView({
     shareText: string;
     shareHashtags?: readonly string[];
     artistHandles?: ArtistHandles[];
+    /** Set while this generator is a Genuary entry whose mints count. */
+    openEntry?: OpenEntry | null;
 }) {
     // Starts on the generator's own address, so every visitor sees the same
     // first draw and the page is stable rather than reshuffling on load.
@@ -82,6 +87,7 @@ export function MintView({
                     generator={generator}
                     schema={schema}
                     values={values}
+                    openEntry={openEntry}
                     onValuesChange={setValues}
                     onPreview={(next, seed) => {
                         setValues(next);

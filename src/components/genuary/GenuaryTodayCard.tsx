@@ -147,12 +147,9 @@ export function GenuaryClosingCard() {
             className="mx-auto max-w-7xl px-4 pt-8 sm:pt-10"
         >
             <div className="rounded-2xl border border-genuary/40 bg-card-background p-6 shadow-sm sm:p-8 lg:p-10">
-                <p className="font-mono text-xs font-semibold uppercase tracking-wider text-genuary">
-                    GENUARY 2027 · COMPLETE
-                </p>
                 <h1
                     id="genuary-closing-heading"
-                    className="mt-3 text-3xl font-bold tracking-tight text-foreground sm:text-4xl"
+                    className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl"
                 >
                     Genuary 2027 is complete.
                 </h1>

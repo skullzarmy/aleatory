@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { unstable_cache } from "next/cache";
 import { BRAND } from "@/lib/config";
 import { GENUARY } from "@/lib/genuary";
+import { isWrappedOpen } from "@/lib/genuary-cup-visibility";
 import { allFactories } from "@/lib/router";
 import {
     fetchGenerators,
@@ -83,6 +84,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
             ...bridgeSteps,
             [`${base}/bridge/glossary`, "monthly", 0.6],
             [`${base}${GENUARY.route}`, "daily", 0.9],
+            [`${base}${GENUARY.route}/theater`, "daily", 0.7],
+            [`${base}${GENUARY.route}/stamps`, "weekly", 0.6],
+            ...(isWrappedOpen()
+                ? [[`${base}${GENUARY.route}/wrapped`, "weekly" as const, 0.6] as const]
+                : []),
             [`${base}/docs`, "monthly", 0.7],
             [`${base}/docs/interface`, "monthly", 0.6],
             [`${base}/docs/libraries`, "monthly", 0.6],

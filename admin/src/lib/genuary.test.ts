@@ -3,7 +3,7 @@
  * - Signed message format (sign-in and ballot SHA-256)
  * - Stored ballot signature verification (valid + tampered)
  * - ADMIN_SESSION_SECRET startup guard in production/deploy-preview
- * - Per-request role revocation when a juror is removed
+ * - The admin wallet as the only role, and votes sealed until the console's juror has voted
  * - Award payout readiness messages
  * - On-chain payout operation verification (pending, confirmed, mismatch)
  * - Atomic concurrent free-entry CAS updates
@@ -23,7 +23,9 @@ import {
 } from "./auth";
 import { findMatchingPayoutOperationOnChain, verifyPayoutOperationOnChain } from "./genuary-chain";
 import { activeCupWinner, computeCollectorsCup, CUP_PRIZE_MUTEZ } from "./genuary-cup-core.mjs";
-import { computeDayDraw } from "./genuary-draw-core.mjs";
+import { computeDayDraw, computeJuryTally } from "./genuary-draw-core.mjs";
+import { utcMoment } from "./format";
+import { tallyView } from "./genuary-tally";
 import {
     OperationError,
     PAYOUT_PREPARE_TTL_MS,
@@ -45,6 +47,8 @@ import {
     countableBallots,
     findAwardSchedule,
     getPendingGrandCarryoverTez,
+    isAwardSealed,
+    sealAudit,
 } from "./genuary-rules";
 import {
     GENUARY_STORE_KEYS,
@@ -55,7 +59,6 @@ import {
     getAllForfeits,
     getAllFreeEntries,
     getAllPayouts,
-    getAllPicks,
     getAllPrompts,
     getEffectiveIneligibleEntries,
     getEffectiveIneligibleSet,
@@ -69,7 +72,6 @@ import {
     getPayoutWalletAddress,
     getPayoutWalletConfig,
     getThemesPublished,
-    saveBallot,
     markIneligibleRemoved,
     mutateDayFreeEntries,
     removeJuror,
@@ -112,7 +114,6 @@ async function run() {
             award: "week-1",
             juror: W1,
             ranking: [G1],
-            conflicts: [],
             signedAt: ts,
         });
         const bMsg = ballotSignedMessage(ts, "week-1", ballotJson);
@@ -146,21 +147,90 @@ async function run() {
         }
     });
 
-    await test("removed juror loses role immediately on next lookup", async () => {
+    await test("only the admin wallet has a role here, whoever is on the jury", async () => {
         resetAdminStoreForTesting();
         const prevAdmin = process.env.ALEATORY_ADMIN_ADDRESS;
         try {
             process.env.ALEATORY_ADMIN_ADDRESS = W1;
             await addJuror(W2);
-            assert.equal(await resolveRoleForAddress(W2), "juror");
-            await removeJuror(W2);
-            assert.equal(await resolveRoleForAddress(W2), null);
-            assert.equal(await resolveRoleForAddress(W1), "admin");
+            assert.equal(resolveRoleForAddress(W1), "admin");
+            assert.equal(resolveRoleForAddress(W2), null);
         } finally {
             if (prevAdmin === undefined) delete process.env.ALEATORY_ADMIN_ADDRESS;
             else process.env.ALEATORY_ADMIN_ADDRESS = prevAdmin;
             resetAdminStoreForTesting();
         }
+    });
+
+    await test("a juror's seat keeps its public name when they leave and come back", async () => {
+        resetAdminStoreForTesting();
+        await addJuror(W2, undefined, "RubisCO");
+        assert.equal((await getJurorEntries())[W2].name, "RubisCO");
+        await removeJuror(W2);
+        assert.equal((await getJurorEntries())[W2].name, "RubisCO");
+        await addJuror(W2);
+        assert.equal((await getJurorEntries())[W2].name, "RubisCO");
+        assert.deepEqual(await getJurors(), [W2]);
+        resetAdminStoreForTesting();
+    });
+
+    await test("a vote is kept from the console until its own juror has voted or voting closes", () => {
+        const award = findAwardSchedule("week-1");
+        assert.ok(award);
+        const start = Date.parse(award.votingStartIso);
+        const end = Date.parse(award.votingEndIso);
+        const ballot = {
+            ranking: [G1],
+            signature: "",
+            publicKey: "",
+            ballotJson: "",
+        };
+        const signed = { ...ballot, signedMessage: "", signedAt: award.votingStartIso };
+        const seat = (name?: string) => ({ addedAt: award.votingStartIso, periods: [], name });
+        const sealed = (over: Partial<Parameters<typeof isAwardSealed>[0]>) =>
+            isAwardSealed({
+                award,
+                nowMs: start + 1,
+                ballots: { [W2]: signed },
+                jurors: [W2, W3],
+                jurorEntries: { [W2]: seat("RubisCO"), [W3]: seat("skllzrmy") },
+                consoleWallet: W1,
+                ...over,
+            });
+        assert.equal(sealed({}), true, "only another juror has voted");
+        assert.equal(sealed({ ballots: { [W3]: signed } }), false, "the console's juror has voted");
+        assert.equal(sealed({ consoleWallet: W2 }), false, "voted with the console's own wallet");
+        assert.equal(sealed({ ballots: { [W3]: signed }, jurors: [W2] }), true, "not seated now");
+        assert.equal(sealed({ nowMs: end - 1 }), true);
+        assert.equal(sealed({ nowMs: end }), false, "voting closed");
+    });
+
+    await test("the audit log keeps a sealed vote to itself", () => {
+        const at = "2027-01-08T01:00:00.000Z";
+        const log = [
+            {
+                at,
+                actor: W2,
+                action: "ballot.submit",
+                target: "Week 1",
+                before: null,
+                after: { a: 1 },
+            },
+            {
+                at,
+                actor: W2,
+                action: "ballot.submit",
+                target: "Week 2",
+                before: null,
+                after: { a: 2 },
+            },
+        ];
+        const shown = sealAudit(log, new Set(["Week 1"]));
+        assert.deepEqual(
+            shown.map((e) => e.after),
+            [null, { a: 2 }],
+        );
+        assert.deepEqual(sealAudit(log, new Set()), log);
     });
 
     await test("verifyStoredBallotSignature checks real cryptographic signature and rejects tampered ballot", () => {
@@ -176,6 +246,7 @@ async function run() {
             award: "week-1",
             juror,
             ranking: [G1],
+            // A field from an earlier ballot, which the signature covers and the count ignores.
             conflicts: [],
             signedAt,
         });
@@ -187,7 +258,6 @@ async function run() {
         assert.equal(
             verifyStoredBallotSignature("week-1", juror, {
                 ranking: [G1],
-                conflicts: [],
                 signature: edsig,
                 publicKey: pk,
                 ballotJson,
@@ -201,7 +271,6 @@ async function run() {
         assert.equal(
             verifyStoredBallotSignature("week-1", juror, {
                 ranking: ["KT1Tampered11111111111111111111111111"],
-                conflicts: [],
                 signature: edsig,
                 publicKey: pk,
                 ballotJson,
@@ -247,7 +316,6 @@ async function run() {
     await test("countableBallots counts only verified ballots from seated jurors", () => {
         const ballot = (ranking: string[]) => ({
             ranking,
-            conflicts: [],
             signedAt: "2027-01-08T00:00:00Z",
             publicKey: "edpk",
             signature: "sig",
@@ -1585,6 +1653,91 @@ async function run() {
         } finally {
             resetAdminStoreForTesting();
         }
+    });
+
+    await test("the jury tally shows each juror's places, the points once, and why a piece is ahead", () => {
+        const seated = [W1, W2, W3];
+        const view = (
+            votes: Record<string, string[]>,
+            over: Partial<Parameters<typeof tallyView>[0]> = {},
+        ) => {
+            const ballots = Object.fromEntries(
+                Object.entries(votes).map(([juror, ranking]) => [
+                    juror,
+                    { ranking, signature: "", publicKey: "", signedAt: "" },
+                ]),
+            );
+            const verified = over.verified ?? {
+                ...Object.fromEntries(Object.keys(votes).map((j) => [j, true])),
+            };
+            const jury = over.seated ?? seated;
+            return tallyView({
+                tally: computeJuryTally({
+                    ballots: Object.entries(ballots)
+                        .filter(([j]) => jury.includes(j) && verified[j])
+                        .map(([, b]) => b),
+                    entries: ["A", "B", "C", "D", "E"].map((address) => ({
+                        address,
+                        name: address,
+                        creators: [],
+                    })),
+                }),
+                ballots,
+                verified,
+                seated: jury,
+                nameOf: (j) => ({ [W1]: "one", [W2]: "two", [W3]: "three" })[j] ?? j,
+                pieceName: () => undefined,
+                votingClosed: true,
+                ...over,
+            });
+        };
+        const show = (v: ReturnType<typeof view>) =>
+            v.scored.map((l) => [l.name, ...l.cells, l.total, l.standing]);
+
+        const clear = view({ [W1]: ["A", "B", "C"], [W2]: ["A", "C", "B"], [W3]: ["B"] });
+        assert.deepEqual(show(clear), [
+            ["A", "1st", "1st", null, "6 points", "winner"],
+            ["B", "2nd", "3rd", "1st", "6 points", null],
+            ["C", "3rd", "2nd", null, "3 points", null],
+        ]);
+        assert.equal(clear.scored[0].moreFirsts, true);
+        assert.equal(clear.scored[1].moreFirsts, false);
+        assert.deepEqual(
+            clear.unscored.map((l) => l.name),
+            ["D", "E"],
+        );
+
+        const open = view({ [W1]: ["A"] }, { votingClosed: false });
+        assert.deepEqual(
+            open.jurors.map((j) => j.status),
+            ["counted", "missing", "missing"],
+        );
+        assert.deepEqual(show(open), [["A", "1st", null, null, "3 points", "leading"]]);
+
+        const tie = { [W1]: ["A", "B"], [W2]: ["B", "A"] };
+        assert.deepEqual(
+            view(tie).scored.map((l) => l.standing),
+            ["tied", "tied"],
+        );
+        const pick = { generator: "B", wallet: W1, announcement: "", publishedAt: "" };
+        assert.deepEqual(
+            view(tie, { published: pick }).scored.map((l) => l.standing),
+            [null, "winner"],
+        );
+        const splitWinners = ["A", "B"].map((generator) => ({ generator, wallet: W1 }));
+        assert.deepEqual(
+            view(tie, { published: { ...pick, splitWinners } }).scored.map((l) => l.standing),
+            ["winner", "winner"],
+        );
+
+        const gone = view(tie, { seated: [W1, W3] });
+        assert.deepEqual(gone.offJury, ["two"]);
+        assert.deepEqual(show(gone)[0], ["A", "1st", null, "3 points", "winner"]);
+        const forged = view(tie, { verified: { [W1]: true, [W2]: false } });
+        assert.equal(forged.jurors[1].status, "unverified");
+        assert.deepEqual(show(forged)[1], ["B", "2nd", null, null, "2 points", null]);
+
+        assert.equal(utcMoment("2026-12-30T00:00:00Z"), "December 30 at 00:00 UTC");
     });
 
     console.log(

@@ -20,8 +20,11 @@ import { CopyField } from "@/components/CopyField";
 import { fetchProviders, type Provider } from "@/lib/providers";
 import { saveDraft, type Draft } from "@/lib/draft";
 import { getKind } from "@/lib/runtimes";
+import { hasGenuaryTag } from "@/lib/genuary";
 import { detectParams } from "@/lib/detect";
 import { AccountName } from "@/components/account/AccountName";
+import { StampMadeLine } from "@/components/genuary/StampMadeLine";
+import { followPublish } from "@/components/genuary/useMadeStamp";
 import { CoverPicker } from "./CoverPicker";
 import { TagInput } from "./TagInput";
 import { GenuaryEntryReminder, GenuaryEntryToggle } from "./GenuaryEntryToggle";
@@ -634,6 +637,7 @@ export function DeployForm({ providers, draft }: { providers: Provider[]; draft?
                 setUpload,
             );
             setDone(result);
+            if (hasGenuaryTag(tags)) followPublish(address, result.generator || result.hash);
         } catch (e) {
             setError(e instanceof Error ? e.message : "The wallet refused it.");
         } finally {
@@ -651,6 +655,7 @@ export function DeployForm({ providers, draft }: { providers: Provider[]; draft?
                         ? "It is paused, so nothing can mint until you open it."
                         : "It is open for minting."}
                 </p>
+                <StampMadeLine />
                 <dl className="space-y-1 text-xs">
                     {/* Empty when this run only finished an upload a previous
                         one started, where the deploy belongs to that attempt. */}

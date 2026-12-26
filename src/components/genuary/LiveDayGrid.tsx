@@ -11,7 +11,8 @@ export interface LiveDayCardData {
     readonly promptTitle?: string;
     readonly promptInMemoryOf?: string;
     readonly promptAlsoAccepted?: string;
-    readonly entryCount: number;
+    /** Null when the entries could not be read. */
+    readonly entryCount: number | null;
     readonly artistCount: number;
     readonly drawWon: boolean;
     readonly weekPickAward?: number;
@@ -153,12 +154,14 @@ export function LiveDayGrid({
 
                                 {d.revealed && (
                                     <div className="mt-2.5 space-y-1.5">
-                                        <p className="font-mono text-[11px] text-muted-foreground">
-                                            {d.entryCount}{" "}
-                                            {d.entryCount === 1 ? "entry" : "entries"} ·{" "}
-                                            {d.artistCount}{" "}
-                                            {d.artistCount === 1 ? "artist" : "artists"}
-                                        </p>
+                                        {d.entryCount !== null && (
+                                            <p className="font-mono text-[11px] text-muted-foreground">
+                                                {d.entryCount}{" "}
+                                                {d.entryCount === 1 ? "entry" : "entries"} ·{" "}
+                                                {d.artistCount}{" "}
+                                                {d.artistCount === 1 ? "artist" : "artists"}
+                                            </p>
+                                        )}
                                         {(d.drawWon || d.weekPickAward || d.isGrandPrize) && (
                                             <div className="flex flex-wrap gap-1">
                                                 {d.drawWon && (

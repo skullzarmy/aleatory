@@ -3,10 +3,14 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { AccountLink } from "@/components/account/AccountLink";
+import { claimsAreOpen } from "@/lib/genuary-claim-desk";
 import { AutoList } from "@/components/feed/AutoGrid";
 import { GeneratorCard } from "@/components/generator/GeneratorCard";
 import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
-import { PrizeGroupHeading } from "@/components/genuary/PrizeGroupHeading";
+import { PrizeBand } from "@/components/genuary/PrizeBand";
+import { PrizesSection } from "@/components/genuary/PrizesSection";
+import { StampCardBand } from "@/components/genuary/StampCardBand";
+import { WrappedBand } from "@/components/genuary/WrappedBand";
 import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
 import { DayGrid } from "@/components/genuary/DayGrid";
 import { GenuaryFaq } from "@/components/genuary/GenuaryFaq";
@@ -15,13 +19,13 @@ import { GenuaryHero } from "@/components/genuary/GenuaryHero";
 import { GenuaryClosingCard, GenuaryTodayCard } from "@/components/genuary/GenuaryTodayCard";
 import { GenuaryInMemoryBadge } from "@/components/genuary/GenuaryTribute";
 import { HowToEnter } from "@/components/genuary/HowToEnter";
+import { JuryPicks } from "@/components/genuary/JuryPicks";
+import { JurySection } from "@/components/genuary/JurySection";
 import { LiveDayGrid, type LiveDayCardData } from "@/components/genuary/LiveDayGrid";
-import { ParticipationTracker } from "@/components/genuary/ParticipationTracker";
 import { BRAND, tzktLink } from "@/lib/config";
 import {
     currentGenuaryDayTag,
     dayCutoffIso,
-    formatTotalPoolLine,
     GENUARY,
     GENUARY_DAYS,
     genuaryDayDate,
@@ -33,7 +37,13 @@ import {
 import { fetchGenuaryEntries, type GenuaryChainEntry } from "@/lib/genuary-chain";
 import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
 import { activeCupWinner } from "@/lib/genuary-cup-core.mjs";
-import { isCupVisible } from "@/lib/genuary-cup-visibility";
+import { pickedGenerators } from "@/lib/genuary-jury-core";
+import {
+    cupRace,
+    getCupWindowDates,
+    isCupUnread,
+    isCupVisible,
+} from "@/lib/genuary-cup-visibility";
 import {
     getAllDrawResults,
     getAllPayouts,
@@ -82,10 +92,17 @@ function parseRequestedDay(raw: string | undefined, fallbackDay: number, maxDay:
     return n;
 }
 
+/** Entries a day shows at first, and how many more each press brings. */
+const ENTRIES_SHOWN = 60;
+
+function parseShow(raw: string | undefined): number {
+    return raw && /^\d{1,4}$/.test(raw) ? Math.max(ENTRIES_SHOWN, Number(raw)) : ENTRIES_SHOWN;
+}
+
 export default async function GenuaryPage({
     searchParams,
 }: {
-    searchParams: Promise<{ day?: string }>;
+    searchParams: Promise<{ day?: string; show?: string }>;
 }) {
     const now = getGenuaryNow();
     const windowStartIso = getGenuaryWindowStartIso();
@@ -93,11 +110,11 @@ export default async function GenuaryPage({
     const clockOffsetMs = rehearsal.active ? now.getTime() - Date.now() : 0;
     const awards = getGenuaryAwardsForWindow(windowStartIso);
     const clock = getGenuaryClockState(now.getTime(), windowStartIso);
-    const totalPoolLine = formatTotalPoolLine();
     const dayTag = currentGenuaryDayTag(now.getTime(), windowStartIso);
-    const showRules = GENUARY.showRules;
     const showCup = isCupVisible();
     const showGlobe = isGlobeSectionVisible(now.getTime());
+    const claimOpens = getCupWindowDates(windowStartIso).windowEndDay;
+    const race = cupRace(now.getTime(), windowStartIso);
 
     // Before Day 1 UTC: show the pre-event signage page with early prompts section.
     if (clock.phase === "before") {
@@ -120,47 +137,64 @@ export default async function GenuaryPage({
                     clockOffsetMs={clockOffsetMs}
                     showCup={showCup}
                 />
-                <WhoItsForSection />
-                <PrizesSection
-                    totalPoolLine={totalPoolLine}
-                    showRules={showRules}
-                    cup={
-                        showCup && cupState ? (
-                            <CollectorsCupBand
-                                count={cupState.data}
-                                finalResult={cupState.finalResult}
-                                nameMap={cupNameMap}
-                            />
-                        ) : null
-                    }
-                />
-                <HowToEnter dayTag={dayTag} />
-                <DayGrid
-                    windowStartIso={windowStartIso}
-                    revealedThroughDay={0}
-                    activeDay={null}
-                    prompts={promptsRead.data}
-                    themesPublished={themesPublished}
-                />
-                <GlobeSection />
-                <GenuaryFaq />
-                <OpenByDesignSection showChangesLink={false} />
-                <CreditsSection />
+                <Chapter>
+                    <PrizesSection
+                        cup={
+                            showCup && cupState ? (
+                                <CollectorsCupBand
+                                    count={cupState.data}
+                                    nameMap={cupNameMap}
+                                    race={race}
+                                    unread={isCupUnread(cupState)}
+                                />
+                            ) : null
+                        }
+                    />
+                    <JurySection />
+                </Chapter>
+                <Chapter>
+                    <DayGrid
+                        windowStartIso={windowStartIso}
+                        revealedThroughDay={0}
+                        activeDay={null}
+                        prompts={promptsRead.data}
+                        themesPublished={themesPublished}
+                    />
+                    <HowToEnter dayTag={dayTag} month={genuaryDayDate(1, windowStartIso).month} />
+                    <WhoItsForSection />
+                    <StampCardBand opens={claimOpens} ended={false} />
+                </Chapter>
+                <Chapter>
+                    <GlobeSection />
+                </Chapter>
+                <SmallPrint showChangesLink={false} />
             </div>
         );
     }
 
     const promptsPublished = getThemesPublished();
-    const [{ day: rawDay }, promptsRead, snapshot, resultsRead, picksRead, payoutsRead, cupState] =
-        await Promise.all([
-            searchParams,
-            safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
-            fetchGenuaryEntries().catch(() => ({ factories: [], entries: [], excluded: [] })),
-            safePublicRead("hub:results", () => getAllDrawResults(), {}),
-            safePublicRead("hub:picks", () => getAllPicks(), {}),
-            safePublicRead("hub:payouts", () => getAllPayouts(), {}),
-            showCup ? getCachedCupStandings() : Promise.resolve(null),
-        ]);
+    const [
+        { day: rawDay, show: rawShow },
+        promptsRead,
+        snapshot,
+        resultsRead,
+        picksRead,
+        payoutsRead,
+        cupState,
+    ] = await Promise.all([
+        searchParams,
+        safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
+        fetchGenuaryEntries({ noted: true }).catch(() => ({
+            factories: [],
+            entries: [],
+            excluded: [],
+            partial: true,
+        })),
+        safePublicRead("hub:results", () => getAllDrawResults(), {}),
+        safePublicRead("hub:picks", () => getAllPicks(), {}),
+        safePublicRead("hub:payouts", () => getAllPayouts(), {}),
+        showCup ? getCachedCupStandings() : Promise.resolve(null),
+    ]);
     const cupNameMap = cupState
         ? await resolveNames(
               [
@@ -178,6 +212,8 @@ export default async function GenuaryPage({
     const picks = picksRead.data;
     const payouts = payoutsRead.data;
 
+    // Some of the entries, or none, is not a count of them.
+    const entriesUnread = Boolean(snapshot.partial);
     const maxRevealed = revealedThroughDay(now, windowStartIso);
     const todayDay = clock.phase === "live" ? clock.day : null;
     const defaultDay = todayDay ?? GENUARY_DAYS;
@@ -198,15 +234,15 @@ export default async function GenuaryPage({
     const weekPickByDay = new Map<number, number>();
     let grandPrizeDay: number | null = null;
     for (const award of awards) {
-        const pick = picks[award.id];
-        if (!pick || pick.declined) continue;
-        const entry = entryByAddress.get(pick.generator);
-        if (!entry) continue;
-        if (award.id === "grand") {
-            grandPrizeDay = entry.day;
-        } else {
-            const weekNum = Number(award.id.replace("week-", ""));
-            weekPickByDay.set(entry.day, weekNum);
+        for (const generator of pickedGenerators(picks[award.id])) {
+            const entry = entryByAddress.get(generator);
+            if (!entry) continue;
+            if (award.id === "grand") {
+                grandPrizeDay = entry.day;
+            } else {
+                const weekNum = Number(award.id.replace("week-", ""));
+                weekPickByDay.set(entry.day, weekNum);
+            }
         }
     }
 
@@ -229,7 +265,7 @@ export default async function GenuaryPage({
                 revealed || promptsPublished ? revealedPrompts[d]?.inMemoryOf : undefined,
             promptAlsoAccepted:
                 revealed || promptsPublished ? revealedPrompts[d]?.alsoAccepted : undefined,
-            entryCount: dayEntries.length,
+            entryCount: entriesUnread ? null : dayEntries.length,
             artistCount: uniqueArtists.size,
             drawWon: Boolean(results[d]?.winner),
             weekPickAward: revealed ? weekPickByDay.get(d) : undefined,
@@ -238,6 +274,7 @@ export default async function GenuaryPage({
     });
 
     const selectedEntries = entriesByDay.get(selectedDay) ?? [];
+    const showing = parseShow(rawShow);
     const selectedPrompt = revealedPrompts[selectedDay];
     const selectedResult = results[selectedDay] ?? null;
     const selectedCutoffMs = Date.parse(dayCutoffIso(selectedDay, windowStartIso));
@@ -246,35 +283,8 @@ export default async function GenuaryPage({
     const selectedDailyPayout = payouts[selectedAwardId] ?? null;
     const isSelectedToday = todayDay === selectedDay;
 
-    return (
-        <div className="pb-16 sm:pb-20">
-            {storeUnavailable && <EventStoreUnavailableNotice />}
-            {clock.phase === "live" ? (
-                <GenuaryTodayCard
-                    day={clock.day}
-                    dateLabel={(() => {
-                        const date = genuaryDayDate(clock.day, windowStartIso);
-                        return `${date.weekday}, ${date.month} ${date.date}`;
-                    })()}
-                    promptTitle={revealedPrompts[clock.day]?.title ?? null}
-                    promptCredit={revealedPrompts[clock.day]?.credit}
-                    promptInMemoryOf={revealedPrompts[clock.day]?.inMemoryOf}
-                    nextPromptIso={dayCutoffIso(clock.day, windowStartIso)}
-                    initialNowIso={now.toISOString()}
-                    entryCount={(entriesByDay.get(clock.day) ?? []).length}
-                />
-            ) : (
-                <GenuaryClosingCard />
-            )}
-
-            {showCup && cupState && (
-                <CollectorsCupStrip
-                    count={cupState.data}
-                    finalResult={cupState.finalResult}
-                    nameMap={cupNameMap}
-                />
-            )}
-
+    const days = (
+        <>
             <LiveDayGrid
                 days={dayCards}
                 selectedDay={selectedDay}
@@ -316,12 +326,22 @@ export default async function GenuaryPage({
                             </>
                         )}
                     </div>
-                    <Link
-                        href={`/genuary/draw/${selectedDay}`}
-                        className="text-sm font-medium text-genuary underline underline-offset-4 hover:opacity-80"
-                    >
-                        Draw details
-                    </Link>
+                    <span className="flex flex-wrap gap-x-5 gap-y-1">
+                        {snapshot.entries.length > 0 && (
+                            <Link
+                                href="/genuary/theater"
+                                className="text-sm font-medium text-genuary underline underline-offset-4 hover:opacity-80"
+                            >
+                                Watch in the theater
+                            </Link>
+                        )}
+                        <Link
+                            href={`/genuary/draw/${selectedDay}`}
+                            className="text-sm font-medium text-genuary underline underline-offset-4 hover:opacity-80"
+                        >
+                            Draw details
+                        </Link>
+                    </span>
                 </div>
 
                 {/* Daily draw status banner */}
@@ -416,7 +436,7 @@ export default async function GenuaryPage({
                 {selectedEntries.length > 0 ? (
                     <div className="mt-6">
                         <AutoList className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-                            {selectedEntries.map((entry) => {
+                            {selectedEntries.slice(0, showing).map((entry) => {
                                 const summary = entry.generatorSummary ?? {
                                     address: entry.address,
                                     name: entry.name,
@@ -439,10 +459,27 @@ export default async function GenuaryPage({
                                 );
                             })}
                         </AutoList>
+                        {selectedEntries.length > showing && (
+                            <Link
+                                href={`/genuary?day=${String(selectedDay).padStart(2, "0")}&show=${showing + ENTRIES_SHOWN}`}
+                                scroll={false}
+                                className="mt-6 inline-flex min-h-[44px] items-center rounded-md border border-border bg-card-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                            >
+                                Show more
+                                <span className="sr-only">
+                                    {" "}
+                                    of Day {selectedDay}&apos;s {selectedEntries.length} entries
+                                </span>
+                            </Link>
+                        )}
                     </div>
                 ) : selectedResult?.rolledTo ? null : (
                     <div className="mt-6 rounded-xl border border-dashed border-border bg-card-background/60 p-8 text-center">
-                        {isSelectedToday ? (
+                        {entriesUnread ? (
+                            <p className="text-sm text-muted-foreground">
+                                Tezos is running slow. This day&apos;s entries will be back soon.
+                            </p>
+                        ) : isSelectedToday ? (
                             <p className="text-sm text-muted-foreground">
                                 No entries yet.{" "}
                                 <Link
@@ -467,125 +504,123 @@ export default async function GenuaryPage({
                     </div>
                 )}
             </section>
+        </>
+    );
+    const jury = (
+        <JurySection>
+            <JuryPicks
+                awards={awards}
+                nowMs={now.getTime()}
+                picks={picks}
+                payouts={payouts}
+                entryByAddress={entryByAddress}
+            />
+        </JurySection>
+    );
 
-            {/* Weekly picks and grand prize */}
-            <section
-                aria-labelledby="genuary-picks-heading"
-                className="mx-auto max-w-7xl px-4 pt-14 sm:pt-16"
-            >
-                <h2
-                    id="genuary-picks-heading"
-                    className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
-                >
-                    Weekly picks and grand prize
-                </h2>
-
-                <ul className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    {awards.map((award) => {
-                        const pick = picks[award.id];
-                        const payout = payouts[award.id];
-                        const entry =
-                            pick && !pick.declined ? entryByAddress.get(pick.generator) : undefined;
-                        return (
-                            <li
-                                key={award.id}
-                                className="flex flex-col justify-between rounded-xl border border-border bg-card-background p-5"
-                            >
-                                <div>
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <h3 className="text-sm font-semibold uppercase tracking-wider text-genuary">
-                                            {award.label}
-                                        </h3>
-                                        {payout?.status === "paid" && payout.opHash && (
-                                            <a
-                                                href={tzktLink(payout.opHash)}
-                                                target="_blank"
-                                                rel="noreferrer"
-                                                className="inline-flex items-center gap-1 rounded border border-success/40 bg-success/10 px-2 py-0.5 text-xs font-semibold text-foreground hover:underline"
-                                            >
-                                                Paid
-                                                <ArrowUpRight className="h-3 w-3" aria-hidden />
-                                            </a>
-                                        )}
-                                    </div>
-
-                                    {GENUARY.prizes.showAmounts && (
-                                        <p className="mt-1 font-mono text-lg font-bold text-foreground">
-                                            {award.prizeTez.toLocaleString("en-US")} XTZ
-                                        </p>
-                                    )}
-
-                                    {pick?.declined ? (
-                                        <div className="mt-4 rounded-lg border border-border/70 bg-muted/30 p-3">
-                                            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                                                From Aleatory
-                                            </p>
-                                            <p className="mt-1 text-sm leading-relaxed text-foreground">
-                                                {pick.announcement}
-                                            </p>
-                                        </div>
-                                    ) : pick ? (
-                                        <div className="mt-4 space-y-3">
-                                            {entry?.generatorSummary ? (
-                                                <GeneratorCard
-                                                    generator={entry.generatorSummary}
-                                                    showGenuaryBadge={false}
-                                                />
-                                            ) : (
-                                                <Link
-                                                    href={`/generator/${pick.generator}`}
-                                                    className="block rounded-lg border border-border bg-muted/40 p-3 text-sm font-medium text-foreground hover:border-genuary"
-                                                >
-                                                    {entry?.name ?? shortAddress(pick.generator)}
-                                                </Link>
-                                            )}
-
-                                            <div className="text-sm text-muted-foreground">
-                                                <AccountLink address={pick.wallet} withAvatar />
-                                            </div>
-
-                                            <div className="rounded-lg border border-border/70 bg-muted/30 p-3">
-                                                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                                                    From Aleatory
-                                                </p>
-                                                <p className="mt-1 text-sm leading-relaxed text-foreground">
-                                                    {pick.announcement}
-                                                </p>
-                                            </div>
-                                        </div>
-                                    ) : (
-                                        <p className="mt-3 text-sm text-muted-foreground">
-                                            {award.label}: announced {award.announceDateLabel}.
-                                        </p>
-                                    )}
-                                </div>
-                            </li>
-                        );
-                    })}
-                </ul>
-            </section>
-
-            {showGlobe && <GlobeSection />}
-
-            <ParticipationTracker />
-            <HowToEnter dayTag={dayTag} />
-            <PrizesSection
-                totalPoolLine={totalPoolLine}
-                showRules={showRules}
-                cup={
-                    showCup && cupState ? (
-                        <CollectorsCupBand
+    if (clock.phase === "after") {
+        return (
+            <div className="pb-16 sm:pb-20">
+                {storeUnavailable && <EventStoreUnavailableNotice />}
+                <GenuaryClosingCard />
+                <Chapter>
+                    <WrappedBand />
+                    <StampCardBand opens={claimOpens} ended claiming={claimsAreOpen()} />
+                </Chapter>
+                <Chapter>
+                    {/* Links shared during the event point here. */}
+                    <span id="prizes" aria-hidden="true" />
+                    {jury}
+                    {showCup && cupState && (
+                        <CollectorsCupStrip
                             count={cupState.data}
                             finalResult={cupState.finalResult}
                             nameMap={cupNameMap}
+                            finalCount={getCupWindowDates(windowStartIso).publishDate.split(",")[0]}
                         />
-                    ) : null
+                    )}
+                </Chapter>
+                <Chapter>{days}</Chapter>
+                {showGlobe && (
+                    <Chapter>
+                        <GlobeSection />
+                    </Chapter>
+                )}
+                <SmallPrint showChangesLink />
+            </div>
+        );
+    }
+
+    return (
+        <div className="pb-16 sm:pb-20">
+            {storeUnavailable && <EventStoreUnavailableNotice />}
+            <GenuaryTodayCard
+                day={clock.day}
+                dateLabel={(() => {
+                    const date = genuaryDayDate(clock.day, windowStartIso);
+                    return `${date.weekday}, ${date.month} ${date.date}`;
+                })()}
+                promptTitle={revealedPrompts[clock.day]?.title ?? null}
+                promptCredit={revealedPrompts[clock.day]?.credit}
+                promptInMemoryOf={revealedPrompts[clock.day]?.inMemoryOf}
+                nextPromptIso={dayCutoffIso(clock.day, windowStartIso)}
+                initialNowIso={now.toISOString()}
+                entryCount={entriesUnread ? 0 : (entriesByDay.get(clock.day) ?? []).length}
+            />
+            <PrizeBand
+                cup={
+                    showCup && cupState
+                        ? {
+                              count: cupState.data,
+                              nameMap: cupNameMap,
+                              unread: isCupUnread(cupState),
+                          }
+                        : null
                 }
             />
-            <GenuaryFaq />
-            <OpenByDesignSection showChangesLink />
-            <CreditsSection />
+            {days}
+            <Chapter>
+                <HowToEnter dayTag={dayTag} />
+                <StampCardBand opens={claimOpens} ended={false} />
+            </Chapter>
+            <Chapter>
+                <PrizesSection
+                    live
+                    cup={
+                        showCup && cupState ? (
+                            <CollectorsCupBand
+                                count={cupState.data}
+                                nameMap={cupNameMap}
+                                race={race}
+                                unread={isCupUnread(cupState)}
+                            />
+                        ) : null
+                    }
+                />
+                {jury}
+            </Chapter>
+            {showGlobe && (
+                <Chapter>
+                    <GlobeSection />
+                </Chapter>
+            )}
+            <SmallPrint showChangesLink />
         </div>
+    );
+}
+
+/** A part of the page, set further from the one before it than its own sections are from each other. */
+function Chapter({ children }: { children: ReactNode }) {
+    return <div className="mt-6 sm:mt-10">{children}</div>;
+}
+
+function SmallPrint({ showChangesLink }: { showChangesLink: boolean }) {
+    return (
+        <Chapter>
+            <GenuaryFaq />
+            <OpenByDesignSection showChangesLink={showChangesLink} />
+            <CreditsSection />
+        </Chapter>
     );
 }
 
@@ -632,124 +667,6 @@ function WhoItsForSection() {
                     </li>
                 ))}
             </ul>
-        </section>
-    );
-}
-
-/** A tier amount like "31 XTZ / day": the figure as the card headline, its period beside it. */
-function TierAmount({ amount }: { amount: string }) {
-    const [figure, period] = amount.split(" / ");
-    return (
-        <p className="mt-3 flex items-baseline gap-2">
-            <span className="text-4xl font-bold leading-none tracking-tight text-foreground sm:text-5xl">
-                {figure}
-            </span>
-            {period && (
-                <span className="text-base font-medium text-genuary-soft-foreground">
-                    / {period}
-                </span>
-            )}
-        </p>
-    );
-}
-
-function PrizesSection({
-    totalPoolLine,
-    showRules = GENUARY.showRules,
-    cup = null,
-}: {
-    totalPoolLine: string | null;
-    showRules?: boolean;
-    /** The Collector's Cup prize group, shown after the creator prizes. */
-    cup?: ReactNode;
-}) {
-    const { prizes } = GENUARY;
-    return (
-        <section
-            aria-labelledby="genuary-prizes-heading"
-            className="mx-auto max-w-7xl px-4 pt-16 sm:pt-20"
-        >
-            <h2
-                id="genuary-prizes-heading"
-                className="flex flex-wrap items-baseline gap-x-3 gap-y-1"
-            >
-                {totalPoolLine ? (
-                    <>
-                        <span className="text-[clamp(3.25rem,10vw,7rem)] font-bold leading-[0.9] tracking-[-0.04em] text-genuary">
-                            {prizes.totalPool}
-                        </span>
-                        <span className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-                            in prizes
-                        </span>
-                    </>
-                ) : (
-                    <span className="text-4xl font-bold tracking-tight text-foreground sm:text-5xl">
-                        {prizes.heading}
-                    </span>
-                )}
-            </h2>
-
-            <div className="mt-10 sm:mt-12">
-                <PrizeGroupHeading
-                    label={prizes.creatorHeading}
-                    amount={totalPoolLine ? prizes.creatorPool : null}
-                />
-                <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-                    {prizes.summary}{" "}
-                    <a
-                        href={GENUARY.links.artOnTezos.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
-                    >
-                        {GENUARY.links.artOnTezos.name} ({GENUARY.links.artOnTezos.handle})
-                    </a>
-                    .
-                </p>
-
-                <ul className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
-                    {prizes.tiers.map((tier) => (
-                        <li
-                            key={tier.id}
-                            className="flex flex-col justify-between rounded-2xl border border-genuary/30 bg-genuary-soft p-6 sm:p-8"
-                        >
-                            <div>
-                                <h4 className="text-sm font-semibold uppercase tracking-wider text-genuary-soft-foreground">
-                                    {tier.label}
-                                </h4>
-                                {prizes.showAmounts && <TierAmount amount={tier.amount} />}
-                                <p className="mt-4 text-sm leading-relaxed text-foreground sm:text-base">
-                                    {tier.summary}
-                                </p>
-                                {tier.badge && (
-                                    <p className="mt-3 text-sm leading-relaxed text-genuary-soft-foreground">
-                                        {tier.badge}
-                                    </p>
-                                )}
-                            </div>
-                        </li>
-                    ))}
-                </ul>
-
-                <p className="mt-4 text-sm text-muted-foreground">{prizes.badgeNote}</p>
-                <p className="mt-5 text-sm font-medium text-foreground sm:text-base">
-                    {prizes.closer}
-                </p>
-            </div>
-
-            {cup}
-
-            {showRules && (
-                <p className="mt-8 text-sm text-muted-foreground">
-                    {GENUARY.rules.prefix}{" "}
-                    <Link
-                        href={GENUARY.rules.href}
-                        className="font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
-                    >
-                        {GENUARY.rules.linkLabel}
-                    </Link>
-                </p>
-            )}
         </section>
     );
 }

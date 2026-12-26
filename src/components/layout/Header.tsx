@@ -64,7 +64,7 @@ export function Header() {
                 line ? "" : "border-b border-border"
             }`}
         >
-            <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:h-20 sm:gap-6">
+            <div className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-4 sm:h-20 sm:gap-6">
                 {/* Two Logo instances, not one scaled by CSS: Logo sets its
                     size as an inline style, which a class can't override. */}
                 <Link
