@@ -27,7 +27,7 @@ export interface Acts {
     readonly onConflict: (piece: TheaterEntry, conflicted: boolean) => void;
 }
 
-/** A piece's picks, its save and its conflict, on its card and beside it while it runs. */
+/** A piece's picks, its save and sitting it out, on its card and beside it while it runs. */
 export function PieceActions({
     piece,
     standing: { place, saved, conflicted },
@@ -42,9 +42,7 @@ export function PieceActions({
     if (conflicted) {
         return (
             <div className="space-y-1.5 text-sm text-muted-foreground">
-                <p>
-                    You know this artist or worked on this piece, so you&apos;ll sit this one out.
-                </p>
+                <p>You&apos;re sitting this one out. The other jurors score it.</p>
                 {can.pick && (
                     <button
                         type="button"
@@ -116,7 +114,7 @@ export function PieceActions({
                             onClick={() => acts.onConflict(piece, true)}
                             className={`${LINK} min-h-[32px]`}
                         >
-                            Conflict<span className="sr-only"> with {piece.name}</span>
+                            Sit this one out<span className="sr-only">: {piece.name}</span>
                         </button>
                     )}
                 </div>

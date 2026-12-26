@@ -23,7 +23,9 @@ import {
 } from "./auth";
 import { findMatchingPayoutOperationOnChain, verifyPayoutOperationOnChain } from "./genuary-chain";
 import { activeCupWinner, computeCollectorsCup, CUP_PRIZE_MUTEZ } from "./genuary-cup-core.mjs";
-import { computeDayDraw } from "./genuary-draw-core.mjs";
+import { computeDayDraw, computeJuryTally } from "./genuary-draw-core.mjs";
+import { utcMoment } from "./format";
+import { tallyView } from "./genuary-tally";
 import {
     OperationError,
     PAYOUT_PREPARE_TTL_MS,
@@ -1657,6 +1659,99 @@ async function run() {
         } finally {
             resetAdminStoreForTesting();
         }
+    });
+
+    await test("the jury tally shows each juror's places, the points once, and why a piece is ahead", () => {
+        type Vote = [ranking: string[], conflicts?: string[]];
+        const seated = [W1, W2, W3];
+        const view = (
+            votes: Record<string, Vote>,
+            over: Partial<Parameters<typeof tallyView>[0]> = {},
+        ) => {
+            const ballots = Object.fromEntries(
+                Object.entries(votes).map(([juror, [ranking, conflicts = []]]) => [
+                    juror,
+                    { ranking, conflicts, signature: "", publicKey: "", signedAt: "" },
+                ]),
+            );
+            const verified = over.verified ?? {
+                ...Object.fromEntries(Object.keys(votes).map((j) => [j, true])),
+            };
+            const jury = over.seated ?? seated;
+            return tallyView({
+                tally: computeJuryTally({
+                    ballots: Object.entries(ballots)
+                        .filter(([j]) => jury.includes(j) && verified[j])
+                        .map(([, b]) => b),
+                    entries: ["A", "B", "C", "D", "E"].map((address) => ({
+                        address,
+                        name: address,
+                        creators: [],
+                    })),
+                }),
+                ballots,
+                verified,
+                seated: jury,
+                nameOf: (j) => ({ [W1]: "one", [W2]: "two", [W3]: "three" })[j] ?? j,
+                pieceName: () => undefined,
+                votingClosed: true,
+                ...over,
+            });
+        };
+        const show = (v: ReturnType<typeof view>) =>
+            v.scored.map((l) => [l.name, ...l.cells, l.total, l.standing]);
+
+        const clear = view({ [W1]: [["A", "B", "C"]], [W2]: [["A", "C", "B"]], [W3]: [["B"]] });
+        assert.deepEqual(show(clear), [
+            ["A", "1st", "1st", null, "6 points", "winner"],
+            ["B", "2nd", "3rd", "1st", "6 points", null],
+            ["C", "3rd", "2nd", null, "3 points", null],
+        ]);
+        assert.equal(clear.scored[0].moreFirsts, true);
+        assert.equal(clear.scored[1].moreFirsts, false);
+        assert.deepEqual(
+            clear.unscored.map((l) => l.name),
+            ["D", "E"],
+        );
+
+        const open = view({ [W1]: [["A"]] }, { votingClosed: false });
+        assert.deepEqual(
+            open.jurors.map((j) => j.status),
+            ["counted", "missing", "missing"],
+        );
+        assert.deepEqual(show(open), [["A", "1st", null, null, "3 points", "leading"]]);
+
+        const sat = view({ [W1]: [["A", "B"]], [W2]: [["B"], ["A"]], [W3]: [["C", "A"]] });
+        const a = sat.scored.find((l) => l.name === "A");
+        assert.deepEqual(a?.cells, ["1st", "sat-out", "2nd"]);
+        assert.equal(a?.total, "7.5 points");
+        assert.equal(a?.why, "up from 5, to make up for the juror who sat out");
+        assert.equal(a?.standing, "winner");
+
+        const tie = { [W1]: [["A", "B"]] as Vote, [W2]: [["B", "A"]] as Vote };
+        assert.deepEqual(
+            view(tie).scored.map((l) => l.standing),
+            ["tied", "tied"],
+        );
+        const pick = { generator: "B", wallet: W1, announcement: "", publishedAt: "" };
+        assert.deepEqual(
+            view(tie, { published: pick }).scored.map((l) => l.standing),
+            [null, "winner"],
+        );
+        const splitWinners = ["A", "B"].map((generator) => ({ generator, wallet: W1 }));
+        assert.deepEqual(
+            view(tie, { published: { ...pick, splitWinners } }).scored.map((l) => l.standing),
+            ["winner", "winner"],
+        );
+
+        const gone = view(tie, { seated: [W1, W3] });
+        assert.deepEqual(gone.offJury, ["two"]);
+        assert.deepEqual(show(gone)[0], ["A", "1st", null, "3 points", "winner"]);
+        const forged = view(tie, { verified: { [W1]: true, [W2]: false } });
+        assert.equal(forged.jurors[1].status, "unverified");
+        assert.deepEqual(show(forged)[1], ["B", "2nd", null, null, "2 points", null]);
+
+        assert.equal(utcMoment("2026-12-30T00:00:00Z"), "December 30 at 00:00 UTC");
     });
 
     console.log(

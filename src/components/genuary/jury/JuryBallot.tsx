@@ -160,7 +160,7 @@ export function JuryBallot({
             notes.setDraft(award.id, { ...draft, slots, conflicts });
             setSaid({
                 text: conflicted
-                    ? `You're sitting ${piece.name} out`
+                    ? `You're sitting ${piece.name} out. The other jurors score it.`
                     : `${piece.name} is back on your ballot`,
                 shown: false,
             });
@@ -388,6 +388,12 @@ export function JuryBallot({
                     </p>
                 )}
             </div>
+            {canPick && pieces.length > 0 && (
+                <p className="mt-1.5 text-pretty text-sm text-foreground sm:text-base">
+                    Know the artist well, or helped make a piece? Sit it out and the other two score
+                    it.
+                </p>
+            )}
             {said?.shown && !current && (
                 <p className="mt-2 text-sm font-medium text-genuary">{said.text}</p>
             )}

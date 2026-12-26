@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { utcMoment } from "@/lib/format";
 import type { GenuaryAwardId } from "@/lib/genuary-store";
+import { pickedBy, pointsLabel, tallyView } from "@/lib/genuary-tally";
+import { TallyTable } from "./TallyTable";
 import type { GenuaryConsoleState } from "./types";
 
 export function TallyScreen({
@@ -13,8 +16,8 @@ export function TallyScreen({
     onRefresh: () => Promise<void>;
 }) {
     const [awardId, setAwardId] = useState<GenuaryAwardId>("week-1");
-    const [chosenGenerator, setChosenGenerator] = useState<string>("");
-    const [splitTie, setSplitTie] = useState(false);
+    /** How a tie is settled: one of its pieces, or all of them. */
+    const [settled, setSettled] = useState<string | "split" | null>(null);
     const [note, setNote] = useState("");
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [confirmDecline, setConfirmDecline] = useState(false);
@@ -25,36 +28,56 @@ export function TallyScreen({
     const award = state.awards.find((a) => a.id === awardId) ?? state.awards[0];
     const tally = state.tallies?.[award.id];
     const published = state.picks?.[award.id];
-    const awardBallots = state.ballots?.[award.id] ?? {};
-    const verifiedMap = state.ballotVerifications?.[award.id] ?? {};
+    const seated = state.jurors ?? [];
+    const nameOf = (juror: string) => state.jurorEntries?.[juror]?.name ?? juror;
+    const pieces = new Map(state.entries.map((e) => [e.address, e]));
+    const pieceName = (address: string) => pieces.get(address)?.name ?? address;
+    const sealed = state.sealed?.includes(award.id) ?? false;
+    const voted = state.voted?.[award.id] ?? [];
+
     const rows = tally?.rows ?? [];
-    const topRow = rows[0];
-    const effectiveGenerator = chosenGenerator || topRow?.address || "";
-    const selectedRow = rows.find((r) => r.address === effectiveGenerator) ?? topRow;
+    const tied = tally?.tied ?? false;
+    const winners = pickedBy(published);
+    const choice = settled ?? (winners.length > 1 ? "split" : (winners[0] ?? null));
+    const splitTie = tied && choice === "split";
+    const selected = !tied || splitTie ? rows[0] : rows.find((r) => r.address === choice);
+    const view = tally
+        ? tallyView({
+              tally,
+              ballots: state.ballots?.[award.id] ?? {},
+              verified: state.ballotVerifications?.[award.id] ?? {},
+              seated,
+              nameOf,
+              pieceName: (address) => pieces.get(address)?.name,
+              votingClosed: award.votingClosed,
+              published,
+          })
+        : null;
+
+    /** What still stands between this page and publishing, if anything does. */
+    function missing(): string | null {
+        if (!selected) return tied ? "Pick one or split the prize first." : "There's no pick yet.";
+        return note.trim() ? null : "Aleatory's note is required.";
+    }
 
     async function handlePublish() {
         setError(null);
         setNotice(null);
-        if (!note.trim()) {
-            setError("Aleatory's note is required.");
-            setConfirmOpen(false);
-            return;
-        }
-        if (!selectedRow) {
-            setError("Select an entry to publish.");
+        if (!selected || !note.trim()) {
+            setError(missing());
             setConfirmOpen(false);
             return;
         }
         setBusy(true);
         try {
-            const splitGenerators = splitTie && tally?.tied ? [...tally.tiedEntries] : undefined;
+            const splitGenerators = splitTie && tally ? [...tally.tiedEntries] : undefined;
 
             const res = await fetch("/api/genuary/picks", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     award: award.id,
-                    generator: selectedRow.address,
+                    generator: selected.address,
                     announcement: note.trim(),
                     splitGenerators,
                 }),
@@ -104,13 +127,6 @@ export function TallyScreen({
         }
     }
 
-    const ballotEntries = Object.entries(awardBallots);
-    const seated = state.jurors ?? [];
-    const nameOf = (juror: string) => state.jurorEntries?.[juror]?.name ?? juror;
-    const coverOf = new Map(state.entries.map((e) => [e.address, e.coverUrl]));
-    const sealed = state.sealed?.includes(award.id) ?? false;
-    const voted = state.voted?.[award.id] ?? [];
-
     return (
         <div className="space-y-6">
             <section className="card space-y-4">
@@ -125,8 +141,7 @@ export function TallyScreen({
                             value={awardId}
                             onChange={(e) => {
                                 setAwardId(e.target.value as GenuaryAwardId);
-                                setChosenGenerator("");
-                                setSplitTie(false);
+                                setSettled(null);
                                 setError(null);
                                 setNotice(null);
                             }}
@@ -145,7 +160,7 @@ export function TallyScreen({
                     <div className="rounded-lg border border-line/60 bg-base/60 p-3">
                         <p className="text-sm text-fg">
                             The tally opens once you&apos;ve voted at /genuary/jury, or when voting
-                            closes ({award.votingEndIso}).
+                            closes {utcMoment(award.votingEndIso)}.
                         </p>
                         <ul className="mt-2 text-sm">
                             {seated.map((juror) => (
@@ -161,54 +176,9 @@ export function TallyScreen({
                         </ul>
                     </div>
                 ) : (
-                    <p className="text-xs text-dim">
-                        {tally?.totalJurors ?? 0} signed ballot(s) counted · Conflicted votes
-                        excluded and remaining scores scaled by (jurors / non-conflicted jurors).
+                    <p className="text-sm text-fg">
+                        1st is worth 3 points, 2nd is worth 2, 3rd is worth 1. Most points wins.
                     </p>
-                )}
-
-                {ballotEntries.length > 0 && (
-                    <div className="space-y-2 rounded-lg border border-line/60 bg-base/60 p-3">
-                        <h3 className="text-xs font-semibold uppercase tracking-wide text-dim">
-                            Submitted ballots ({ballotEntries.length})
-                        </h3>
-                        <ul className="divide-y divide-line/50 text-xs">
-                            {ballotEntries.map(([juror, ballot]) => {
-                                const verified = verifiedMap[juror] === true;
-                                return (
-                                    <li
-                                        key={juror}
-                                        className="flex flex-wrap items-center justify-between gap-2 py-2"
-                                    >
-                                        <span className="break-all text-sm font-medium text-fg">
-                                            {nameOf(juror)}
-                                        </span>
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <span className="font-mono text-dim">
-                                                {ballot.signedAt}
-                                            </span>
-                                            {!seated.includes(juror) && (
-                                                <span className="rounded border border-warn/60 bg-warn/10 px-2 py-0.5 font-semibold text-warn">
-                                                    Off the jury, not counted
-                                                </span>
-                                            )}
-                                            <span
-                                                className={`rounded border px-2 py-0.5 font-semibold ${
-                                                    verified
-                                                        ? "border-ok/60 bg-ok/10 text-ok"
-                                                        : "border-bad/60 bg-bad/10 text-bad"
-                                                }`}
-                                            >
-                                                {verified
-                                                    ? "Signature verified"
-                                                    : "Signature invalid"}
-                                            </span>
-                                        </div>
-                                    </li>
-                                );
-                            })}
-                        </ul>
-                    </div>
                 )}
 
                 {tally?.tied && (
@@ -216,96 +186,51 @@ export function TallyScreen({
                         role="status"
                         className="rounded-lg border border-warn/60 bg-warn/10 p-4 text-sm text-fg"
                     >
-                        <p className="font-semibold text-warn">Tied: jury to decide</p>
-                        <div className="mt-3 flex flex-wrap gap-2">
-                            {tally.tiedEntries.map((addr) => {
-                                const r = rows.find((x) => x.address === addr);
-                                return (
+                        <p className="text-[1rem] font-semibold">
+                            It&apos;s a tie at {pointsLabel(rows[0].scaledPoints)}
+                            {!award.votingClosed
+                                ? " so far."
+                                : published
+                                  ? "."
+                                  : ". Talk it out, then pick one or split the prize."}
+                        </p>
+                        {award.votingClosed && (
+                            <div className="mt-3 flex flex-wrap gap-2">
+                                {[...tally.tiedEntries, "split"].map((option) => (
                                     <button
-                                        key={addr}
+                                        key={option}
                                         type="button"
+                                        aria-pressed={choice === option}
                                         onClick={() => {
-                                            setChosenGenerator(addr);
-                                            setSplitTie(false);
+                                            setSettled(option);
+                                            setError(null);
                                         }}
-                                        className={`btn text-xs ${
-                                            !splitTie && effectiveGenerator === addr ? "btn-go" : ""
-                                        }`}
+                                        className={`btn ${choice === option ? "btn-go" : ""}`}
                                     >
-                                        Pick {r?.name ?? addr}
+                                        {option === "split"
+                                            ? "Split the prize"
+                                            : `Pick ${pieceName(option)}`}
                                     </button>
-                                );
-                            })}
-                            <button
-                                type="button"
-                                onClick={() => setSplitTie(true)}
-                                className={`btn text-xs ${splitTie ? "btn-go" : ""}`}
-                            >
-                                Split the prize
-                            </button>
-                        </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 )}
 
-                {sealed ? null : rows.length === 0 ? (
-                    <p className="text-sm text-dim">No tally rows for {award.label} yet.</p>
-                ) : (
-                    <div
-                        className="overflow-x-auto"
-                        tabIndex={0}
-                        role="region"
-                        aria-label={`${award.label} tally table`}
-                    >
-                        <table className="w-full text-left text-sm">
-                            <thead>
-                                <tr className="border-b border-line text-xs uppercase text-dim">
-                                    <th className="py-2 pr-3">Entry</th>
-                                    <th className="py-2 pr-3">Scaled pts</th>
-                                    <th className="py-2 pr-3">Raw pts</th>
-                                    <th className="py-2 pr-3">1st votes</th>
-                                    <th className="py-2">Conflicts</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-line/60">
-                                {rows.map((r) => (
-                                    <tr key={r.address}>
-                                        <td className="py-2 pr-3">
-                                            <div className="flex items-center gap-3">
-                                                <Cover src={coverOf.get(r.address)} />
-                                                <div>
-                                                    <div className="font-medium text-fg">
-                                                        {r.name}
-                                                    </div>
-                                                    <div className="font-mono text-xs text-dim">
-                                                        {r.address}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td className="py-2 pr-3 font-mono font-semibold text-fg">
-                                            {r.scaledPoints}
-                                        </td>
-                                        <td className="py-2 pr-3 font-mono text-dim">
-                                            {r.rawPoints}
-                                        </td>
-                                        <td className="py-2 pr-3 font-mono text-dim">
-                                            {r.firstPlaceVotes}
-                                        </td>
-                                        <td className="py-2 font-mono text-dim">
-                                            {r.conflictCount}
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
+                {!sealed && view && (
+                    <TallyTable
+                        key={award.id}
+                        label={award.label}
+                        view={view}
+                        coverOf={(address) => pieces.get(address)?.coverUrl}
+                    />
                 )}
 
                 <div className="space-y-3 border-t border-line/60 pt-4">
                     {!award.votingClosed && (
-                        <p className="text-xs text-dim">
-                            Voting closes {award.votingEndIso}. Picks can be published after voting
-                            closes.
+                        <p className="text-sm text-dim">
+                            Voting closes {utcMoment(award.votingEndIso)}. You can publish after
+                            that.
                         </p>
                     )}
                     <div>
@@ -325,14 +250,11 @@ export function TallyScreen({
                     <div className="flex flex-wrap items-center gap-3">
                         <button
                             type="button"
-                            disabled={busy || !selectedRow || !award.votingClosed}
+                            disabled={busy || rows.length === 0 || !award.votingClosed}
                             onClick={() => {
-                                if (!note.trim()) {
-                                    setError("Aleatory's note is required.");
-                                    return;
-                                }
-                                setError(null);
-                                setConfirmOpen(true);
+                                const wait = missing();
+                                setError(wait);
+                                if (!wait) setConfirmOpen(true);
                             }}
                             className="btn btn-go"
                         >
@@ -356,10 +278,10 @@ export function TallyScreen({
                             </button>
                         )}
                         {published && (
-                            <span className="text-xs text-ok">
+                            <span className="text-sm text-ok">
                                 {published.declined
-                                    ? `Declined ${published.publishedAt}`
-                                    : `Published ${published.publishedAt} (${published.generator})`}
+                                    ? `No grand prize this year. Published ${utcMoment(published.publishedAt)}.`
+                                    : `Published ${winners.map(pieceName).join(" and ")}, ${utcMoment(published.publishedAt)}`}
                             </span>
                         )}
                     </div>
@@ -381,9 +303,9 @@ export function TallyScreen({
                 open={confirmOpen}
                 title={`Publish ${award.label} pick?`}
                 message={
-                    splitTie
-                        ? `Publish a split prize for ${award.label} with Aleatory's note?`
-                        : `Publish ${selectedRow?.name ?? effectiveGenerator} as the ${award.label} pick?`
+                    splitTie && tally
+                        ? `Split the ${award.label} prize between ${tally.tiedEntries.map(pieceName).join(" and ")}?`
+                        : `Publish ${selected ? pieceName(selected.address) : ""} as the ${award.label} pick?`
                 }
                 confirmLabel="Publish pick"
                 busy={busy}
@@ -402,12 +324,4 @@ export function TallyScreen({
             />
         </div>
     );
-}
-
-/** A piece's cover, or an empty tile while there is none. */
-function Cover({ src }: { src: string | undefined }) {
-    const box = "h-14 w-14 shrink-0 rounded border border-line/60 bg-base";
-    if (!src) return <span aria-hidden className={box} />;
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" loading="lazy" className={`${box} object-cover`} />;
 }
