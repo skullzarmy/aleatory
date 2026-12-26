@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { IsolateFrame } from "@/components/IsolateFrame";
-import { seedAt, randomSeed } from "@/lib/draft";
+import { seedAt } from "@/lib/draft";
+import { randomPreviewSeed } from "@/lib/preview-seed";
 import type { ParamSpec } from "@/lib/params";
 import { resolveParams } from "@/lib/params";
 import { isBlankOrSolidBlack } from "@/lib/checks";
@@ -210,7 +211,7 @@ export function CoverPicker({
     }
 
     function reroll() {
-        const next = randomSeed();
+        const next = randomPreviewSeed();
         setSeedInput(next);
         setSeed(next);
         setImage(null);

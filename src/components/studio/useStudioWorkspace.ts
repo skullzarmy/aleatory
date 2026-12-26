@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDeps } from "@/components/useDeps";
 import { detectParams } from "@/lib/detect";
-import { checkDraftDetails, randomSeed, saveDraft, type Draft } from "@/lib/draft";
+import { checkDraftDetails, saveDraft, type Draft } from "@/lib/draft";
+import { randomPreviewSeed } from "@/lib/preview-seed";
 import { getKind } from "@/lib/runtimes";
 
 export interface UseStudioWorkspaceOptions {
@@ -57,7 +58,7 @@ export function useStudioWorkspace(initial: Draft, options: UseStudioWorkspaceOp
     );
 
     const rollSeed = useCallback(() => {
-        const next = randomSeed();
+        const next = randomPreviewSeed();
         update({ seed: next });
         return next;
     }, [update]);

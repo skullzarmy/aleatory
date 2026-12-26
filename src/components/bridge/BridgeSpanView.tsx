@@ -6,7 +6,8 @@ import { CodePane, type EditorTipBanner } from "@/components/studio/CodePane";
 import { type EditorGutterBadge } from "@/components/studio/editorExtensions";
 import { Frame } from "@/components/studio/Frame";
 import { useStudioWorkspace } from "@/components/studio/useStudioWorkspace";
-import { randomSeed, type Draft } from "@/lib/draft";
+import type { Draft } from "@/lib/draft";
+import { randomPreviewSeed } from "@/lib/preview-seed";
 import { evaluateBridgeChecks } from "@/lib/bridge-checks";
 import {
     BRIDGE_EDITOR_TIPS,
@@ -415,7 +416,7 @@ function BridgeEditorSpanView({ span }: { span: BridgeSpanContent }) {
     }, [draft.html, swatchTipDismissed, numberTipDismissed, span.number]);
 
     const handleShowMore = useCallback(() => {
-        const nextBase = randomSeed();
+        const nextBase = randomPreviewSeed();
         setGridBaseSeed(nextBase);
         if (span.number === 5 && varsAtFirstShowMoreRef.current === null) {
             varsAtFirstShowMoreRef.current = parseSketchVariables(draft.html);
