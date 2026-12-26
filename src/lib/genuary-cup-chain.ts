@@ -20,7 +20,7 @@ import {
 import { recount } from "./genuary-cup-projection";
 import { countFromLedger, type CupLedgerSource, type LedgerRow } from "./genuary-cup-ledger";
 import { eventWindowEndIso } from "./genuary-draw-core.mjs";
-import { chunks, pages, pool, readHandovers, readWindowAdmins } from "./genuary-entry-read.mjs";
+import { chunks, pages, pool, readWindowAdmins } from "./genuary-entry-read.mjs";
 import {
     getCupConsoleInputs,
     getCupFinalResult,
@@ -246,13 +246,6 @@ export function cupChain(windowStartIso: string): CupLedgerSource {
                 `contract.in=${marketplaces.join(",")}&tag=sale&${range(afterLevel, toLevel)}`,
             );
             return saleTransactions(events.filter((ev) => !saved.has(ev.id)));
-        },
-
-        async handedOver(generators, afterLevel, toLevel) {
-            const accepted = await readHandovers(cupRead, generators, afterLevel);
-            return accepted.flatMap((h) =>
-                h.target?.address && h.level <= toLevel ? [h.target.address] : [],
-            );
         },
 
         admins: (generators, toLevel) => fetchWindowAdmins(generators, windowStartIso, toLevel),

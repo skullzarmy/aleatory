@@ -29,7 +29,6 @@ import {
     listGenerators,
     paced,
     readDocument,
-    readHandovers,
     readSealTimes,
     readStates,
     readStorageHistory,
@@ -380,9 +379,10 @@ async function main() {
     });
 
     await agrees("a generator nobody handed over has one administrator throughout", async () => {
-        const handed = new Set(
-            (await readHandovers(read, addresses)).map((h) => h.target?.address),
+        const accepted = await read<{ target?: { address?: string }; level: number }[]>(
+            `/v1/operations/transactions?target.in=${addresses.join(",")}&entrypoint=accept_admin&status=applied&limit=1000&select=target,level`,
         );
+        const handed = new Set(accepted?.map((h) => h.target?.address));
         const admins = await readWindowAdmins(read, addresses, {
             startIso: "2020-01-01T00:00:00Z",
             endIso: "2100-01-01T00:00:00Z",

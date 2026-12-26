@@ -53,7 +53,6 @@ class Season {
     private id = 1;
     readonly transactions: LedgerRow<CupRawTransaction>[] = [];
     readonly admins: AdminChange[];
-    readonly calls: { generator: string; entrypoint: string; level: number }[] = [];
     readonly offers: { id: number; market: string; hash: string; fees: number; buyer: string }[] =
         [];
     private readonly owners = new Map<string, { generator: string; id: string; owner: string }>();
@@ -101,7 +100,6 @@ class Season {
             const generator = this.pick(GENERATORS);
             const tokenId = String(this.owners.size);
             this.owners.set(tokenId, { generator, id: tokenId, owner: wallet });
-            this.calls.push({ generator, entrypoint: "mint", level: this.level });
             this.save({
                 wallet,
                 generator,
@@ -141,7 +139,6 @@ class Season {
         } else if (roll < 0.87) {
             const generator = this.pick(GENERATORS);
             this.admins.push({ generator, admin: wallet, level: this.level });
-            this.calls.push({ generator, entrypoint: "accept_admin", level: this.level });
         } else if (roll < 0.92) {
             this.entries.add(this.pick(GENERATORS));
         } else {
@@ -268,13 +265,6 @@ class SeasonSource implements CupLedgerSource {
         );
         const found = this.read("sales", rows, (t) => t.row.level ?? 0, after, to);
         return found.filter((t) => !saved.has(t.id));
-    }
-
-    async handedOver(...[generators, after, to]: Parameters<CupLedgerSource["handedOver"]>) {
-        const rows = this.season.calls.filter(
-            (c) => generators.includes(c.generator) && c.entrypoint === "accept_admin",
-        );
-        return this.read("calls", rows, (c) => c.level, after, to, 0).map((c) => c.generator);
     }
 
     async admins(generators: readonly string[], to: number) {
@@ -421,10 +411,10 @@ async function run() {
         source.reads = [];
         season.level += 20;
         await countFromLedger(source, season.field());
-        assert.deepEqual(source.reads.sort(), ["calls", "mints", "sales"]);
+        assert.deepEqual(source.reads.sort(), ["admins", "mints", "sales"]);
         source.reads = [];
         await countFromLedger(source, season.field());
-        assert.deepEqual(source.reads, []);
+        assert.deepEqual(source.reads, ["admins"]);
     });
 
     await test("a ledger that still holds saved transfers and their mark is read as it is", async () => {
@@ -574,7 +564,6 @@ function fakeTzkt(season: Season): typeof fetch {
                             .filter((a) => a.generator === generator)
                             // The first is who deployed it.
                             .slice(1)
-                            .filter((a) => a.level > Number(q.get("level.gt") ?? 0))
                             .map(({ admin, level }) => ({
                                 target: { address: generator },
                                 sender: { address: admin },
@@ -582,17 +571,6 @@ function fakeTzkt(season: Season): typeof fetch {
                                 timestamp: at(level),
                             })),
                     ),
-                );
-            }
-            if (called) {
-                return page(
-                    season.calls
-                        .filter((c) => called.includes(c.generator) && inRange(c.level))
-                        .map((c, id) => ({
-                            id,
-                            target: { address: c.generator },
-                            parameter: { entrypoint: c.entrypoint },
-                        })),
                 );
             }
             const calls = [

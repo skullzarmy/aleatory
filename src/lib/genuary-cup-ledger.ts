@@ -54,12 +54,6 @@ export interface CupLedgerSource {
         toLevel: number,
         saved: ReadonlySet<number>,
     ): Promise<LedgerRow<CupRawTransaction>[]>;
-    /** Generators whose admin role was accepted by somebody new. */
-    handedOver(
-        generators: readonly string[],
-        afterLevel: number,
-        toLevel: number,
-    ): Promise<string[]>;
     /** Every wallet that held each generator's admin role in the window, up to `toLevel`. */
     admins(generators: readonly string[], toLevel: number): Promise<Map<string, string[]>>;
 }
@@ -73,8 +67,6 @@ export interface CupField {
 
 interface ContractMark {
     readonly to: number;
-    /** On a generator, the wallets that held its admin role up to `to`. */
-    readonly admins?: readonly string[];
 }
 
 /** One saved hash of rows, with what this count adds to it. */
@@ -143,33 +135,19 @@ export async function countFromLedger(
         );
     };
 
-    const admins = new Map(
-        field.generators.map(({ address }) => [address, markOf("mints", address)?.admins ?? []]),
-    );
-    await pool(
-        stretches(
-            "mints",
-            field.generators.map((g) => g.address),
-        ),
-        async ({ afterLevel, part }) => {
-            await transactions.add(await source.mints(part, afterLevel, toLevel, transactions.ids));
-            const asked =
-                afterLevel === null ? part : await source.handedOver(part, afterLevel, toLevel);
-            if (asked.length > 0) {
-                const held = await source.admins(asked, toLevel);
-                for (const address of asked) admins.set(address, held.get(address) ?? []);
-            }
-            await hsetFields(
-                marksKey,
-                Object.fromEntries(
-                    part.map((address) => [
-                        `mints:${address}`,
-                        { to: toLevel, admins: admins.get(address) } satisfies ContractMark,
-                    ]),
-                ),
-            );
-        },
-    );
+    const setMarks = (kind: "mints" | "sales", read: readonly string[]) =>
+        hsetFields(
+            marksKey,
+            Object.fromEntries(
+                read.map((a) => [`${kind}:${a}`, { to: toLevel } satisfies ContractMark]),
+            ),
+        );
+
+    const addresses = field.generators.map((g) => g.address);
+    await pool(stretches("mints", addresses), async ({ afterLevel, part }) => {
+        await transactions.add(await source.mints(part, afterLevel, toLevel, transactions.ids));
+        await setMarks("mints", part);
+    });
 
     // A marketplace read once stays in the count when the router's history does not answer.
     const marketplaces = new Set([
@@ -178,14 +156,10 @@ export async function countFromLedger(
     ]);
     await pool(stretches("sales", marketplaces), async ({ afterLevel, part }) => {
         await transactions.add(await source.sales(part, afterLevel, toLevel, transactions.ids));
-        await hsetFields(
-            marksKey,
-            Object.fromEntries(
-                part.map((address) => [`sales:${address}`, { to: toLevel } satisfies ContractMark]),
-            ),
-        );
+        await setMarks("sales", part);
     });
 
+    const admins = await source.admins(addresses, toLevel);
     const generators = new Map(
         field.generators.map((g) => [
             g.address,

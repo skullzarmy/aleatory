@@ -82,18 +82,6 @@ export function readSealed(
         readonly stateLevelOf: (day: number) => Promise<number | null>;
     },
 ): Promise<SealedGenerator[]>;
-export function readHandovers(
-    get: TzktGet,
-    addresses: readonly string[],
-    afterLevel?: number | null,
-): Promise<
-    {
-        readonly target?: { readonly address?: string };
-        readonly sender?: { readonly address?: string };
-        readonly level: number;
-        readonly timestamp: string;
-    }[]
->;
 export function readWindowAdmins(
     get: TzktGet,
     addresses: readonly string[],

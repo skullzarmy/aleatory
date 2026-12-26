@@ -375,18 +375,6 @@ export async function readSealed(
 }
 
 /**
- * Every time somebody took over one of `addresses`, oldest first, after a block
- * when it is given. No other call moves the admin role.
- */
-export function readHandovers(get, addresses, afterLevel = null) {
-    const after = afterLevel === null ? "" : `&level.gt=${afterLevel}`;
-    return pages(
-        get,
-        `/v1/operations/transactions?target.in=${addresses.join(",")}&entrypoint=accept_admin&status=applied${after}&sort.asc=id&select=target,sender,level,timestamp`,
-    );
-}
-
-/**
  * Everyone who administered each generator from `startIso` to `endIso`, up to
  * block `level` when it is given. An artist who hands a piece over in the window
  * is still its artist.
@@ -400,7 +388,11 @@ export async function readWindowAdmins(get, addresses, { startIso, endIso, level
             get(
                 `/v1/contracts?address.in=${part.join(",")}&includeStorage=true&limit=${part.length}&select=${encodeURIComponent("address,storage.administrator as administrator")}`,
             ),
-            readHandovers(get, part),
+            // Oldest first. No other call moves the admin role.
+            pages(
+                get,
+                `/v1/operations/transactions?target.in=${part.join(",")}&entrypoint=accept_admin&status=applied&sort.asc=id&select=target,sender,level,timestamp`,
+            ),
         ]);
         const now = new Map(holders?.map((h) => [h.address, h.administrator]));
         await pool(part, async (address) => {
