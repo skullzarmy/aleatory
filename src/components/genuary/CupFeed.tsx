@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { ArrowUp, Pause, Play, Trophy } from "lucide-react";
 import { Avatar } from "@/components/account/Avatar";
 import { AutoList } from "@/components/feed/AutoGrid";
@@ -19,17 +19,12 @@ const FOCUS =
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 /** What the collect did to the board, after the collector's name. */
-function moveText(item: CupFeedItem): ReactNode {
+function moveText(item: CupFeedItem): string {
     if (item.tookLead) return "took the lead!";
     const place = ordinal(item.rankAfter);
     if (item.rankBefore === null) return `joined the race at ${place}`;
     if (item.rankAfter < item.rankBefore) return `stole ${place} place`;
-    return (
-        <>
-            spent {formatTezFixed(item.totalMutez)}
-            <sub>&nbsp;XTZ</sub>
-        </>
-    );
+    return `spent ${formatTezFixed(item.totalMutez)} XTZ`;
 }
 
 /** The place at a glance. The sentence beside it says the same in words. */
@@ -79,13 +74,8 @@ function FeedRow({ item }: { item: CupFeedItem }) {
                         {item.generatorName} #{Number(item.tokenId) + 1}
                     </Link>
                     {/* A row that led with the amount has said it. */}
-                    {(lead || item.rankBefore === null || item.rankAfter < item.rankBefore) && (
-                        <>
-                            {" "}
-                            for {formatTezFixed(item.totalMutez)}
-                            <sub>&nbsp;XTZ</sub>
-                        </>
-                    )}
+                    {(lead || item.rankBefore === null || item.rankAfter < item.rankBefore) &&
+                        ` for ${formatTezFixed(item.totalMutez)} XTZ`}
                 </p>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-0.5">
@@ -143,7 +133,6 @@ export function CupFeed({
                     className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
                 >
                     The race for {CUP_PRIZE}
-                    <sub>&nbsp;XTZ</sub>
                 </h2>
                 {live && (
                     <button

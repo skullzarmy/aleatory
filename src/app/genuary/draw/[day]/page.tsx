@@ -143,8 +143,7 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                                 </div>
                                 {result.prizeTez !== undefined && (
                                     <p className="text-sm font-semibold text-foreground">
-                                        Prize: {result.prizeTez}
-                                        <sub>&nbsp;XTZ</sub>
+                                        Prize: {result.prizeTez} XTZ
                                     </p>
                                 )}
                                 {result.winnerGenerator && (
@@ -176,8 +175,7 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                                             )
                                         </p>
                                         <p className="mt-1 text-xs text-muted-foreground">
-                                            {result.forfeit.amountTez}
-                                            <sub>&nbsp;XTZ</sub> moved to{" "}
+                                            {result.forfeit.amountTez} XTZ moved to{" "}
                                             {result.forfeit.destination.kind === "day"
                                                 ? `Day ${result.forfeit.destination.day}`
                                                 : "the grand prize"}

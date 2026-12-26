@@ -131,8 +131,8 @@ export default async function GenuaryCupPage() {
                 </div>
                 <p className="max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
                     The collector who spends the most tez on Genuary 2027 art on Aleatory from{" "}
-                    {dates.startDate} through {dates.lastDayDate} wins 400<sub>&nbsp;XTZ</sub>.
-                    Sponsored by FAFOlab, run by Aleatory.
+                    {dates.startDate} through {dates.lastDayDate} wins 400 XTZ. Sponsored by
+                    FAFOlab, run by Aleatory.
                 </p>
 
                 {statusLine && (

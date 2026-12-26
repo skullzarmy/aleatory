@@ -110,7 +110,7 @@ export default function Image() {
                             letterSpacing: -0.5,
                         }}
                     >
-                        {`${GENUARY.prizes.totalPool} XTZ in prizes`}
+                        {`${GENUARY.prizes.totalPool} in prizes`}
                     </div>
 
                     <div style={{ display: "flex", gap: 14, marginTop: 8 }}>

@@ -93,16 +93,16 @@ function readThemeVars(varName: string): { light: string; dark: string } {
 
 console.log("\nGenuary 2027\n");
 
-test("prize amounts are figures in XTZ, biggest first", () => {
-    assert.equal(GENUARY.prizes.totalPool, "3,400");
-    assert.equal(GENUARY.prizes.creatorPool, "3,000");
-    assert.equal(GENUARY.prizes.cupPool, "400");
+test("prize amounts are said in tez, biggest first", () => {
+    assert.equal(GENUARY.prizes.totalPool, "3,400 XTZ");
+    assert.equal(GENUARY.prizes.creatorPool, "3,000 XTZ");
+    assert.equal(GENUARY.prizes.cupPool, "400 XTZ");
     assert.deepEqual(
         GENUARY.prizes.tiers.map((t) => [t.id, t.amount]),
         [
-            ["grand", "1,000"],
-            ["weekly", "250"],
-            ["daily", "31"],
+            ["grand", "1,000 XTZ"],
+            ["weekly", "250 XTZ"],
+            ["daily", "31 XTZ"],
         ],
     );
     assert.deepEqual(

@@ -6,7 +6,6 @@
  * Run: npx tsx src/lib/genuary-cup-play.test.ts
  */
 import assert from "node:assert/strict";
-import { renderToStaticMarkup } from "react-dom/server";
 import {
     computeCollectorsCup,
     type CupConsoleInputs,
@@ -73,15 +72,7 @@ function effect(
     });
 }
 
-/** A line as it reads out loud. */
-const said = (cup: CupLine | null) =>
-    cup &&
-    [cup.line, cup.under]
-        .filter(Boolean)
-        .map((part) => renderToStaticMarkup(part).replace(/<[^>]+>/g, ""))
-        .join(" ")
-        .replaceAll("&#x27;", "'")
-        .replaceAll("\u00a0", " ");
+const said = (cup: CupLine | null) => cup && [cup.line, cup.under].filter(Boolean).join(" ");
 const preview = (e: CupMintEffect | null) => said(e && cupPreviewLine(e));
 const settled = (e: CupMintEffect | null) => said(e && cupSettledLine(e));
 
@@ -116,24 +107,24 @@ test("climbing, joining and holding each say what the mint does", () => {
     const board = [mint(BOB, 20), mint(CAROL, 10), mint(ALICE, 1), mint(ADMIN, 5)];
     const climb = effect(board, mint(ALICE, 6));
     assert.equal(preview(climb), "Mint this and steal 3rd place!");
-    assert.equal(settled(climb), "You just stole 3rd place! 3.01 XTZ more and 2nd is yours.");
+    assert.equal(settled(climb), "You just stole 3rd place! 3.01 more XTZ and 2nd is yours.");
     const hold = effect(board, mint(ALICE, 1));
-    assert.equal(preview(hold), "4.01 XTZ more steals 3rd place!");
-    assert.equal(settled(hold), "You're in the race at 4th! 3.01 XTZ more and 3rd is yours.");
+    assert.equal(preview(hold), "4.01 more XTZ steals 3rd place!");
+    assert.equal(settled(hold), "You're in the race at 4th! 3.01 more XTZ and 3rd is yours.");
     const newcomer = "tz1KqTpEZ7Yob7QbPE4Hy4Wo8fHG8LhKxZSx";
     for (const wallet of [newcomer, ""]) {
         const joins = effect(board, mint(wallet, 3));
         assert.equal(preview(joins), "Mint this and you're in the race at 4th!");
-        assert.equal(settled(joins), "You're in the race at 4th! 2.01 XTZ more and 3rd is yours.");
+        assert.equal(settled(joins), "You're in the race at 4th! 2.01 more XTZ and 3rd is yours.");
     }
 });
 
 test("the amount that takes the next place really takes it, from a tie as well", () => {
-    const amount = (text: string | null) => Number(text?.match(/([\d.]+) XTZ more/)?.[1]);
+    const amount = (text: string | null) => Number(text?.match(/([\d.]+) more XTZ/)?.[1]);
     const board = [mint(BOB, 5)];
     const tied = effect(board, mint(ALICE, 5));
     assert.equal(tied?.counts && tied.after.rank, 2);
-    assert.equal(settled(tied), "You're in the race at 2nd! 0.01 XTZ more and 1st is yours.");
+    assert.equal(settled(tied), "You're in the race at 2nd! 0.01 more XTZ and 1st is yours.");
     for (const spent of [5, 4.995, 4.994999, 4.46, 1]) {
         const first = mint(ALICE, spent);
         const after = amount(settled(effect(board, first)));

@@ -111,7 +111,6 @@ export interface GenuaryPrizeTier {
     readonly id: "daily" | "weekly" | "grand";
     readonly label: string;
     readonly summary: string;
-    /** In XTZ. */
     readonly amount: string;
 }
 
@@ -145,8 +144,6 @@ export interface GenuaryStep {
 export interface GenuaryFaqItem {
     readonly id: string;
     readonly question: string;
-    /** An amount of XTZ that opens the answer. */
-    readonly xtz?: string;
     readonly answer: string;
     readonly link?: { readonly label: string; readonly href: string; readonly external?: boolean };
 }
@@ -258,10 +255,10 @@ export const GENUARY = {
     },
 
     prizes: {
-        // In XTZ. The total is the creator prizes plus the Collector's Cup.
-        totalPool: "3,400",
-        creatorPool: "3,000",
-        cupPool: "400",
+        // Creator prizes plus the Collector's Cup.
+        totalPool: "3,400 XTZ",
+        creatorPool: "3,000 XTZ",
+        cupPool: "400 XTZ",
         // Set when the public payout wallet address is finalized.
         payoutWallet: "",
         weeks: [
@@ -274,19 +271,19 @@ export const GENUARY = {
         tiers: [
             {
                 id: "grand",
-                amount: GENUARY_GRAND_PRIZE_TEZ.toLocaleString("en-US"),
+                amount: `${GENUARY_GRAND_PRIZE_TEZ.toLocaleString("en-US")} XTZ`,
                 label: "Grand prize",
                 summary: "The best piece of the whole month.",
             },
             {
                 id: "weekly",
-                amount: `${GENUARY_WEEKLY_PRIZE_TEZ}`,
+                amount: `${GENUARY_WEEKLY_PRIZE_TEZ} XTZ`,
                 label: "Every week",
                 summary: "The jury picks a favorite, four weeks running.",
             },
             {
                 id: "daily",
-                amount: `${GENUARY_DAILY_PRIZE_TEZ}`,
+                amount: `${GENUARY_DAILY_PRIZE_TEZ} XTZ`,
                 label: "Every day",
                 summary: `One entry wins at random, all ${GENUARY_DAYS} days.`,
             },
@@ -404,8 +401,7 @@ export const GENUARY = {
             {
                 id: "cost",
                 question: "How much does publishing cost?",
-                xtz: `About ${PUBLISH_COST.min} to ${PUBLISH_COST.max}`,
-                answer: "in Tezos storage burn for a typical 2 to 10 KB sketch, paid once when you publish. Studio shows the exact amount before you sign. Whatever you make stays on chain, rendering, for as long as Tezos does.",
+                answer: `About ${PUBLISH_COST.min} to ${PUBLISH_COST.max} XTZ in Tezos storage burn for a typical 2 to 10 KB sketch, paid once when you publish. Studio shows the exact amount before you sign. Whatever you make stays on chain, rendering, for as long as Tezos does.`,
             },
             {
                 id: "every-day",

@@ -35,7 +35,6 @@ export function CollectorsCupBand({
                         className={`mt-2 block pb-1.5 text-[min(4.5rem,15cqw)] font-bold leading-none tracking-[-0.03em] lg:text-[min(4.5rem,24cqw)] ${GOLD}`}
                     >
                         {CUP_PRIZE}
-                        <sub>&nbsp;XTZ</sub>
                     </span>
                 </h3>
                 <p className="mt-4 text-balance text-xl font-bold leading-tight sm:text-2xl">
@@ -68,8 +67,7 @@ export function CollectorsCupBand({
                                     {nameMap.get(row.wallet) || shortAddress(row.wallet)}
                                 </span>
                                 <span className="shrink-0 tabular-nums">
-                                    {formatTezFixed(Number(row.totalMutez))}
-                                    <sub>&nbsp;XTZ</sub>
+                                    {formatTezFixed(Number(row.totalMutez))} XTZ
                                 </span>
                             </li>
                         ))}

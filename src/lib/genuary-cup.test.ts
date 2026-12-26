@@ -1192,15 +1192,13 @@ async function run() {
         // Hero pill gating
         const heroHidden = renderToStaticMarkup(createElement(GenuaryHero, { showCup: false }));
         assert.equal(
-            heroHidden.includes("Collectors: win 400<sub>\u00a0XTZ</sub> in the Collector"),
+            heroHidden.includes("Collectors: win 400 XTZ in the Collector"),
             false,
             "hero pill must stay hidden when showCup is false",
         );
         const heroShown = renderToStaticMarkup(createElement(GenuaryHero, { showCup: true }));
         assert.ok(
-            heroShown.includes(
-                "Collectors: win 400<sub>\u00a0XTZ</sub> in the Collector&#x27;s Cup",
-            ),
+            heroShown.includes("Collectors: win 400 XTZ in the Collector&#x27;s Cup"),
             "hero pill must render exact copy when showCup is true",
         );
         assert.ok(heroShown.includes('href="#collectors-cup"'));
@@ -1260,7 +1258,7 @@ async function run() {
         );
         assert.ok(bandEmpty.includes('id="collectors-cup"'));
         assert.ok(bandEmpty.includes("Collector&#x27;s Cup"));
-        assert.ok(bandEmpty.includes("400<sub>\u00a0XTZ</sub>"));
+        assert.ok(bandEmpty.includes("400 XTZ"));
         assert.ok(bandEmpty.includes("6 days left"));
         assert.ok(bandEmpty.includes("Biggest collector takes it all!"));
         assert.ok(bandEmpty.includes("Get in the race"));
@@ -1306,11 +1304,11 @@ async function run() {
             renderToStaticMarkup(createElement(PrizesSection, { live, cup }));
         const both = prizes(true, createElement("i", null, "the Cup"));
         const order = [
-            "3,400<sub>\u00a0XTZ</sub> in prizes",
-            "3,000<sub>\u00a0XTZ</sub>",
-            "1,000<sub>\u00a0XTZ</sub>",
-            "250<sub>\u00a0XTZ</sub>",
-            "31<sub>\u00a0XTZ</sub>",
+            "3,400 XTZ in prizes",
+            "3,000 XTZ",
+            "1,000 XTZ",
+            "250 XTZ",
+            "31 XTZ",
             "Make today&#x27;s piece",
             "the Cup",
             "also earn a permanent badge",
@@ -1324,7 +1322,7 @@ async function run() {
         );
         assert.match(prizes(false), /href="#how-to-enter"[^>]*>How to enter/);
         const artistsOnly = prizes(true);
-        assert.ok(artistsOnly.includes("3,000<sub>\u00a0XTZ</sub> in prizes"));
+        assert.ok(artistsOnly.includes("3,000 XTZ in prizes"));
         assert.equal(/Cup|FAFOlab/.test(artistsOnly), false);
 
         // /genuary/cup metadata description
@@ -1366,9 +1364,9 @@ async function run() {
         assert.ok(liveEmpty.includes('href="/genuary/cup"'));
         assert.ok(liveEmpty.includes("See the race"));
         const artists = [
-            "3,000<sub>\u00a0XTZ</sub>",
+            "3,000 XTZ",
             "for artists. 36 chances to win!",
-            "31<sub>\u00a0XTZ</sub> every day, 250 every week, and 1,000 for the best of the month.",
+            "31 XTZ every day, 250 every week, and 1,000 for the best of the month.",
             'href="#prizes"',
         ];
         for (const text of artists) {
@@ -1379,7 +1377,7 @@ async function run() {
         // With the Cup hidden, the artists' half stands alone.
         const noCup = renderToStaticMarkup(createElement(PrizeBand, { cup: null }));
         for (const text of artists) assert.ok(noCup.includes(text), text);
-        assert.equal(noCup.includes("400<sub>\u00a0XTZ</sub>"), false);
+        assert.equal(noCup.includes("400 XTZ"), false);
         assert.equal(noCup.includes("/genuary/cup"), false);
 
         // 2. Live leading state (resolved .tez name and short-address fallback)
@@ -1415,18 +1413,14 @@ async function run() {
                 },
             }),
         );
-        assert.ok(liveNamed.includes("alice.tez is winning with 42.15<sub>\u00a0XTZ</sub>."));
+        assert.ok(liveNamed.includes("alice.tez is winning with 42.15 XTZ."));
 
         const liveShort = renderToStaticMarkup(
             createElement(PrizeBand, {
                 cup: { count: liveCount, nameMap: new Map(), unread: false },
             }),
         );
-        assert.ok(
-            liveShort.includes(
-                `${shortAddress(W_ALICE)} is winning with 42.15<sub>\u00a0XTZ</sub>.`,
-            ),
-        );
+        assert.ok(liveShort.includes(`${shortAddress(W_ALICE)} is winning with 42.15 XTZ.`));
 
         // 3. Closing phase with finalized winner
         const finalRec: CupFinalResult = {
@@ -1458,9 +1452,7 @@ async function run() {
             }),
         );
         assert.ok(
-            waiting.includes(
-                "alice.tez finished on top with 42.15<sub>\u00a0XTZ</sub>. Final count February 8.",
-            ),
+            waiting.includes("alice.tez finished on top with 42.15 XTZ. Final count February 8."),
         );
 
         // 4. An empty board nobody could read is no invitation.
