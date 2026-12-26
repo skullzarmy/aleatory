@@ -300,6 +300,7 @@ export async function pinCard(claim: Claim, creator: string): Promise<string> {
     ]);
     const uri = await pinJson(
         buildCardDocument({
+            name: card.name,
             ...cardTally(card),
             artifactUri,
             imageUri,

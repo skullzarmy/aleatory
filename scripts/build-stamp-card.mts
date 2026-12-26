@@ -51,9 +51,8 @@ writeFileSync(join(root, "contract/stamp-card.html"), html);
 console.log(`contract/stamp-card.html, ${Buffer.byteLength(html).toLocaleString()} bytes`);
 
 const picture = await sharp(
-    Buffer.from(renderCard({ wallet: "", stamps: earnedStamps(sampleStampCard()) })),
+    Buffer.from(renderCard({ wallet: "", name: "", stamps: earnedStamps(sampleStampCard()) })),
 )
-    .resize(1000, 1000)
     .png({ palette: true })
     .toFile(join(root, "public/genuary/stamp-cards.png"));
 console.log(`public/genuary/stamp-cards.png, ${picture.size.toLocaleString()} bytes`);

@@ -13,6 +13,7 @@ import { ReadFailed } from "@/components/ReadFailed";
 import { ShareButtons } from "@/components/ShareButtons";
 import { BRAND, siteUrl } from "@/lib/config";
 import { getGenuaryClockState } from "@/lib/genuary";
+import { cardName } from "@/lib/genuary-card-art";
 import { writeCardRecord } from "@/lib/genuary-card-record";
 import { claimState } from "@/lib/genuary-claim-desk";
 import type { ClaimState } from "@/lib/genuary-claim-state";
@@ -125,6 +126,7 @@ export default async function StampCardPage({ params }: { params: Params }) {
                     <ClaimCard
                         wallet={address}
                         name={label}
+                        suggested={(name?.endsWith(".tez") && cardName(name)) || ""}
                         contract={STAMP_CARD_CONTRACT}
                         needed={STAMPS_TO_CLAIM}
                         record={writeCardRecord(card)}

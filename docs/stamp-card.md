@@ -3,14 +3,15 @@
 Everybody who takes part in Genuary 2027 has a stamp card on
 `/genuary/stamps`. From February 1, 2027 at 00:00 UTC, a card with seven stamps
 or more can be claimed as a token: one per wallet, sent to the wallet that
-earned it, minted by us. The owner presses one button and signs nothing.
+earned it, minted by us. The owner puts a name on it, sees it on the card, and
+signs a message that costs nothing.
 
 Three parts do it, and the chain settles any disagreement between them.
 
 | | |
 |---|---|
 | `contract/stamp_card.py` | The FA2 contract that holds the cards. |
-| `src/lib/genuary-claim-desk.ts` | The site: works out a card from the chain when somebody presses claim, and puts it in line. |
+| `src/lib/genuary-claim-desk.ts` | The site: checks the owner's signature, works out the card from the chain, and puts it in line. |
 | `provider/claims.mts` | The minter: takes the line and mints, inside the provider daemon, signing as its agent. |
 
 ## What a card holds
@@ -18,13 +19,15 @@ Three parts do it, and the chain settles any disagreement between them.
 Each token carries its whole record, so a card can be redrawn from the contract
 alone.
 
-- `aleatory:stamps` in the token's metadata is the record: the wallet, then every
-  stamp with its day, its kind and the hash that decides its drawing. The bytes
+- `aleatory:stamps` in the token's metadata is the record: the wallet, the name its
+  owner put on it, then every stamp with its day, its kind and the hash that decides
+  its drawing. The bytes
   are laid out at the top of `src/lib/genuary-card-art.ts`.
 - `code` in the contract's storage is the program that draws it, one HTML file
   with no dependency. Save it, and open it with a record in hex after a `#`.
 - The token's metadata document on IPFS has the same drawing as an SVG and a
-  PNG, which is what wallets and marketplaces show. Its description counts the
+  PNG, which is what wallets and marketplaces show. It is called "skllz's Genuary
+  Stamp Card", or "Genuary 2027 Stamp Card" with no name on it. Its description counts the
   card's days and gold stamps, `externalUri` is the card's own page, and
   `creators` is the contract's administrator, the wallet that stands for Aleatory.
 
@@ -88,13 +91,34 @@ wallet that entered by email waits for the Day 31 draw, which is what puts that
 stamp on. One case is left: a wallet whose only emailed entry is Day 31's,
 claimed before that draw is run, gets its card without that stamp.
 
-**A claim is fixed when it is made.** An entry blocked before the claim is off the
-card. One blocked after it stays on that card. Jurors and wallets that are
-ineligible for prizes can claim: a card is a record of taking part.
+**The card explains itself.** Its face says whose it is, how many of the 31 days are
+on it, and what each kind of stamp means, with the count beside it. Collected counts
+every collected stamp, and "on the day" says how many of those are gold.
 
-**Anybody can press for anybody.** The request names a wallet and nothing else. The
-card is worked out from the chain, it can only go to the wallet that earned it,
-and it can only go once, so there is nothing for a signature to protect.
+**A name is up to 24 letters, numbers, spaces and `. - '`.** `cardName` in
+`src/lib/genuary-card-art.ts` is the rule. The site's form, its server, the record
+and the program on chain all hold to it, and a name is drawn as strokes, so no text
+of anybody's reaches the SVG. The form starts with the wallet's .tez name when a card
+can carry it, and goes back to that when it is left empty.
+
+**A claim is fixed when it is made.** Its name and its stamps stay as they were. An
+entry blocked before the claim is off the card. One blocked after it stays on that
+card. Jurors and wallets that are ineligible for prizes can claim: a card is a record
+of taking part.
+
+**Only its owner can claim a card.** The card carries the name for good, so the
+wallet signs for it, with no operation and no cost. The message names the card, the
+wallet and the contract, with the time it was signed:
+
+```
+Tezos Signed Message: aleatory.art 2027-02-01T09:00:00.000Z Put "skllz" on my Genuary 2027 stamp card and send it to tz1…. Card contract: KT1…
+```
+
+It is signed as packed text, which starts with `05` and so can never be read as an
+operation. The server builds the message again from the claim it was sent and checks
+the signature against the wallet's own key. A signature is good for a day, for a card
+that has to wait for the last draw, and sending one twice changes nothing: the first
+claim stands. The stamps are worked out from the chain, whatever the request says.
 
 **Every step can be taken twice.** The claim is written if none is there. The
 minter asks the chain before it sends, sends up to ten cards in one operation, and

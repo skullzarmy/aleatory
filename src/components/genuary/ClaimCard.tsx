@@ -1,11 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { useLive } from "@/components/LiveRefresh";
 import { useWallet } from "@/context/WalletContext";
 import { NETWORK, OBJKT_URL, TZKT_UI } from "@/lib/config";
-import { cardTally, readCardRecord, renderCard, type ClaimedCard } from "@/lib/genuary-card-art";
+import {
+    cardName,
+    cardTally,
+    cardTitle,
+    NAME_RULE,
+    readCardRecord,
+    renderCard,
+    type ClaimedCard,
+} from "@/lib/genuary-card-art";
+import { claimMessage, type SignedName } from "@/lib/genuary-claim-message";
 import type { ClaimState } from "@/lib/genuary-claim-state";
 import { StampArt } from "./StampArt";
 import { StampsNeeded } from "./StampsNeeded";
@@ -39,13 +48,14 @@ function Every({ seconds, run }: { seconds: number; run: () => void }) {
 }
 
 /**
- * The end of the month: the finished card, the press that claims it, and the
- * way it takes to the wallet. Anybody's visit shows where a card stands, and
- * only its owner is offered the button.
+ * The end of the month: the finished card, the name its owner puts on it, and
+ * the way it takes to the wallet. Anybody's visit shows where a card stands, and
+ * only its owner is offered the claim.
  */
 export function ClaimCard({
     wallet,
     name,
+    suggested,
     contract,
     needed,
     record,
@@ -53,7 +63,10 @@ export function ClaimCard({
     share,
 }: {
     wallet: string;
+    /** Who the card belongs to, for everybody else. */
     name: string;
+    /** The wallet's .tez name if a card can carry it, or empty. */
+    suggested: string;
     contract: string;
     /** Stamps a claim takes. */
     needed: number;
@@ -63,13 +76,19 @@ export function ClaimCard({
     /** Offered to the owner once the card is theirs. */
     share: React.ReactNode;
 }) {
-    const { address, connect, restoring } = useWallet();
+    const { address, connect, restoring, signMessage } = useWallet();
     const [heard, setHeard] = useState<ClaimState>(claim);
-    const [pressing, setPressing] = useState(false);
+    const [busy, setBusy] = useState<"signing" | "claiming" | null>(null);
     const [asked, setAsked] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [celebrate, setCelebrate] = useState(false);
     const [waited, setWaited] = useState(0);
+    const [typed, setTyped] = useState(suggested);
+    /** The last thing typed that a card can carry, which is what the picture shows. */
+    const [chosen, setChosen] = useState(suggested);
+    const field = useRef<HTMLInputElement>(null);
+    /** What the wallet signed, for as long as the site has not taken the claim. */
+    const signed = useRef<SignedName | null>(null);
     const status = useRef<HTMLDivElement>(null);
     const pressed = useRef(false);
 
@@ -83,16 +102,20 @@ export function ClaimCard({
         setHeard((last) => (stepOf(next) >= stepOf(last) ? next : last));
     }, []);
 
-    const press = useCallback(async () => {
-        setPressing(true);
+    const send = useCallback(async () => {
+        setBusy("claiming");
         setError(null);
         try {
             const res = await fetch("/api/genuary/claims", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ wallet }),
+                body: JSON.stringify({ wallet, ...signed.current }),
             });
             const body = (await res.json()) as ClaimState & { error?: string };
+            if (res.status === 401) {
+                signed.current = null;
+                setHeard({ state: "none" });
+            }
             if (!res.ok) throw new Error(body.error);
             hear(body);
             pressed.current = true;
@@ -100,9 +123,36 @@ export function ClaimCard({
             const said = e instanceof Error && !(e instanceof TypeError) ? e.message : "";
             setError(said || "Something went wrong. Try again.");
         } finally {
-            setPressing(false);
+            setBusy(null);
         }
     }, [wallet, hear]);
+
+    const press = async () => {
+        if (cardName(typed) === null) {
+            field.current?.focus();
+            return;
+        }
+        if (signed.current?.name !== chosen) {
+            setBusy("signing");
+            setError(null);
+            try {
+                const signedAt = new Date().toISOString();
+                const { address: signer, ...proof } = await signMessage(
+                    claimMessage({ wallet, name: chosen, contract, signedAt }),
+                );
+                // Another account answered, and the page is already saying so.
+                if (signer !== wallet) return;
+                signed.current = { name: chosen, signedAt, ...proof };
+            } catch (e) {
+                console.warn("[claim] nothing was signed:", e);
+                setError("Nothing was claimed. Press Claim my card to try again.");
+                return;
+            } finally {
+                setBusy(null);
+            }
+        }
+        await send();
+    };
 
     const look = useCallback(async () => {
         try {
@@ -113,12 +163,12 @@ export function ClaimCard({
         }
     }, [wallet, hear]);
 
-    // Connecting from here is asking for the card, so the one press does both.
+    // Connecting from here is asking for the card, so the next thing to do has the focus.
     useEffect(() => {
         if (!asked) return;
         setAsked(false);
-        if (address === wallet) void press();
-    }, [asked, address, wallet, press]);
+        if (address === wallet) field.current?.focus();
+    }, [asked, address, wallet]);
 
     // The button that was pressed is gone, so the focus moves to what replaced it.
     useEffect(() => {
@@ -141,14 +191,16 @@ export function ClaimCard({
         return () => window.clearInterval(timer);
     }, [waiting]);
 
-    const drawn = "stamps" in now ? now.stamps : record;
-    const card = useMemo(() => readCardRecord(drawn), [drawn]);
+    const claimed = "stamps" in now ? now.stamps : null;
+    const put = useDeferredValue(mine ? chosen : "");
+    const card = useMemo(
+        () => (claimed ? readCardRecord(claimed) : { ...readCardRecord(record), name: put }),
+        [claimed, record, put],
+    );
     const tokenNumber = now.state === "minted" ? Number(now.tokenId) + 1 : null;
 
     const almost = now.state === "settling" || now.state === "draw";
-    let heading = mine
-        ? "You made it through Genuary. Claim your card."
-        : `${name}'s card is ready to claim`;
+    let heading = mine ? "Put your name on it!" : `${name}'s card is ready to claim`;
     if (now.state === "minted") {
         // A card can be sold on, so somebody else's page says who claimed it.
         heading = mine
@@ -160,21 +212,14 @@ export function ClaimCard({
     else if (almost) heading = "Almost there";
 
     const offered = step < 0 && now.state !== "short";
+    const naming = offered && mine && !almost;
 
     return (
         <section
             aria-labelledby="claim-heading"
-            className="relative grid gap-7 overflow-hidden rounded-2xl border border-white/20 bg-[#15171b] bg-[radial-gradient(38rem_30rem_at_50%_78%,#7a2c1a,transparent)] p-5 text-white sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:items-center lg:gap-12 lg:bg-[radial-gradient(44rem_34rem_at_76%_50%,#7a2c1a,transparent)] lg:p-12"
+            className="relative grid gap-7 overflow-hidden rounded-2xl border border-white/20 bg-[#15171b] bg-[radial-gradient(38rem_30rem_at_50%_78%,#7a2c1a,transparent)] p-5 text-white sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:items-center lg:gap-x-12 lg:gap-y-5 lg:bg-[radial-gradient(44rem_34rem_at_76%_50%,#7a2c1a,transparent)] lg:p-12"
         >
-            <Picture
-                card={card}
-                name={name}
-                working={waiting}
-                landed={celebrate}
-                resting={now.state === "minted"}
-            />
-
-            <div className="order-first min-w-0 space-y-5">
+            <div className="min-w-0 space-y-5 lg:self-end">
                 <h2
                     id="claim-heading"
                     className="text-balance text-3xl font-bold tracking-tight sm:text-4xl lg:text-5xl lg:leading-[1.08]"
@@ -189,7 +234,18 @@ export function ClaimCard({
                             : `${card.stamps.length} stamps from ${name}'s Genuary, all in one NFT.`}
                     </p>
                 )}
+            </div>
 
+            {/* Between the two on a phone, so the name goes on in sight of whoever types it. */}
+            <Picture
+                card={card}
+                owner={name}
+                working={waiting}
+                landed={celebrate}
+                resting={naming || now.state === "minted"}
+            />
+
+            <div className="min-w-0 space-y-5 lg:self-start">
                 {step >= 0 && (
                     <ol className="flex max-w-md items-start">
                         {STEPS.map((label, i) => {
@@ -242,14 +298,30 @@ export function ClaimCard({
                     />
                 </div>
 
-                {offered && (mine || !almost) && (
-                    <Action
-                        mine={mine}
+                {naming && (
+                    <NameForm
+                        field={field}
+                        typed={typed}
+                        suggested={suggested}
+                        busy={busy}
+                        onType={(next) => {
+                            setTyped(next);
+                            const name = cardName(next);
+                            // Left empty, the card carries the name the wallet goes by.
+                            if (name !== null) setChosen(name || suggested);
+                        }}
+                        onSubmit={() => void press()}
+                    />
+                )}
+                {again && (
+                    <button type="button" disabled className={PRIMARY}>
+                        Almost ready…
+                    </button>
+                )}
+                {offered && !mine && !almost && (
+                    <Visitor
                         connected={Boolean(address)}
                         name={name}
-                        busy={pressing}
-                        retrying={again !== null}
-                        onPress={() => void press()}
                         restoring={restoring}
                         onConnect={() => void connect().then(() => setAsked(true))}
                     />
@@ -294,7 +366,7 @@ export function ClaimCard({
                     run={() => void look()}
                 />
             )}
-            {again && !pressing && <Every seconds={AGAIN[again]} run={() => void press()} />}
+            {again && !busy && <Every seconds={AGAIN[again]} run={() => void send()} />}
         </section>
     );
 }
@@ -368,33 +440,89 @@ function Status({
     }
 }
 
-function Action({
-    mine,
+/** The name that goes on the card, and the press that signs for it and claims. */
+function NameForm({
+    field,
+    typed,
+    suggested,
+    busy,
+    onType,
+    onSubmit,
+}: {
+    field: React.RefObject<HTMLInputElement | null>;
+    typed: string;
+    suggested: string;
+    busy: "signing" | "claiming" | null;
+    onType: (typed: string) => void;
+    onSubmit: () => void;
+}) {
+    const id = useId();
+    const wrong = cardName(typed) === null;
+    return (
+        <form
+            className="max-w-xl space-y-5"
+            onSubmit={(e) => {
+                e.preventDefault();
+                onSubmit();
+            }}
+        >
+            <div className="space-y-2">
+                <label htmlFor={id} className="block text-base font-semibold text-white">
+                    Name on your card
+                </label>
+                <input
+                    ref={field}
+                    id={id}
+                    type="text"
+                    value={typed}
+                    onChange={(e) => onType(e.target.value)}
+                    placeholder={suggested}
+                    readOnly={busy !== null}
+                    autoComplete="nickname"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    enterKeyHint="go"
+                    aria-invalid={wrong}
+                    aria-describedby={`${wrong ? `${id}-wrong ` : ""}${id}-hint`}
+                    className={`block min-h-[52px] w-full rounded-md border bg-[#0d0e11] px-4 text-lg text-white placeholder:text-[#9aa2b1] ${wrong ? "border-[#ffb7a4]" : "border-white/60"} ${FOCUS}`}
+                />
+                {wrong && (
+                    <p
+                        id={`${id}-wrong`}
+                        role="alert"
+                        className="text-base font-semibold text-[#ffb7a4]"
+                    >
+                        {NAME_RULE}
+                    </p>
+                )}
+                <p id={`${id}-hint`} className="text-pretty text-sm text-[#d5d9e2]">
+                    This goes on your NFT for good, so make it the one you want.
+                </p>
+            </div>
+            <button type="submit" disabled={busy !== null} className={PRIMARY}>
+                {busy === "signing"
+                    ? "Sign in your wallet…"
+                    : busy === "claiming"
+                      ? "Claiming…"
+                      : "Claim my card"}
+            </button>
+        </form>
+    );
+}
+
+/** What somebody sees who is not connected as the card's owner. */
+function Visitor({
     connected,
     name,
-    busy,
-    retrying,
     restoring,
-    onPress,
     onConnect,
 }: {
-    mine: boolean;
     connected: boolean;
     name: string;
-    busy: boolean;
-    retrying: boolean;
     /** Which wallet is here is not known yet, so the space is kept and nothing is said. */
     restoring: boolean;
-    onPress: () => void;
     onConnect: () => void;
 }) {
-    if (mine) {
-        return (
-            <button type="button" onClick={onPress} disabled={busy || retrying} className={PRIMARY}>
-                {busy ? "Claiming…" : retrying ? "Almost ready…" : "Claim my card"}
-            </button>
-        );
-    }
     if (connected) {
         return (
             <p className="text-base font-semibold text-white">
@@ -423,13 +551,14 @@ const BURST = Array.from({ length: 14 }, (_, i) => {
 /** The card as it will be on its token. It lands with its own stamps flying off it. */
 function Picture({
     card,
-    name,
+    owner,
     working,
     landed,
     resting,
 }: {
     card: ClaimedCard;
-    name: string;
+    /** Whose it is, for a card with no name on it. */
+    owner: string;
     working: boolean;
     landed: boolean;
     resting: boolean;
@@ -442,7 +571,7 @@ function Picture({
     const { days, made, collected, gold } = cardTally(card);
 
     return (
-        <div className="relative mx-auto w-full max-w-[19rem] [container-type:inline-size] sm:max-w-md lg:max-w-lg">
+        <div className="relative mx-auto w-full max-w-md [container-type:inline-size] lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:max-w-lg">
             {landed && (
                 <div aria-hidden className="pointer-events-none absolute inset-0">
                     {BURST.map(({ x, y, turn }, i) => {
@@ -472,10 +601,10 @@ function Picture({
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                         src={src}
-                        width={1000}
-                        height={1000}
+                        width={1200}
+                        height={1200}
                         className="h-full w-full motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-500"
-                        alt={`The finished stamp card of ${name}: ${days} of 31 days, ${made} made, ${collected} collected, ${gold} gold.`}
+                        alt={`${cardTitle(card.name || owner)}: ${days} of 31 days, ${made} made, ${collected} collected, ${gold} of them on the day.`}
                     />
                 )}
             </div>

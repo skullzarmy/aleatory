@@ -8,9 +8,11 @@
  *
  * The record, one card:
  *
- *   01                 format version
+ *   02                 format version
  *   00 tt hhhhh        the wallet that earned it: tag and 20 byte key hash,
  *                      as Michelson packs an implicit address
+ *   nn ccccc           the name its owner put on it: how many letters, up to
+ *                      24, then the letters in ASCII. 00 for no name.
  *   then a stamp at a time, by day:
  *     kkkddddd         kind in the top 3 bits, day 1 to 31 in the low 5
  *     kind 0           Made, a day entered by email. Nothing follows.
@@ -22,7 +24,7 @@
 import { DIGITS, renderSlot, renderStamp, tiltOf } from "./genuary-stamp-art";
 import type { EarnedStamp } from "./genuary-stamps";
 
-export const CARD_FORMAT = 1;
+export const CARD_FORMAT = 2;
 export const STAMP_KINDS = ["emailed", "made", "collected", "gold"] as const;
 const PAYLOAD_BYTES = [0, 20, 32, 32] as const;
 
@@ -92,8 +94,30 @@ function base58check(payload: readonly number[]): string {
     return out;
 }
 
+const NAME_LETTERS = 24;
+/** What `cardName` takes, for whoever typed something else. */
+export const NAME_RULE = `Use up to ${NAME_LETTERS} letters, numbers, spaces and . - '`;
+
+/**
+ * A name as a card carries it, or null for one it cannot: up to 24 letters,
+ * numbers, spaces and . - ' with a letter or a number among them. Empty is a
+ * card with no name. The apostrophe a phone's keyboard types counts as one.
+ */
+export function cardName(typed: string): string | null {
+    const name = typed.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+    if (name === "") return name;
+    if (name.length > NAME_LETTERS || !/^[A-Za-z0-9 .'-]+$/.test(name)) return null;
+    return /[A-Za-z0-9]/.test(name) ? name : null;
+}
+
+/** What a card is called, on its token and to a screen reader. */
+export const cardTitle = (name: string) =>
+    name ? `${name}'s Genuary Stamp Card` : "Genuary 2027 Stamp Card";
+
 export interface ClaimedCard {
     readonly wallet: string;
+    /** What its owner put on it, or empty. */
+    readonly name: string;
     readonly stamps: readonly EarnedStamp[];
 }
 
@@ -113,6 +137,9 @@ export function readCardRecord(hex: string): ClaimedCard {
     if (implicit !== 0 || !WALLET_PREFIXES[tag]) throw new Error("not a card: no wallet");
     const wallet = base58check([...WALLET_PREFIXES[tag], ...take(20)]);
 
+    const name = String.fromCharCode(...take(take(1)[0]));
+    if (cardName(name) !== name) throw new Error("not a card: no such name");
+
     const stamps: EarnedStamp[] = [];
     while (at < bytes.length) {
         const [head] = take(1);
@@ -128,12 +155,13 @@ export function readCardRecord(hex: string): ClaimedCard {
             stamps.push({ kind: "collected", day, seed, gold: kind === 3 });
         }
     }
-    return { wallet, stamps };
+    return { wallet, name, stamps };
 }
 
 export interface CardTally {
     readonly days: number;
     readonly made: number;
+    /** Every Collected stamp, the gold ones included. */
     readonly collected: number;
     readonly gold: number;
 }
@@ -150,42 +178,71 @@ export function cardTally({ stamps }: ClaimedCard): CardTally {
 /** Capitals in the same strokes and the same 10 by 16 box as the stamps' digits. */
 const LETTERS: Record<string, string> = {
     A: "M0 16L5 0l5 16M1.9 10.5h6.2",
+    B: "M0 0v16h5.8a4.2 4.2 0 0 0 0-8.4H0h5.2a3.8 3.8 0 0 0 0-7.6z",
+    C: "M9.8 4A5 5 0 0 0 0 5v6a5 5 0 0 0 9.8 1",
+    D: "M0 0v16h4a6 6 0 0 0 6-6V6a6 6 0 0 0-6-6z",
     E: "M10 0H0v16h10M0 8h8",
+    F: "M10 0H0v16M0 8h8",
     G: "M9.8 4A5 5 0 0 0 0 5v6a5 5 0 0 0 10 0V8.6H5.6",
+    H: "M0 0v16M10 0v16M0 8h10",
+    I: "M1.2 0v16",
+    J: "M9 0v11a4.5 4.5 0 0 1-9 0",
+    K: "M0 0v16M10 0L0 9.5M3.6 6.2L10 16",
     L: "M0 0v16h9.5",
+    M: "M0 16V0l5 9 5-9v16",
     N: "M0 16V0l10 16V0",
     O: DIGITS[0],
+    P: "M0 16V0h5.6a4.5 4.5 0 0 1 0 9H0",
+    Q: "M5 0a5 5 0 0 0-5 5v6a5 5 0 0 0 10 0V5a5 5 0 0 0-5-5zM6 11.5l4.4 5",
     R: "M0 16V0h5.6a4.3 4.3 0 0 1 0 8.6H0M5 8.6L10 16",
+    S: "M9.6 3.4C9 1.2 7.2 0 5 0 2.3 0 .4 1.6.4 4c0 5.2 9.3 2.9 9.3 8 0 2.5-2 4-4.7 4C2.4 16 .6 14.7 0 12.4",
     T: "M0 0h10M5 0v16",
     U: "M0 0v11a5 5 0 0 0 10 0V0",
+    V: "M0 0l5 16L10 0",
+    W: "M0 0l2.5 16L5 5l2.5 11L10 0",
+    X: "M0 0l10 16M10 0L0 16",
     Y: "M0 0l5 8.4L10 0M5 8.4V16",
-    "/": "M9 0L1 16",
+    Z: "M0 0h10L0 16h10",
+    "'": "M1.5 0v4",
+    ".": "M1.5 15.6v.4",
+    "-": "M1.5 8h7",
 };
-const ADVANCE = 15.5;
-const SPACE = 9;
+const NARROW: Record<string, number> = { "'": 7, ".": 7, I: 7.9, " ": 10 };
+/** From one letter's left edge to the next one's, the gap of 5.5 included. */
+const advance = (letter: string) => NARROW[letter] ?? 15.5;
+const widthOf = (text: string, height: number) =>
+    ([...text].reduce((w, c) => w + advance(c), -5.5) * height) / 16;
 
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Text as strokes, its top left at `x` and `y`. */
 function lettering(text: string, x: number, y: number, height: number, color: string): string {
     let pen = 0;
     let glyphs = "";
     for (const c of text) {
-        if (c === " ") {
-            pen += SPACE;
-            continue;
+        if (c !== " ") {
+            glyphs += `<path transform="translate(${r2(pen)} 0)" d="${LETTERS[c] ?? DIGITS[Number(c)]}"/>`;
         }
-        glyphs += `<path transform="translate(${pen} 0)" d="${LETTERS[c] ?? DIGITS[Number(c)]}"/>`;
-        pen += ADVANCE;
+        pen += advance(c);
     }
-    return `<g transform="translate(${x} ${y}) scale(${height / 16})" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${glyphs}</g>`;
+    return `<g transform="translate(${r2(x)} ${r2(y)}) scale(${r2(height / 16)})" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${glyphs}</g>`;
 }
 
-const widthOf = (text: string, height: number) =>
-    ((text.length - 1) * ADVANCE + 10) * (height / 16);
-
-const SIZE = 1000;
+const SIZE = 1200;
 const MARGIN = 62;
-const PITCH = 150;
-const STAMP = 126;
-const SEAL = 70;
+const RIGHT = SIZE - MARGIN;
+const COLUMNS = 7;
+const PITCH = 156;
+const STAMP = 140;
+const SEAL = 74;
+const SHEET_TOP = 346;
+/** A letter's stroke is round and reaches past its box, which starts it in from the stamps' edge. */
+const TEXT = MARGIN + 4;
+
+const WHITE = "#fafafa";
+const GREY = "#c3c8d4";
+const GOLD = "#ffd873";
+const ORANGE = "#ff6b47";
 
 function place(svg: string, x: number, y: number, size: number, tilt = 0): string {
     const sized = svg.replace("<svg ", `<svg x="${x}" y="${y}" width="${size}" height="${size}" `);
@@ -194,49 +251,73 @@ function place(svg: string, x: number, y: number, size: number, tilt = 0): strin
         : sized;
 }
 
-/** The card as one self-contained SVG: 31 days on a square sheet, six across. */
+/** Whose card it is, what it is, and how much of the month is on it. */
+function heading(name: string, days: number): string {
+    const ending = (text: string, y: number, height: number, color: string) =>
+        lettering(text, RIGHT - widthOf(text, height) - 3, y, height, color);
+    const count = String(days);
+    const total = `OF ${DAYS} DAYS`;
+
+    const [first, second] = name
+        ? [`${name}'s`.toUpperCase(), "GENUARY STAMP CARD"]
+        : ["GENUARY", "STAMP CARD"];
+    // As large as the line has room for, on the middle of the space it is given.
+    const room = RIGHT - TEXT - 56 - Math.max(widthOf(count, 96), widthOf(total, 20));
+    const height = Math.min(78, room / widthOf(first, 1));
+
+    return [
+        lettering("ALEATORY", TEXT, 72, 18, ORANGE),
+        lettering("JANUARY 2027", TEXT + widthOf("ALEATORY", 18) + 26, 72, 18, GREY),
+        lettering(first, TEXT, 120 + (78 - height) / 2, height, GOLD),
+        lettering(second, TEXT, 226, 34, WHITE),
+        lettering("EVERY STAMP IS DRAWN FROM THE ART THAT EARNED IT", TEXT, 288, 17, GREY),
+        ending(count, 100, 96, WHITE),
+        ending(total, 238, 20, GREY),
+    ].join("");
+}
+
+/** What each kind of stamp means and how many there are, in the squares after Day 31. */
+function legend({ made, collected, gold }: CardTally): string {
+    const x = MARGIN + (DAYS % COLUMNS) * PITCH + 16;
+    const top = SHEET_TOP + Math.floor(DAYS / COLUMNS) * PITCH - 2;
+    return (
+        [
+            ["made", made, "MADE", "ART I PUBLISHED", WHITE],
+            ["collected", collected, "COLLECTED", "ART I COLLECTED", WHITE],
+            ["gold", gold, "ON THE DAY", "THESE GO GOLD", GOLD],
+        ] as const
+    )
+        .map(([kind, n, label, meaning, color], i) => {
+            const y = top + i * 50;
+            const stamp =
+                kind === "made"
+                    ? renderStamp({ kind, day: 1, seed: "tally-made" })
+                    : renderStamp({
+                          kind: "collected",
+                          day: 27,
+                          seed: `tally-${kind}`,
+                          gold: kind === "gold",
+                      });
+            return (
+                place(stamp, x, y, 44) +
+                lettering(String(n), x + 62, y + 9, 26, WHITE) +
+                lettering(label, x + 122, y + 13, 18, color) +
+                lettering(meaning, x + 302, y + 14, 16, GREY)
+            );
+        })
+        .join("");
+}
+
+/** The card as one self-contained SVG: 31 days, seven across, and all it takes to read them. */
 export function renderCard(card: ClaimedCard): string {
     const tally = cardTally(card);
     const at = (kind: EarnedStamp["kind"], day: number) =>
         card.stamps.find((s) => s.kind === kind && s.day === day);
 
-    // The title takes five places, so 31 days fill the rest of a 6 by 6 sheet.
-    const count = `${tally.days}/${DAYS}`;
-    const right = MARGIN + PITCH * 4 + STAMP;
-    const icon = 44;
-    const tallies = [
-        { stamp: renderStamp({ kind: "made", day: 1, seed: "tally-made" }), n: tally.made },
-        {
-            stamp: renderStamp({ kind: "collected", day: 27, seed: "tally-collected" }),
-            n: tally.collected,
-        },
-        {
-            stamp: renderStamp({ kind: "collected", day: 27, seed: "tally-gold", gold: true }),
-            n: tally.gold,
-        },
-    ];
-    const head = [
-        lettering("ALEATORY", MARGIN + 2, MARGIN + 4, 15, "#ff6b47"),
-        lettering("GENUARY 2027", MARGIN + 2, MARGIN + 34, 34, "#fafafa"),
-        ...tallies.map(
-            ({ stamp, n }, i) =>
-                place(stamp, MARGIN + i * 132, MARGIN + STAMP - icon + 2, icon) +
-                lettering(
-                    String(n),
-                    MARGIN + i * 132 + icon + 12,
-                    MARGIN + STAMP - icon + 12,
-                    24,
-                    "#c3c8d4",
-                ),
-        ),
-        lettering(count, right - widthOf(count, 60), MARGIN + 34, 60, "#fafafa"),
-    ];
-
     const days = Array.from({ length: DAYS }, (_, i) => {
         const day = i + 1;
-        const cell = i + 5;
-        const x = MARGIN + (cell % 6) * PITCH;
-        const y = MARGIN + Math.floor(cell / 6) * PITCH;
+        const x = MARGIN + (i % COLUMNS) * PITCH;
+        const y = SHEET_TOP + Math.floor(i / COLUMNS) * PITCH;
         const collected = at("collected", day);
         const made = at("made", day);
         const base = collected
@@ -245,8 +326,8 @@ export function renderCard(card: ClaimedCard): string {
         const seal = made
             ? place(
                   renderStamp(made),
-                  x + STAMP - SEAL + 7,
-                  y + STAMP - SEAL + 7,
+                  x + STAMP - SEAL + 6,
+                  y + STAMP - SEAL + 6,
                   SEAL,
                   tiltOf(made.seed, 14),
               )
@@ -254,5 +335,5 @@ export function renderCard(card: ClaimedCard): string {
         return base + seal;
     });
 
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SIZE} ${SIZE}"><path d="M0 0h${SIZE}v${SIZE}H0z" fill="#15171b"/><rect x="20" y="20" width="${SIZE - 40}" height="${SIZE - 40}" rx="22" fill="none" stroke="#fff" stroke-opacity=".2" stroke-width="2"/>${head.join("")}${days.join("")}</svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SIZE} ${SIZE}"><path d="M0 0h${SIZE}v${SIZE}H0z" fill="#15171b"/><rect x="22" y="22" width="${SIZE - 44}" height="${SIZE - 44}" rx="26" fill="none" stroke="#fff" stroke-opacity=".2" stroke-width="2"/>${heading(card.name, tally.days)}${days.join("")}${legend(tally)}</svg>`;
 }

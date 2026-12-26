@@ -623,8 +623,9 @@ check("the source pointer is not the image pointer", () => {
     assert.notEqual(doc.aleaCode, doc.artifactUri);
 });
 
-const card = (counts: { days: number; made: number; collected: number; gold: number }) =>
+const card = (counts: { days: number; made: number; collected: number; gold: number }, name = "") =>
     buildCardDocument({
+        name,
         ...counts,
         artifactUri: "ipfs://svg",
         imageUri: "ipfs://png",
@@ -635,12 +636,18 @@ const card = (counts: { days: number; made: number; collected: number; gold: num
 const countsIn = (doc: { description: string }) => doc.description.split(" That's one wallet's")[0];
 
 check("a stamp card counts its days in whole sentences", () => {
-    const doc = card({ days: 21, made: 12, collected: 18, gold: 7 });
+    const doc = card({ days: 21, made: 12, collected: 18, gold: 7 }, "skllz");
     assert.equal(
         doc.description,
-        "12 days making art. 18 days collecting it. 7 gold stamps. That's one wallet's Genuary 2027 on Aleatory, with every stamp drawn from the piece that earned it. The stamps and the code that draws them live on Tezos.",
+        "12 days making art. 18 days collecting it. 7 gold stamps. That's skllz's Genuary 2027 on Aleatory, with every stamp drawn from the piece that earned it. The stamps and the code that draws them live on Tezos.",
     );
-    assert.equal(doc.name, "Genuary 2027 Stamp Card · 21 of 31 days");
+    assert.equal(doc.name, "skllz's Genuary Stamp Card");
+});
+
+check("a stamp card with no name on it still says what it is", () => {
+    const doc = card({ days: 7, made: 1, collected: 6, gold: 3 });
+    assert.equal(doc.name, "Genuary 2027 Stamp Card");
+    assert.match(doc.description, / That's one wallet's Genuary 2027 on Aleatory, /);
 });
 
 check("a stamp card says one of anything in the singular", () => {
