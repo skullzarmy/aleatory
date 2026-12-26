@@ -34,7 +34,6 @@ import {
     parseForfeit,
     parsePayout,
     parsePick,
-    parseSaves,
     type StoredBallot,
     type StoredDayFreeEntries,
     type StoredFreeEntry,
@@ -973,12 +972,6 @@ export async function getAllBallots(): Promise<
         if (Object.keys(map).length > 0) out[award] = map;
     }
     return out;
-}
-
-/** What each juror saved for the grand prize ballot, by wallet. */
-export async function getAllSaves(): Promise<Record<string, string[]>> {
-    const raw = await hgetAll(GENUARY_STORE_KEYS.saves);
-    return Object.fromEntries(Object.entries(raw).map(([juror, v]) => [juror, parseSaves(v)]));
 }
 
 export async function getAllForfeits(): Promise<Record<number, StoredForfeit>> {

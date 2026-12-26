@@ -14,7 +14,7 @@ import {
     sealAudit,
     type AwardPayoutReadiness,
 } from "@/lib/genuary-rules";
-import { filterEligibleAwardEntries, grandShortlist } from "@/lib/genuary-jury-core";
+import { filterEligibleAwardEntries } from "@/lib/genuary-jury-core";
 import {
     getAllBallots,
     getAllDrawResults,
@@ -23,7 +23,6 @@ import {
     getAllPayouts,
     getAllPicks,
     getAllPrompts,
-    getAllSaves,
     getAuditLog,
     getBlocklistAdditions,
     getCupDisqualifications,
@@ -142,7 +141,6 @@ export async function GET() {
             cupDisqualified,
             cupExcluded,
             cupFinal,
-            saves,
         ] = await Promise.all([
             getAllPrompts(),
             getAllFreeEntries(),
@@ -160,7 +158,6 @@ export async function GET() {
             getCupDisqualifications(),
             getCupExclusions(),
             getCupFinalResult(),
-            getAllSaves(),
         ]);
 
         // Keep published Cup payout wallet synced in Redis for the public site.
@@ -231,7 +228,6 @@ export async function GET() {
         const shownBallots: Partial<Record<GenuaryAwardId, Record<string, StoredBallot>>> = {};
         const voted: Partial<Record<GenuaryAwardId, string[]>> = {};
         const sealed: GenuaryAwardId[] = [];
-        const shortlist = grandShortlist({ picks, saves, jurors });
         const plannedPayouts: Partial<Record<GenuaryPayoutKey, PayoutTransfer[]>> = {
             cup: cupPlannedTransfers,
         };
@@ -281,7 +277,6 @@ export async function GET() {
                         award,
                         blockedSet,
                         ineligibleSet,
-                        shortlist,
                     ),
                     ineligibleAddresses: ineligibleSet,
                 });
@@ -379,7 +374,6 @@ export async function GET() {
             audit: sealAudit(
                 audit,
                 new Set(awards.filter((a) => sealed.includes(a.id)).map((a) => a.label)),
-                awards.some((a) => a.id === "grand" && nowMs < Date.parse(a.votingStartIso)),
             ),
         });
     });

@@ -1026,14 +1026,14 @@ export async function setBallot(
     await hsetField(ballotsKeyForAward(award), juror, ballot);
 }
 
-/** What each juror saved for the grand prize ballot, by wallet. */
+/** What each juror has starred, by wallet. */
 export async function getAllSaves(): Promise<Record<string, string[]>> {
     const raw = await hgetAll(GENUARY_STORE_KEYS.saves);
     return Object.fromEntries(Object.entries(raw).map(([juror, v]) => [juror, parseSaves(v)]));
 }
 
 /**
- * Changes one juror's saves, trying again when another tab got there first.
+ * Changes one juror's stars, trying again when another tab got there first.
  * `change` answers the new list, or null to leave it as it is.
  */
 export async function mutateSaves(

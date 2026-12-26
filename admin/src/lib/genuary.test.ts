@@ -208,7 +208,7 @@ async function run() {
         assert.equal(sealed({ nowMs: end }), false, "voting closed");
     });
 
-    await test("the audit log keeps a sealed vote and early saves to itself", () => {
+    await test("the audit log keeps a sealed vote to itself", () => {
         const at = "2027-01-08T01:00:00.000Z";
         const log = [
             {
@@ -227,14 +227,13 @@ async function run() {
                 before: null,
                 after: { a: 2 },
             },
-            { at, actor: W2, action: "grand.save", target: G1, before: [], after: [G1] },
         ];
-        const shown = sealAudit(log, new Set(["Week 1"]), true);
+        const shown = sealAudit(log, new Set(["Week 1"]));
         assert.deepEqual(
             shown.map((e) => e.after),
             [null, { a: 2 }],
         );
-        assert.equal(sealAudit(log, new Set(), false).length, 3);
+        assert.deepEqual(sealAudit(log, new Set()), log);
     });
 
     await test("verifyStoredBallotSignature checks real cryptographic signature and rejects tampered ballot", () => {

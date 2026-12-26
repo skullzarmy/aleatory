@@ -58,19 +58,16 @@ export function isAwardSealed(input: {
     );
 }
 
-/** The audit log without what a sealed vote says, or what jurors saved before the grand vote opened. */
+/** The audit log without what a sealed vote says. */
 export function sealAudit(
     audit: readonly AuditLogEntry[],
     sealedLabels: ReadonlySet<string>,
-    savesSealed: boolean,
 ): AuditLogEntry[] {
-    return audit
-        .filter((e) => !(savesSealed && (e.action === "grand.save" || e.action === "grand.unsave")))
-        .map((e) =>
-            e.action === "ballot.submit" && sealedLabels.has(e.target)
-                ? { ...e, before: null, after: null }
-                : e,
-        );
+    return audit.map((e) =>
+        e.action === "ballot.submit" && sealedLabels.has(e.target)
+            ? { ...e, before: null, after: null }
+            : e,
+    );
 }
 
 /**

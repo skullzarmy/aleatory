@@ -96,7 +96,7 @@ export function PieceActions({
                                 aria-hidden
                                 className={`h-4 w-4 shrink-0 ${saved ? `fill-current ${GOLD_TEXT}` : ""}`}
                             />
-                            {saved ? "Saved for grand prize" : "Save for grand prize"}
+                            {saved ? "Saved" : "Save"}
                             <span className="sr-only">: {piece.name}</span>
                         </button>
                     ) : saved ? (
@@ -105,7 +105,7 @@ export function PieceActions({
                                 aria-hidden
                                 className={`h-4 w-4 shrink-0 fill-current ${GOLD_TEXT}`}
                             />
-                            Saved for grand prize
+                            Saved
                         </span>
                     ) : null}
                     {can.pick && (

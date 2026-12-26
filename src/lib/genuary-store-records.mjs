@@ -162,7 +162,7 @@ export function parseBallot(b) {
     };
 }
 
-/** What one juror saved for the grand prize ballot. */
+/** What one juror has starred on their ballots. */
 export function parseSaves(v) {
     if (!isRecord(v) || !Array.isArray(v.generators)) return [];
     return [...new Set(v.generators.filter((g) => typeof g === "string" && g))];

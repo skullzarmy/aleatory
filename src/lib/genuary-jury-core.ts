@@ -6,16 +6,11 @@
  * diffs the two.
  */
 
-/** Rules 7.4: the entries each juror may add to the grand prize ballot. */
-export const SAVES_PER_JUROR = 3;
-
 interface Pick {
     readonly generator: string;
     readonly declined?: boolean;
     readonly splitWinners?: readonly { readonly generator: string }[];
 }
-
-type Picks = Readonly<Record<string, Pick | undefined>>;
 
 /** Every generator a published pick names: one, or all of them when the prize was split. */
 export function pickedGenerators(pick: Pick | null | undefined): string[] {
@@ -24,31 +19,10 @@ export function pickedGenerators(pick: Pick | null | undefined): string[] {
     return [...new Set([pick.generator, ...split])].filter(Boolean);
 }
 
-/** The generators that have won a week. */
-export function weeklyWinners(picks: Picks): Set<string> {
-    const weeks = Object.entries(picks).filter(([award]) => award !== "grand");
-    return new Set(weeks.flatMap(([, pick]) => pickedGenerators(pick)));
-}
-
-/** A juror's saves that count toward their three. One that won its week is in on its own. */
-export function countedSaves(saves: readonly string[], winners: ReadonlySet<string>): string[] {
-    return saves.filter((address) => !winners.has(address));
-}
-
-/** Rules 7.4: the weekly winners, and what each seated juror saved during the month. */
-export function grandShortlist(input: {
-    readonly picks: Picks;
-    readonly saves: Readonly<Record<string, readonly string[]>>;
-    readonly jurors: readonly string[];
-}): Set<string> {
-    const { picks, saves, jurors } = input;
-    return new Set([...weeklyWinners(picks), ...jurors.flatMap((juror) => saves[juror] ?? [])]);
-}
-
 /**
  * The entries an award's ballot, tally and pick may name: sealed inside its days,
- * off the blocklist, by wallets that can win, and for the grand prize on its
- * shortlist.
+ * off the blocklist, and by wallets that can win. The grand prize's days are the
+ * whole month.
  */
 export function filterEligibleAwardEntries<
     T extends {
@@ -58,10 +32,9 @@ export function filterEligibleAwardEntries<
     },
 >(
     entries: readonly T[],
-    award: { readonly id: string; readonly startDay: number; readonly endDay: number },
+    award: { readonly startDay: number; readonly endDay: number },
     blocked: ReadonlySet<string>,
     ineligible: ReadonlySet<string>,
-    shortlist: ReadonlySet<string>,
 ): T[] {
     return entries.filter(
         (e) =>
@@ -69,8 +42,7 @@ export function filterEligibleAwardEntries<
             e.day <= award.endDay &&
             !blocked.has(e.address) &&
             e.creators.length > 0 &&
-            !e.creators.some((c) => ineligible.has(c)) &&
-            (award.id !== "grand" || shortlist.has(e.address)),
+            !e.creators.some((c) => ineligible.has(c)),
     );
 }
 

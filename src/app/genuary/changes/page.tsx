@@ -49,6 +49,13 @@ interface StaticChangeEntry {
 
 const STATIC_RULES_CHANGES: readonly StaticChangeEntry[] = [
     {
+        at: "2026-12-26",
+        action: "rules.update",
+        target: "rules",
+        summary:
+            "Official Rules 7.4 updated: the grand prize is chosen from all eligible entries of the Event.",
+    },
+    {
         at: "2026-12-22",
         action: "rules.update",
         target: "cup-rules",

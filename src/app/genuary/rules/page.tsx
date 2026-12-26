@@ -29,7 +29,7 @@ export const metadata: Metadata = {
     },
 };
 
-const RULES_AS_OF = "December 21, 2026";
+const RULES_AS_OF = "December 26, 2026";
 const PRIZE_POOL_TEZ = 3_000;
 const WEEKLY_PICKS = 4;
 const CONTACT_EMAIL = "genuary27@aleatory.art";
@@ -392,8 +392,7 @@ export default function GenuaryRulesPage() {
                             to 14, 15 to 21, and 22 to {GENUARY_DAYS}.
                         </RulesClause>
                         <RulesClause number="7.4">
-                            The grand prize is chosen from the four weekly winners and up to three
-                            further entries flagged by each juror during the Entry Period.
+                            The grand prize is chosen from all eligible entries of the Event.
                         </RulesClause>
                         <RulesClause number="7.5">
                             Entries are judged on four criteria of equal weight: response to a

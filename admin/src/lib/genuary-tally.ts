@@ -1,4 +1,5 @@
 import type { JuryTallyResult } from "@/lib/genuary-draw-core.mjs";
+import { pickedGenerators } from "@/lib/genuary-jury-core";
 import type { StoredBallot, StoredPick } from "@/lib/genuary-store";
 
 const PLACES = ["1st", "2nd", "3rd"] as const;
@@ -46,12 +47,6 @@ export function pointsLabel(points: number): string {
     return `${number(points)} ${points === 1 ? "point" : "points"}`;
 }
 
-/** The generators a published pick names, one or a split of them. */
-export function pickedBy(pick: StoredPick | undefined): string[] {
-    if (!pick || pick.declined) return [];
-    return pick.splitWinners?.length ? pick.splitWinners.map((w) => w.generator) : [pick.generator];
-}
-
 /** The count laid out as each juror's picks, beside the points they add up to. */
 export function tallyView({
     tally,
@@ -77,7 +72,7 @@ export function tallyView({
         return { address, name: nameOf(address), status };
     });
     const { rows, tied, tiedEntries } = tally;
-    const winners = pickedBy(published);
+    const winners = pickedGenerators(published);
 
     const lines = rows.map((r, i): TallyLine => {
         const top = i === 0 && r.scaledPoints > 0;

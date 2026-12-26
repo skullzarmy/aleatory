@@ -5,7 +5,7 @@ import { memo, useState } from "react";
 import { isOptimizableLocalSrc } from "@/components/generator/GeneratorCard";
 import type { TheaterEntry } from "@/lib/genuary-theater";
 import { PieceActions, type Acts, type Can, type Place } from "./PieceActions";
-import { FOCUS, GOLD_EDGE } from "./style";
+import { FOCUS, GOLD_EDGE, GOLD_FILL } from "./style";
 
 /** A piece's cover, or its name where it has none that loads. */
 export function Cover({ piece, sizes }: { piece: TheaterEntry; sizes: string }) {
@@ -38,6 +38,7 @@ export const PieceCard = memo(function PieceCard({
     saved,
     conflicted,
     watched,
+    won,
     canPick,
     canSave,
     acts,
@@ -48,6 +49,8 @@ export const PieceCard = memo(function PieceCard({
     saved: boolean;
     conflicted: boolean;
     watched: boolean;
+    /** The week it won, as "Week 2". */
+    won: string | null;
     canPick: boolean;
     canSave: boolean;
     acts: Acts;
@@ -78,6 +81,13 @@ export const PieceCard = memo(function PieceCard({
                 </button>
                 <div className="flex flex-1 flex-col gap-3 p-3">
                     <div className="min-w-0 flex-1">
+                        {won && (
+                            <p
+                                className={`mb-1.5 inline-block rounded-full border px-2.5 py-0.5 text-xs font-bold ${GOLD_FILL}`}
+                            >
+                                {won} winner
+                            </p>
+                        )}
                         <h3 className="break-words text-base font-bold leading-snug text-foreground">
                             {piece.name}
                         </h3>

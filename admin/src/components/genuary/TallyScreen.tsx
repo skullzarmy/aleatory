@@ -4,7 +4,8 @@ import { useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { utcMoment } from "@/lib/format";
 import type { GenuaryAwardId } from "@/lib/genuary-store";
-import { pickedBy, pointsLabel, tallyView } from "@/lib/genuary-tally";
+import { pickedGenerators } from "@/lib/genuary-jury-core";
+import { pointsLabel, tallyView } from "@/lib/genuary-tally";
 import { TallyTable } from "./TallyTable";
 import type { GenuaryConsoleState } from "./types";
 
@@ -37,7 +38,7 @@ export function TallyScreen({
 
     const rows = tally?.rows ?? [];
     const tied = tally?.tied ?? false;
-    const winners = pickedBy(published);
+    const winners = pickedGenerators(published);
     const choice = settled ?? (winners.length > 1 ? "split" : (winners[0] ?? null));
     const splitTie = tied && choice === "split";
     const selected = !tied || splitTie ? rows[0] : rows.find((r) => r.address === choice);

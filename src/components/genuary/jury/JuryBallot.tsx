@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWallet } from "@/context/WalletContext";
 import { UTC_MONTHS, type GenuaryAwardId, type GenuaryAwardSchedule } from "@/lib/genuary";
-import { ballotJson, ballotMessage, countedSaves, SAVES_PER_JUROR } from "@/lib/genuary-jury-core";
+import { ballotJson, ballotMessage } from "@/lib/genuary-jury-core";
 import {
     awardPhase,
     currentAward,
@@ -11,11 +11,14 @@ import {
     type CastBallot,
     type JuryDesk,
 } from "@/lib/genuary-jury-desk";
+import { isNarrowed } from "@/lib/genuary-jury-list";
 import type { TheaterEntry } from "@/lib/genuary-theater";
+import { BallotBar } from "./BallotBar";
 import { JuryStage } from "./JuryStage";
 import { PLACES, type Acts, type Place } from "./PieceActions";
 import { Cover, PieceCard } from "./PieceCard";
-import { FOCUS, GOLD_EDGE, GOLD_TEXT, PRIMARY } from "./style";
+import { FOCUS, GOLD_EDGE, GOLD_TEXT, LINK, PRIMARY } from "./style";
+import { useBallotView } from "./useBallotView";
 import { useJuryDraft, type Draft, type Slots } from "./useJuryDraft";
 
 const NO_SLOTS: Slots = [null, null, null];
@@ -91,14 +94,10 @@ export function JuryBallot({
 
     const award = desk.awards.find((a) => a.id === awardId) ?? desk.awards[0];
     const phase = awardPhase(award, now);
-    const pieces = useMemo(() => {
-        const shortlist = new Set(desk.shortlist);
-        return desk.pieces.filter((p) =>
-            award.id === "grand"
-                ? shortlist.has(p.address)
-                : p.day >= award.startDay && p.day <= award.endDay,
-        );
-    }, [desk.pieces, desk.shortlist, award]);
+    const pieces = useMemo(
+        () => desk.pieces.filter((p) => p.day >= award.startDay && p.day <= award.endDay),
+        [desk.pieces, award],
+    );
     const byAddress = useMemo(() => new Map(pieces.map((p) => [p.address, p])), [pieces]);
 
     const signed = desk.ballots[award.id];
@@ -128,10 +127,8 @@ export function JuryBallot({
         lastPhase.current = phase;
     }, [phase, onRefresh]);
 
-    const winners = useMemo(() => new Set(desk.weeklyWinners), [desk.weeklyWinners]);
     const canPick = phase !== "closed";
-    const canSave = now < Date.parse(desk.savesEndIso);
-    const savesUsed = countedSaves(desk.saves, winners).length;
+    const canSave = desk.awards.some((a) => a.id === "grand" && awardPhase(a, now) !== "closed");
 
     // Held in a ref, so the cards get the same functions on every render.
     const act = useRef<Acts>(null as unknown as Acts);
@@ -164,36 +161,25 @@ export function JuryBallot({
                     : `${piece.name} is back on your ballot`,
                 shown: false,
             });
-            if (conflicted && canSave && desk.saves.includes(piece.address)) {
-                act.current.onSave(piece, false);
-            }
         },
         onSave: (piece, saved) => {
-            if (saved && !winners.has(piece.address) && savesUsed >= SAVES_PER_JUROR) {
-                setSaid({
-                    text: `You've saved ${SAVES_PER_JUROR}. Take one back to save another.`,
-                    shown: true,
+            const star = (on: boolean) =>
+                setDesk((d) => {
+                    const others = d.saves.filter((a) => a !== piece.address);
+                    return { ...d, saves: on ? [...others, piece.address] : others };
                 });
-                return;
-            }
-            const before = desk.saves;
-            const set = (saves: readonly string[]) => setDesk((d) => ({ ...d, saves }));
-            set(saved ? [...before, piece.address] : before.filter((a) => a !== piece.address));
+            star(saved);
             setSaid({
-                text: saved
-                    ? `${piece.name} is saved for the grand prize`
-                    : `${piece.name} is off your saved pieces`,
+                text: saved ? `${piece.name} is saved` : `${piece.name} is off your saved pieces`,
                 shown: false,
             });
-            post<{ saves: string[] }>("/api/genuary/jury/saves", {
+            void post("/api/genuary/jury/saves", {
                 generator: piece.address,
                 saved,
-            })
-                .then(({ saves }) => set(saves))
-                .catch((e) => {
-                    set(before);
-                    setSaid({ text: inWords(e), shown: true });
-                });
+            }).catch((e) => {
+                star(!saved);
+                setSaid({ text: inWords(e), shown: true });
+            });
         },
     };
     const acts = useMemo<Acts>(
@@ -211,9 +197,33 @@ export function JuryBallot({
         setWatching(piece.address);
     }, []);
     const watched = useMemo(() => new Set(notes.watched), [notes.watched]);
-    const watchedHere = pieces.filter((p) => watched.has(p.address)).length;
+    const saves = useMemo(() => new Set(desk.saves), [desk.saves]);
 
     const conflicted = useMemo(() => new Set(draft.conflicts), [draft.conflicts]);
+    const marks = useMemo(
+        () => ({
+            watched,
+            saved: saves,
+            picked: new Set(draft.slots.filter((s): s is string => s !== null)),
+            out: conflicted,
+            weekWon: desk.weekWon,
+        }),
+        [watched, saves, draft.slots, conflicted, desk.weekWon],
+    );
+    const { view, settled, filters, days, shown, change, clear } = useBallotView(
+        pieces,
+        award,
+        desk.awards,
+        marks,
+    );
+    const search = useRef<HTMLInputElement>(null);
+    const narrowed = isNarrowed(settled);
+    const countLine = narrowed
+        ? `${shown.length} of ${pieces.length} pieces`
+        : pieces.length === 1
+          ? "1 piece"
+          : `All ${pieces.length} pieces`;
+
     // A top three, or as many places as there are pieces to put in them.
     const places = Math.min(3, pieces.length - conflicted.size);
     const empty = PLACES.slice(0, places).filter((_, i) => !draft.slots[i]);
@@ -268,12 +278,19 @@ export function JuryBallot({
         const at = draft.slots.indexOf(address);
         return {
             place: at < 0 ? null : (at as Place),
-            saved: desk.saves.includes(address),
+            saved: saves.has(address),
             conflicted: conflicted.has(address),
         };
     };
 
     const grand = award.id === "grand";
+    const alone = settled.day === null && settled.query.trim() === "";
+    const emptyLine =
+        alone && settled.filter === "saved"
+            ? "Star a piece to find it here."
+            : alone && settled.filter === "winners"
+              ? "The weekly winners land here."
+              : "Nothing matches.";
     return (
         <div className="mx-auto max-w-7xl px-4 pb-28 pt-6 sm:pb-20 sm:pt-8">
             <AwardTabs
@@ -282,6 +299,7 @@ export function JuryBallot({
                 now={now}
                 onChoose={(id) => {
                     setAwardId(id);
+                    clear();
                     setError(null);
                     setSaid(null);
                 }}
@@ -369,25 +387,29 @@ export function JuryBallot({
                 </div>
             </section>
 
-            <div className="mt-8 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-                <h2 className="text-lg text-foreground sm:text-xl">
-                    {pieces.length === 0 ? (
-                        <span className="font-bold">No pieces yet</span>
-                    ) : (
-                        <>
-                            <span className="font-bold">
-                                {pieces.length === 1 ? "1 piece" : `All ${pieces.length} pieces`}
-                            </span>{" "}
-                            <span className="text-muted-foreground">· {watchedHere} watched</span>
-                        </>
-                    )}
-                </h2>
-                {canSave && (
-                    <p className="text-sm text-muted-foreground">
-                        {savesUsed} of {SAVES_PER_JUROR} saved for the grand prize
-                    </p>
-                )}
-            </div>
+            {pieces.length > 0 && (
+                <BallotBar
+                    key={award.id}
+                    view={view}
+                    filters={filters}
+                    days={days}
+                    search={search}
+                    onChange={change}
+                />
+            )}
+
+            <h2
+                id="jury-pieces"
+                tabIndex={-1}
+                className="mt-6 text-lg font-bold text-foreground outline-none sm:text-xl"
+            >
+                {pieces.length === 0 ? "No pieces yet" : countLine}
+            </h2>
+            {pieces.length > 0 && (
+                <p role="status" className="sr-only">
+                    {countLine}
+                </p>
+            )}
             {canPick && pieces.length > 0 && (
                 <p className="mt-1.5 text-pretty text-sm text-foreground sm:text-base">
                     Know the artist well, or helped make a piece? Sit it out and the other two score
@@ -401,9 +423,9 @@ export function JuryBallot({
                 {said?.text}
             </p>
 
-            {pieces.length > 0 ? (
+            {shown.length > 0 ? (
                 <ul className="-mx-1 mt-4 grid grid-cols-2 gap-x-1 gap-y-2 md:grid-cols-3 md:gap-x-2 lg:grid-cols-4">
-                    {pieces.map((p) => {
+                    {shown.map((p) => {
                         const { place, saved, conflicted: out } = standingOf(p.address);
                         return (
                             <PieceCard
@@ -413,6 +435,7 @@ export function JuryBallot({
                                 saved={saved}
                                 conflicted={out}
                                 watched={watched.has(p.address)}
+                                won={desk.weekWon[p.address] ?? null}
                                 canPick={canPick}
                                 canSave={canSave}
                                 acts={acts}
@@ -422,15 +445,33 @@ export function JuryBallot({
                     })}
                 </ul>
             ) : (
-                <p className="mt-4 rounded-xl border border-dashed border-border p-8 text-center text-base text-muted-foreground">
-                    {grand
-                        ? "The weekly winners and the pieces you save land here."
-                        : `${award.label}'s pieces land here as they arrive.`}
-                </p>
+                <div className="mt-4 rounded-xl border border-dashed border-border p-8 text-center text-base text-muted-foreground">
+                    {pieces.length === 0 ? (
+                        <p>
+                            {grand ? "The month" : award.label}&apos;s pieces land here as they
+                            arrive.
+                        </p>
+                    ) : (
+                        <>
+                            <p>{emptyLine}</p>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    clear();
+                                    search.current?.focus();
+                                }}
+                                className={`${LINK} mt-2 min-h-[44px] font-semibold text-foreground`}
+                            >
+                                Clear filters
+                            </button>
+                        </>
+                    )}
+                </div>
             )}
 
             <JuryStage
-                pieces={pieces}
+                // One of the top three can be opened while a filter hides its card.
+                pieces={current && !shown.includes(current) ? pieces : shown}
                 piece={current}
                 standing={current ? standingOf(current.address) : NOTHING}
                 can={{ pick: canPick, save: canSave }}

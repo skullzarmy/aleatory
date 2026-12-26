@@ -24,7 +24,7 @@ export function JuryStage({
     onWatched,
     onClose,
 }: {
-    /** The ballot, in the order the page shows it. */
+    /** The ballot, as the page has it filtered and sorted. */
     pieces: readonly TheaterEntry[];
     piece: TheaterEntry | null;
     standing: Standing;
@@ -67,10 +67,10 @@ export function JuryStage({
                     }}
                     onCloseAutoFocus={(e) => {
                         e.preventDefault();
-                        const card = document.querySelector<HTMLElement>(
-                            `[data-piece="${last.current}"]`,
-                        );
-                        card?.focus();
+                        const back =
+                            document.querySelector<HTMLElement>(`[data-piece="${last.current}"]`) ??
+                            document.getElementById("jury-pieces");
+                        back?.focus();
                     }}
                     aria-describedby={undefined}
                     className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-background outline-none lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] lg:overflow-hidden"

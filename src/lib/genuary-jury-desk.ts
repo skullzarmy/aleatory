@@ -9,18 +9,23 @@ export interface CastBallot {
     readonly signedAt: string;
 }
 
+/** A piece on the ballot, with what it can be searched and sorted by. */
+export interface JuryPiece extends TheaterEntry {
+    /** Its artists' wallets, in credit order. */
+    readonly wallets: readonly string[];
+    readonly publishedIso: string;
+}
+
 /** Everything one juror's ballot page shows, and nothing of anybody else's. */
 export interface JuryDesk {
     readonly juror: string;
     readonly nowIso: string;
-    /** Saving for the grand prize ends with the month. */
-    readonly savesEndIso: string;
     readonly awards: readonly GenuaryAwardSchedule[];
     /** Every eligible piece of the month so far, by day. */
-    readonly pieces: readonly TheaterEntry[];
-    /** Which of them are on the grand prize ballot. Before its vote opens, that is without other jurors' saves. */
-    readonly shortlist: readonly string[];
-    readonly weeklyWinners: readonly string[];
+    readonly pieces: readonly JuryPiece[];
+    /** The label of the week each published weekly winner won, by generator. */
+    readonly weekWon: Readonly<Record<string, string>>;
+    /** What this juror has starred. */
     readonly saves: readonly string[];
     readonly ballots: Partial<Record<GenuaryAwardId, CastBallot>>;
 }

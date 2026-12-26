@@ -1,6 +1,6 @@
 /**
- * The jury's vote on the site: who gets in, what a ballot has to be to count, the
- * saves that make the grand prize shortlist, and what a juror can see.
+ * The jury's vote on the site: who gets in, what a ballot has to be to count, what
+ * the grand prize can go to, what a juror can see, and finding a way around it all.
  *
  * Run: npx tsx src/lib/genuary-jury.test.ts
  */
@@ -17,10 +17,23 @@ import {
     ballotMessage,
     filterEligibleAwardEntries,
     formatSignedMessage,
-    grandShortlist,
     pickedGenerators,
 } from "./genuary-jury-core";
-import { awardPhase, currentAward, timeLeft, type JuryDesk } from "./genuary-jury-desk";
+import {
+    awardPhase,
+    currentAward,
+    timeLeft,
+    type JuryDesk,
+    type JuryPiece,
+} from "./genuary-jury-desk";
+import {
+    cleared,
+    daysOf,
+    EVERYTHING,
+    isNarrowed,
+    viewPieces,
+    type View,
+} from "./genuary-jury-list";
 import { GENUARY_AWARDS } from "./genuary";
 import {
     addBlockedGenerator,
@@ -326,7 +339,6 @@ async function main() {
         const seen = JSON.parse(answer) as JuryDesk;
         assert.deepEqual(seen.ballots, {});
         assert.deepEqual(seen.saves, []);
-        assert.deepEqual(seen.shortlist, []);
         assert.equal(seen.pieces.length, 8);
         assert.deepEqual(
             (await read(a.cookie)).ballots["week-1"]?.ranking,
@@ -397,84 +409,53 @@ async function main() {
         assert.ok(!pieces.includes(generatorOf(2)) && !pieces.includes(generatorOf(3)));
     });
 
-    await test("each juror saves three for the grand prize, from Day 1 to the end of the month", async () => {
-        await addJuror(ANN.address);
+    await test("a juror stars as many as they like until the grand prize vote closes, and nobody else hears", async () => {
+        for (const j of [ANN, BEN]) await addJuror(j.address);
         clock = at(1);
         let { cookie } = await enter(ANN);
         assert.equal((await save(cookie, 1)).status, 200);
         assert.equal((await save(cookie, 2)).status, 409, "not made yet");
-        clock = at(5);
+        clock = at(8);
         ({ cookie } = await enter(ANN));
-        assert.equal((await save(cookie, 2)).status, 200);
-        assert.equal((await save(cookie, 2)).status, 200, "saving twice changes nothing");
-        assert.equal((await save(cookie, 3)).status, 200);
-        const fourth = await save(cookie, 4);
-        assert.equal(fourth.status, 409);
-        assert.match((await fourth.json()).error, /You've saved 3/);
+        for (const day of [2, 3, 4, 5, 5]) assert.equal((await save(cookie, day)).status, 200);
         assert.equal((await save(cookie, 1, false)).status, 200);
-        assert.equal((await save(cookie, 4)).status, 200);
-        assert.deepEqual((await getAllSaves())[ANN.address], [2, 3, 4].map(generatorOf));
+        assert.deepEqual((await getAllSaves())[ANN.address], [2, 3, 4, 5].map(generatorOf));
+        assert.deepEqual((await read((await enter(BEN)).cookie)).saves, []);
+        assert.ok(!JSON.stringify(await getAuditLog()).includes(generatorOf(2)), "off the record");
 
-        // A piece that wins its week is on the ballot anyway, so it gives its place back.
-        clock = at(12);
-        ({ cookie } = await enter(ANN));
-        await publish("week-1", 2);
-        assert.equal((await save(cookie, 9)).status, 200);
-        assert.equal((await save(cookie, 10)).status, 409);
-
-        clock = at(32, 0);
-        ({ cookie } = await enter(ANN));
-        assert.equal((await save(cookie, 9, false)).status, 409, "the month is over");
-    });
-
-    await test("a piece a juror sat out can't be saved by them", async () => {
-        await addJuror(ANN.address);
-        const { cookie } = await enter(ANN);
-        await cast(cookie, await ballot(ANN, "week-1", [1, 2, 3], [4]));
-        assert.equal((await save(cookie, 4)).status, 409);
-        assert.equal((await save(cookie, 5)).status, 200);
-    });
-
-    await test("the grand prize ballot is the weekly winners and what seated jurors saved", async () => {
-        for (const j of [ANN, BEN, CAT]) await addJuror(j.address);
-        clock = at(9);
-        for (const [j, day] of [
-            [ANN, 4],
-            [BEN, 5],
-            [CAT, 6],
-        ] as const) {
-            assert.equal((await save((await enter(j)).cookie, day)).status, 200);
-        }
-        await removeJuror(CAT.address);
-        await publish("week-1", 1, [2]);
-        await publish("week-2", 8);
-        await publish("week-3", 15);
-        await publish("week-4", 22);
-
-        clock = at(33);
-        let { cookie } = await enter(ANN);
-        assert.deepEqual(
-            (await read(cookie)).shortlist,
-            [1, 2, 4, 8, 15, 22].map(generatorOf),
-            "before",
-        );
         clock = at(36);
         ({ cookie } = await enter(ANN));
-        assert.deepEqual((await read(cookie)).shortlist, [1, 2, 4, 5, 8, 15, 22].map(generatorOf));
-        assert.equal((await cast(cookie, await ballot(ANN, "grand", [5, 22, 2]))).status, 200);
-        assert.equal(
-            (await cast(cookie, await ballot(ANN, "grand", [6]))).status,
-            409,
-            "off the jury",
-        );
-        assert.equal(
-            (await cast(cookie, await ballot(ANN, "grand", [9]))).status,
-            409,
-            "not listed",
-        );
+        assert.equal((await save(cookie, 20)).status, 200, "the vote is on");
+        clock = Date.parse(GENUARY_AWARDS[4].votingEndIso);
+        ({ cookie } = await enter(ANN));
+        assert.equal((await save(cookie, 21)).status, 409, "the vote is over");
     });
 
-    await test("the shortlist and the ballot rules on their own", () => {
+    await test("the grand prize can go to any eligible piece of the month", async () => {
+        for (const j of [ANN, BEN]) await addJuror(j.address);
+        await publish("week-1", 1, [2]);
+        await publish("week-2", 8);
+        await addBlockedGenerator(generatorOf(12), "Copied");
+        makers.set(generatorOf(13), BEN.address);
+        clock = at(36);
+        const { cookie } = await enter(ANN);
+        const seen = await read(cookie);
+        assert.equal(seen.pieces.length, 29);
+        assert.deepEqual(seen.weekWon, {
+            [generatorOf(1)]: "Week 1",
+            [generatorOf(2)]: "Week 1",
+            [generatorOf(8)]: "Week 2",
+        });
+        assert.deepEqual(seen.saves, []);
+        const status = async (days: number[], out: number[] = []) =>
+            (await cast(cookie, await ballot(ANN, "grand", days, out))).status;
+        assert.equal(await status([30, 9, 17], [22]), 200, "no winner and no star among them");
+        assert.equal(await status([1, 8, 9]), 200, "winners with them");
+        assert.equal(await status([12]), 409, "blocked");
+        assert.equal(await status([13]), 409, "a juror's own piece");
+    });
+
+    await test("what a pick names, and what a ballot can hold", () => {
         assert.deepEqual(pickedGenerators({ generator: "A", declined: true }), []);
         assert.deepEqual(
             pickedGenerators({
@@ -483,12 +464,6 @@ async function main() {
             }),
             ["A", "B"],
         );
-        const shortlist = grandShortlist({
-            picks: { "week-1": { generator: "A" }, grand: { generator: "Z" } },
-            saves: { j1: ["B"], gone: ["C"] },
-            jurors: ["j1", "j2"],
-        });
-        assert.deepEqual([...shortlist], ["A", "B"]);
         const entry = (address: string, day: number, creators = ["w"]) => ({
             address,
             day,
@@ -501,16 +476,80 @@ async function main() {
             entry("E", 3, []),
             entry("F", 4, ["x"]),
         ];
-        const eligible = (id: string, startDay: number, endDay: number) =>
+        const eligible = (startDay: number, endDay: number) =>
             filterEligibleAwardEntries(
                 list,
-                { id, startDay, endDay },
-                new Set(),
+                { startDay, endDay },
+                new Set(["D"]),
                 new Set(["x"]),
-                shortlist,
             ).map((e) => e.address);
-        assert.deepEqual(eligible("week-1", 1, 7), ["A", "D"]);
-        assert.deepEqual(eligible("grand", 1, 31), ["A", "B"]);
+        assert.deepEqual(eligible(1, 7), ["A"]);
+        assert.deepEqual(eligible(1, 31), ["A", "B"]);
+    });
+
+    await test("search, day, filter and sort find the same pieces together", () => {
+        const piece = (
+            address: string,
+            name: string,
+            artist: string,
+            day: number,
+            theme: string,
+        ): JuryPiece => ({
+            address,
+            name,
+            artists: [artist],
+            wallets: [`tz1${address}`],
+            day,
+            theme,
+            coverUrl: null,
+            publishedIso: new Date(at(day, address.length)).toISOString(),
+        });
+        const list = [
+            piece("KTa", "Étude 10", "zoe.tez", 2, "Pointillism"),
+            piece("KTbb", "Etude 9", "Ana", 1, "City map"),
+            piece("KTccc", "Night bus", "ana.tez", 1, "City map"),
+        ];
+        const names = (view: Partial<View>, passes = (_: JuryPiece) => true) =>
+            viewPieces(list, { ...EVERYTHING, ...view }, passes).map((p) => p.address);
+        assert.deepEqual(names({}), ["KTbb", "KTccc", "KTa"]);
+        assert.deepEqual(names({ sort: "newest" }), ["KTa", "KTccc", "KTbb"]);
+        assert.deepEqual(names({ sort: "title" }), ["KTbb", "KTa", "KTccc"], "9 before 10");
+        assert.deepEqual(names({ sort: "artist" }), ["KTbb", "KTccc", "KTa"]);
+        assert.deepEqual(names({ query: "etude" }), ["KTbb", "KTa"], "accents or none");
+        assert.deepEqual(names({ query: " @ANA  city " }), ["KTbb", "KTccc"], "words in any order");
+        assert.deepEqual(names({ query: "tz1ktc" }), ["KTccc"], "by wallet");
+        assert.deepEqual(names({ query: "ana", day: 2 }), []);
+        assert.deepEqual(
+            names({ query: "ana", day: 1 }, (p) => p.address !== "KTbb"),
+            ["KTccc"],
+        );
+        assert.deepEqual(daysOf(list), [
+            { day: 1, theme: "City map" },
+            { day: 2, theme: "Pointillism" },
+        ]);
+
+        const many = Array.from({ length: 60 }, (_, i) => piece(`KT${i}`, "", "", 1, ""));
+        const dealt = (seed: number, of = many) =>
+            viewPieces(of, { ...EVERYTHING, sort: "shuffle", seed }, () => true).map(
+                (p) => p.address,
+            );
+        assert.deepEqual(dealt(1), dealt(1), "a shuffle keeps its order");
+        assert.notDeepEqual(dealt(1), dealt(2), "and another press gives another");
+        assert.deepEqual([...dealt(1)].sort(), many.map((p) => p.address).sort());
+        assert.deepEqual(
+            dealt(1).filter((a) => a !== "KT7"),
+            dealt(
+                1,
+                many.filter((p) => p.address !== "KT7"),
+            ),
+            "a new piece moves nobody else",
+        );
+        const firsts = new Set(Array.from({ length: 200 }, (_, seed) => dealt(seed)[0]));
+        assert.ok(firsts.size > 40, "every piece gets its turn at the top");
+
+        const busy: View = { query: "x", filter: "saved", day: 3, sort: "title", seed: 4 };
+        assert.ok(isNarrowed(busy) && !isNarrowed({ ...EVERYTHING, query: "  ", sort: "title" }));
+        assert.deepEqual(cleared(busy), { ...EVERYTHING, sort: "title", seed: 4 });
     });
 
     await test("a jury wallet is told where to go, and any other wallet nothing", async () => {

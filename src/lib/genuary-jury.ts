@@ -6,17 +6,19 @@
 import { createHash, randomBytes } from "node:crypto";
 import { fetchGenuaryEntries } from "./genuary-chain";
 import { getGenuaryAwardsForWindow, type GenuaryAwardSchedule } from "./genuary";
-import { eventWindowEndIso } from "./genuary-draw-core.mjs";
 import {
     ballotMessage,
-    countedSaves,
     filterEligibleAwardEntries,
     formatSignedMessage,
-    grandShortlist,
-    SAVES_PER_JUROR,
-    weeklyWinners,
+    pickedGenerators,
 } from "./genuary-jury-core";
-import { awardPhase, type CastBallot, type JuryCall, type JuryDesk } from "./genuary-jury-desk";
+import {
+    awardPhase,
+    type CastBallot,
+    type JuryCall,
+    type JuryDesk,
+    type JuryPiece,
+} from "./genuary-jury-desk";
 import { theaterPlaylist } from "./genuary-playlist";
 import {
     appendAuditLog,
@@ -138,14 +140,14 @@ export async function juryCall(wallet: string): Promise<JuryCall> {
 }
 
 /** The entries an award's ballot may name, as they stand now. */
-async function eligibleFor(award: GenuaryAwardSchedule, shortlist: ReadonlySet<string>) {
+async function eligibleFor(award: Pick<GenuaryAwardSchedule, "startDay" | "endDay">) {
     const [scan, blocked, ineligible] = await Promise.all([
         fetchGenuaryEntries(),
         getEffectiveBlocklist(),
         getEffectiveIneligibleSet(),
     ]);
     if (scan.partial) throw new Error("the list of entries is incomplete");
-    return filterEligibleAwardEntries(scan.entries, award, blocked, ineligible, shortlist);
+    return filterEligibleAwardEntries(scan.entries, award, blocked, ineligible);
 }
 
 function theAwards(): readonly GenuaryAwardSchedule[] {
@@ -159,20 +161,18 @@ const WHOLE_MONTH = { startDay: 1, endDay: 31 } as const;
 export async function readDesk(juror: string): Promise<JuryDesk> {
     const now = getGenuaryNow();
     const awards = theAwards();
-    const [playlist, picks, saves, ballots, jurors, eligible] = await Promise.all([
+    const [playlist, picks, saves, ballots, eligible] = await Promise.all([
         theaterPlaylist(),
         getAllPicks(),
         getAllSaves(),
         getAllBallots(),
-        getJurors(),
-        eligibleFor({ ...awards[0], ...WHOLE_MONTH }, new Set()),
+        eligibleFor(WHOLE_MONTH),
     ]);
-    const allowed = new Set(eligible.map((e) => e.address));
-    const pieces = playlist.filter((p) => allowed.has(p.address)).sort((a, b) => a.day - b.day);
-
-    const grand = awards.find((a) => a.id === "grand");
-    const grandOpened = grand && awardPhase(grand, now.getTime()) !== "before";
-    const shortlist = grandShortlist({ picks, saves, jurors: grandOpened ? jurors : [juror] });
+    const allowed = new Map(eligible.map((e) => [e.address, e]));
+    const pieces = playlist.flatMap((p): JuryPiece[] => {
+        const entry = allowed.get(p.address);
+        return entry ? [{ ...p, wallets: entry.creators, publishedIso: entry.sealedAt }] : [];
+    });
 
     const own: Partial<Record<GenuaryAwardSchedule["id"], CastBallot>> = {};
     for (const { id } of awards) {
@@ -186,11 +186,13 @@ export async function readDesk(juror: string): Promise<JuryDesk> {
     return {
         juror,
         nowIso: now.toISOString(),
-        savesEndIso: eventWindowEndIso(getGenuaryWindowStartIso()),
         awards,
         pieces,
-        shortlist: pieces.filter((p) => shortlist.has(p.address)).map((p) => p.address),
-        weeklyWinners: [...weeklyWinners(picks)],
+        weekWon: Object.fromEntries(
+            awards
+                .filter((a) => a.id !== "grand")
+                .flatMap((a) => pickedGenerators(picks[a.id]).map((g) => [g, a.label])),
+        ),
         saves: (saves[juror] ?? []).filter((address) => allowed.has(address)),
         ballots: own,
     };
@@ -232,9 +234,7 @@ export async function castVote(
         throw badSignature;
     }
 
-    const [picks, saves, jurors] = await Promise.all([getAllPicks(), getAllSaves(), getJurors()]);
-    const eligible = await eligibleFor(award, grandShortlist({ picks, saves, jurors }));
-    const allowed = new Set(eligible.map((e) => e.address));
+    const allowed = new Set((await eligibleFor(award)).map((e) => e.address));
     if ([...ranking, ...conflicts].some((address) => !allowed.has(address))) {
         throw new JuryRefusal(
             `One of those pieces has left the ${award.label} ballot. Reload and pick again.`,
@@ -281,51 +281,22 @@ export async function castVote(
     return { ranking, conflicts, signedAt };
 }
 
-/** Puts an entry on the grand prize ballot for a juror, or takes it back. Rules 7.4. */
-export async function saveForGrand(
+/** Stars a piece for a juror, or takes the star back. A star is a bookmark of theirs, and no vote reads it. */
+export async function setSaved(
     juror: string,
     generator: string,
     saved: boolean,
 ): Promise<string[]> {
-    if (getGenuaryNow().getTime() >= Date.parse(eventWindowEndIso(getGenuaryWindowStartIso()))) {
-        throw new JuryRefusal("Saving for the grand prize ended with the month.", 409);
+    const grand = theAwards().find((a) => a.id === "grand");
+    if (!grand || awardPhase(grand, getGenuaryNow().getTime()) === "closed") {
+        throw new JuryRefusal("Saving ended with the grand prize vote.", 409);
     }
-    const [picks, ballots, eligible] = await Promise.all([
-        getAllPicks(),
-        getAllBallots(),
-        eligibleFor({ ...theAwards()[0], ...WHOLE_MONTH }, new Set()),
-    ]);
-    if (saved) {
-        if (!eligible.some((e) => e.address === generator)) {
-            throw new JuryRefusal("That piece isn't in the running.", 409);
-        }
-        if (Object.values(ballots).some((b) => b[juror]?.conflicts.includes(generator))) {
-            throw new JuryRefusal("You're sitting this piece out.", 409);
-        }
+    if (saved && !(await eligibleFor(WHOLE_MONTH)).some((e) => e.address === generator)) {
+        throw new JuryRefusal("That piece isn't in the running.", 409);
     }
-
-    const winners = weeklyWinners(picks);
-    const { before, after } = await mutateSaves(juror, (current) => {
+    const { after } = await mutateSaves(juror, (current) => {
         if (current.includes(generator) === saved) return null;
-        const next = saved
-            ? [...current, generator]
-            : current.filter((address) => address !== generator);
-        if (saved && countedSaves(next, winners).length > SAVES_PER_JUROR) {
-            throw new JuryRefusal(
-                `You've saved ${SAVES_PER_JUROR}. Take one back to save another.`,
-                409,
-            );
-        }
-        return next;
+        return saved ? [...current, generator] : current.filter((address) => address !== generator);
     });
-    if (before !== after) {
-        await appendAuditLog({
-            actor: juror,
-            action: saved ? "grand.save" : "grand.unsave",
-            target: generator,
-            before,
-            after,
-        });
-    }
     return after;
 }
