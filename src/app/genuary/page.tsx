@@ -162,7 +162,11 @@ export default async function GenuaryPage({
         await Promise.all([
             searchParams,
             safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
-            fetchGenuaryEntries().catch(() => ({ factories: [], entries: [], excluded: [] })),
+            fetchGenuaryEntries({ noted: true }).catch(() => ({
+                factories: [],
+                entries: [],
+                excluded: [],
+            })),
             safePublicRead("hub:results", () => getAllDrawResults(), {}),
             safePublicRead("hub:picks", () => getAllPicks(), {}),
             safePublicRead("hub:payouts", () => getAllPayouts(), {}),

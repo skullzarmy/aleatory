@@ -8,10 +8,12 @@ import {
     stampMoves,
     STAMPS_TO_CLAIM,
 } from "@/lib/genuary-stamps";
+import { stampProgress } from "@/lib/genuary-stamp-progress";
 import { ALBUM, ALBUM_BUTTON, ALBUM_LINK, STAMP_GAME } from "./album";
 import { ByViewer } from "./ByViewer";
 import { OwnPageLink } from "./OwnPageLink";
 import { StampArt, StampSlot } from "./StampArt";
+import { StampCheck, UnlessMade } from "./StampCheck";
 
 /** What the count comes to, said to the card's owner and about them. */
 function standing(
@@ -66,23 +68,35 @@ function Moves({
         );
     } else if (makeFirst) {
         main = (
-            <Link href={studio} className={ALBUM_BUTTON}>
-                Make today&apos;s art
-            </Link>
+            <UnlessMade wallet={card.wallet} today={today}>
+                <Link href={studio} className={ALBUM_BUTTON}>
+                    Make today&apos;s art
+                </Link>
+            </UnlessMade>
         );
     } else if (gold === "waiting") {
-        main = <p className="text-xl font-bold">You earned today&apos;s stamp!</p>;
+        // The line below says so.
+        main = null;
     }
 
     return (
         <div className="flex flex-col items-center gap-4 text-center">
             <div className="stamp-float w-40 -rotate-6 sm:w-48 lg:w-56">{art}</div>
             {main}
+            <StampCheck
+                wallet={card.wallet}
+                today={today}
+                shown={stampProgress(card)}
+                earned={gold === "waiting" && !make}
+                done={gold !== "open" && !make}
+            />
             <div className="flex flex-wrap items-center justify-center gap-x-6">
                 {make && !makeFirst && (
-                    <Link href={studio} className={ALBUM_LINK}>
-                        Make today&apos;s art
-                    </Link>
+                    <UnlessMade wallet={card.wallet} today={today}>
+                        <Link href={studio} className={ALBUM_LINK}>
+                            Make today&apos;s art
+                        </Link>
+                    </UnlessMade>
                 )}
                 {missed !== null && (
                     <Link href={dayHref(missed)} className={ALBUM_LINK}>

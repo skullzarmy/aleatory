@@ -6,6 +6,7 @@ import { CupAddressDisplay } from "@/components/genuary/CupAddressDisplay";
 import { OwnPageLink } from "@/components/genuary/OwnPageLink";
 import { StampHero } from "@/components/genuary/StampHero";
 import { StampSheet } from "@/components/genuary/StampSheet";
+import { StampSync } from "@/components/genuary/StampSync";
 import { LastGood } from "@/components/LastGood";
 import { LiveRefresh } from "@/components/LiveRefresh";
 import { ReadFailed } from "@/components/ReadFailed";
@@ -18,6 +19,7 @@ import type { ClaimState } from "@/lib/genuary-claim-state";
 import { STAMP_CARD_CONTRACT } from "@/lib/genuary-claims";
 import { getCupWindowDates } from "@/lib/genuary-cup-visibility";
 import { readStampCard } from "@/lib/genuary-stamp-card";
+import { stampProgress } from "@/lib/genuary-stamp-progress";
 import { earnedStamps, STAMPS_TO_CLAIM } from "@/lib/genuary-stamps";
 import { isTezosWalletAddress } from "@/lib/genuary-draw-core.mjs";
 import { getGenuaryNow, getGenuaryWindowStartIso } from "@/lib/genuary-store";
@@ -86,6 +88,7 @@ export default async function StampCardPage({ params }: { params: Params }) {
     return (
         <LastGood>
             <LiveRefresh seconds={120} />
+            <StampSync wallet={address} shown={stampProgress(card)} />
             <div className="mx-auto max-w-6xl space-y-8 px-4 py-10 sm:space-y-10 sm:py-12">
                 <header className="min-w-0 space-y-3">
                     <p className="font-mono text-xs font-semibold uppercase tracking-widest text-genuary">

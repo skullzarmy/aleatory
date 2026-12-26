@@ -32,7 +32,7 @@ export function CupPrize({ note, as: Tag = "p" }: { note: string | null; as?: "p
                 {note && (
                     <span className="rounded-full bg-[#ff6b47] px-4 py-1.5 text-lg leading-tight text-[#17181c] sm:text-xl">
                         {note}
-                        <span className="sr-only">. </span>
+                        <span className="sr-only">{note.endsWith("!") ? " " : ". "}</span>
                     </span>
                 )}
             </span>

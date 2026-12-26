@@ -123,6 +123,8 @@ class FakeTzkt {
     head = END_LEVEL + 10;
     /** Paths that answer 503. */
     down: RegExp | null = null;
+    /** An entry ARTIST has just published, which no factory list names yet. */
+    late: { day: number; address: string; sealed: boolean; tags: string[] } | null = null;
     constructor(readonly days: number) {}
 
     private readonly generators = () =>
@@ -133,7 +135,8 @@ class FakeTzkt {
         const q = url.searchParams;
         const path = url.pathname;
         if (this.down?.test(path + url.search)) return new Response("", { status: 503 });
-        const of = this.generators().find((g) => path.includes(g.address));
+        const late = this.late ? [this.late] : [];
+        const of = [...this.generators(), ...late].find((g) => path.includes(g.address));
         const page = <T>(rows: T[]) => {
             const offset = Number(q.get("offset") ?? 0);
             return Response.json(rows.slice(offset, offset + Number(q.get("limit") ?? 100)));
@@ -165,20 +168,46 @@ class FakeTzkt {
             const doc = JSON.stringify({ name: `Day ${of.day}`, tags: ["genuary2027"] });
             return page([{ value: Buffer.from(doc).toString("hex") }]);
         }
+        if (of && path.endsWith("/keys/content")) {
+            const doc = JSON.stringify({ name: `Day ${of.day}`, tags: this.late?.tags });
+            return Response.json({ value: Buffer.from(doc).toString("hex") });
+        }
+        if (of && path === `/v1/contracts/${of.address}`) {
+            return Response.json({
+                address: of.address,
+                creator: { address: FACTORY },
+                firstActivityTime: noon(of.day),
+            });
+        }
+        if (path === "/v1/operations/originations") {
+            return page(
+                q.get("initiator") === ARTIST
+                    ? late.map(({ address }) => ({
+                          hash: operation("deploy"),
+                          originatedContract: { address },
+                      }))
+                    : [],
+            );
+        }
         if (of && path.endsWith("/storage")) {
             const asked = q.get("path");
             if (asked === "administrator") return Response.json(ARTIST);
-            if (asked === "art.code_sealed") return Response.json(true);
+            if (asked === "art.code_sealed") {
+                return Response.json(this.late?.address === of.address ? this.late.sealed : true);
+            }
             return new Response(null, { status: 204 });
         }
         if (path === "/v1/contracts/events") {
-            const wanted = (q.get("contract.in") ?? q.get("contract") ?? "").split(",");
+            const wanted = (q.get("contract.in") ?? q.get("contract"))?.split(",");
+            const buyer = q.get("payload.buyer");
             if (q.get("tag") !== "mint" || (q.get("payload.token_id") ?? "0") !== "0") {
                 return page([]);
             }
             return page(
                 this.generators()
-                    .filter((g) => wanted.includes(g.address))
+                    .filter(
+                        (g) => (wanted?.includes(g.address) ?? true) && (buyer ?? ALICE) === ALICE,
+                    )
                     .map(({ address, day }) => ({
                         id: day,
                         level: levelAt(noon(day)),
@@ -212,15 +241,16 @@ class FakeTzkt {
 async function load() {
     Object.assign(CONTRACTS, { router: ROUTER });
     Object.assign(deployed, { stampCard: b58Encode(bytes("cards", 20), PrefixV2.ContractHash) });
-    const [desk, claims, ledger, stampCards, cache, route] = await Promise.all([
+    const [desk, claims, ledger, stampCards, cache, route, entries] = await Promise.all([
         import("./genuary-claim-desk"),
         import("./genuary-claims"),
         import("./genuary-stamp-ledger"),
         import("./genuary-stamp-card"),
         import("./cache"),
         import("../app/api/genuary/claims/route"),
+        import("./genuary-chain"),
     ]);
-    return { ...desk, ...claims, ...ledger, ...stampCards, ...cache, ...route };
+    return { ...desk, ...claims, ...ledger, ...stampCards, ...cache, ...route, ...entries };
 }
 
 async function main() {
@@ -285,10 +315,10 @@ async function main() {
     const site = await load();
     const chain = new FakeTzkt(8);
     globalThis.fetch = (input, init) => chain.fetch(input, init);
-    const fresh = (over: Partial<Pick<FakeTzkt, "head" | "down">> = {}) => {
+    const fresh = (over: Partial<Pick<FakeTzkt, "head" | "down" | "late">> = {}) => {
         resetGenuaryStoreForTesting();
         site.resetRedisClientForTesting();
-        Object.assign(chain, { head: END_LEVEL + 10, down: null }, over);
+        Object.assign(chain, { head: END_LEVEL + 10, down: null, late: null }, over);
     };
 
     await test("a mint is on its collector's card as soon as the chain has it", async () => {
@@ -304,6 +334,75 @@ async function main() {
         assert.equal(card.days[2].collected?.gold, true);
         assert.equal(card.days[2].collected?.seed, operation("mint 3"));
         assert.deepEqual(await site.walletCollects(ALICE), {}, "the record a claim reads waits");
+    });
+
+    await test("a check puts what was just published and collected on the card, and only there", async () => {
+        const address = generatorOf(200);
+        const published = { day: 20, address, sealed: false, tags: ["genuary2027"] };
+        setClock(Date.parse(noon(20)) + 60_000, 20);
+        fresh({ head: levelAt(noon(20)) + 5, late: published });
+        await site.fetchGenuaryEntries();
+        // Still being sent to the chain a part at a time.
+        assert.deepEqual((await site.checkCard(ARTIST)).published, []);
+
+        // The scan above is a minute from its next look, and the chain has moved on.
+        chain.late = { ...published, sealed: true };
+        chain.head += 5;
+        const news = await site.checkCard(ARTIST);
+        assert.deepEqual(news.published, [
+            { generator: address, operation: operation("deploy"), day: 20 },
+        ]);
+        assert.ok(news.progress.made.includes(20));
+        assert.equal(news.live, true);
+        const count = async (noted: boolean) =>
+            (await site.fetchGenuaryEntries({ noted })).entries.filter((e) => e.day === 20).length;
+        assert.equal(await count(true), 1, "the day's count has it");
+        assert.equal(await count(false), 0, "draws, counts and claims wait for the scan");
+
+        // Nobody else can have it, whoever asks.
+        const other = await site.checkCard(ALICE);
+        assert.deepEqual([other.published, other.progress.made], [[], []]);
+        assert.deepEqual(other.progress.collected, [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert.deepEqual(await site.walletCollects(ALICE), {}, "the record a claim reads waits");
+
+        // A scan that has read past the note's block has the last word.
+        site.resetRedisClientForTesting();
+        assert.equal(await count(true), 0);
+    });
+
+    await test("an entry without the tag, or refused by the chain, earns nothing", async () => {
+        const address = generatorOf(200);
+        fresh({ late: { day: 20, address, sealed: true, tags: ["art"] } });
+        assert.equal((await site.checkCard(ARTIST)).published[0].day, null);
+        fresh({
+            late: { day: 20, address, sealed: true, tags: ["genuary2027"] },
+            down: /originations/,
+        });
+        await assert.rejects(site.checkCard(ARTIST));
+        setClock(END - 3_600_000);
+    });
+
+    await test("a check takes turns by caller, and only for a wallet", async () => {
+        fresh();
+        const { POST } = await import("../app/api/genuary/stamps/route");
+        const post = (body: unknown, ip: string) =>
+            POST(
+                new Request("https://aleatory.art/api/genuary/stamps", {
+                    method: "POST",
+                    headers: { "x-nf-client-connection-ip": ip },
+                    body: JSON.stringify(body),
+                }),
+            );
+        const [first, ...rest] = await Promise.all(
+            ["1.1.1.1", "1.1.1.1", "2.2.2.2"].map((ip) => post({ wallet: BOB }, ip)),
+        );
+        assert.deepEqual(
+            [first, ...rest].map((r) => r.status),
+            [200, 429, 200],
+        );
+        assert.equal(((await first.json()) as { wallet: string }).wallet, BOB);
+        assert.equal((await post({ wallet: "nobody" }, "3.3.3.3")).status, 400);
+        assert.equal((await post({}, "3.3.3.3")).status, 400);
     });
 
     await test("claiming opens as the event ends, and only with a contract", async () => {

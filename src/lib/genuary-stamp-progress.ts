@@ -26,6 +26,26 @@ export interface MintedStamp {
     readonly degraded: boolean;
 }
 
+/** A card just read off the chain, with what its wallet made and collected of late. */
+export interface CardNews {
+    readonly wallet: string;
+    /** `day` is the one whose Made stamp the generator is, or null when it earned none. */
+    readonly published: readonly {
+        readonly generator: string;
+        readonly operation: string | null;
+        readonly day: number | null;
+    }[];
+    /** Entries collected from since the record was last read. */
+    readonly collected: readonly string[];
+    /** The UTC date claiming opens, as `February 1`. */
+    readonly opens: string;
+    /** The event is running. */
+    readonly live: boolean;
+    readonly progress: StampProgress;
+    /** True when the card may be behind, so its count is not worth saying. */
+    readonly degraded: boolean;
+}
+
 export function stampProgress(card: StampCard): StampProgress {
     return {
         made: card.days.filter((d) => d.made).map((d) => d.day),
@@ -44,3 +64,6 @@ export function mergeProgress(a: StampProgress, b: StampProgress): StampProgress
         [...new Set([...x, ...y])].sort((m, n) => m - n);
     return { made: both(a.made, b.made), collected: both(a.collected, b.collected) };
 }
+
+/** The CDN's tag for the pages of one wallet's card. */
+export const stampCardTag = (wallet: string) => `genuary-stamps-${wallet}`;

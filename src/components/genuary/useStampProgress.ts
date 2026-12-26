@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { mergeProgress, type StampProgress } from "@/lib/genuary-stamp-progress";
 
 /**
@@ -8,11 +8,13 @@ import { mergeProgress, type StampProgress } from "@/lib/genuary-stamp-progress"
  * answer below can be half a minute old, so the two are read together.
  */
 const seen = new Map<string, StampProgress>();
+const readers = new Set<() => void>();
 
 export function rememberProgress(wallet: string, progress: StampProgress): StampProgress {
     const before = seen.get(wallet);
     const now = before ? mergeProgress(before, progress) : progress;
     seen.set(wallet, now);
+    for (const reread of readers) reread();
     return now;
 }
 
@@ -20,10 +22,24 @@ export function rememberProgress(wallet: string, progress: StampProgress): Stamp
 export const knownProgress = (wallet: string | null): StampProgress | undefined =>
     wallet ? seen.get(wallet) : undefined;
 
+function subscribe(reread: () => void) {
+    readers.add(reread);
+    return () => {
+        readers.delete(reread);
+    };
+}
+
 /** The days a wallet's stamp card holds: undefined while it is read, null when it can't be. */
 export function useStampProgress(wallet: string | null): StampProgress | null | undefined {
     const [read, setRead] = useState<{ wallet: string; progress: StampProgress | null } | null>(
         null,
+    );
+
+    // A stamp that lands anywhere in this tab counts everywhere in it.
+    const known = useSyncExternalStore(
+        subscribe,
+        useCallback(() => knownProgress(wallet), [wallet]),
+        () => undefined,
     );
 
     useEffect(() => {
@@ -44,5 +60,5 @@ export function useStampProgress(wallet: string | null): StampProgress | null | 
         };
     }, [wallet]);
 
-    return read && read.wallet === wallet ? read.progress : undefined;
+    return read && read.wallet === wallet ? (known ?? read.progress) : undefined;
 }

@@ -23,7 +23,11 @@ export async function GET(request: Request) {
     }
 
     const [snapshot, { data: results }, now] = await Promise.all([
-        fetchGenuaryEntries().catch(() => ({ factories: [], entries: [], excluded: [] })),
+        fetchGenuaryEntries({ noted: true }).catch(() => ({
+            factories: [],
+            entries: [],
+            excluded: [],
+        })),
         safePublicRead("participation:results", () => getAllDrawResults(), {}),
         Promise.resolve(getGenuaryNow()),
     ]);

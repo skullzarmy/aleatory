@@ -15,6 +15,7 @@
  */
 import { CHUNK_SIZE, chunkArray, fetchGenuaryEntries } from "./genuary-chain";
 import {
+    FINALITY,
     fetchFinalizedLevel,
     fetchPaginatedEvents,
     fetchTransactionsByIds,
@@ -190,63 +191,90 @@ const chainSource: LedgerSource = {
 
     finalizedLevel: fetchFinalizedLevel,
 
-    async collects(generators, afterLevel, toLevel) {
-        const windowStartIso = getGenuaryWindowStartIso();
-        const windowEndIso = eventWindowEndIso(windowStartIso);
-        const markets = (await lineage()).marketplaces.map((m) => m.address);
-        if (markets.length === 0) throw new StoreUnavailableError("No marketplace is known");
-
-        const from =
-            afterLevel === null
-                ? `timestamp.ge=${encodeURIComponent(windowStartIso)}`
-                : `level.gt=${afterLevel}`;
-        const range = `${from}&level.le=${toLevel}&timestamp.lt=${encodeURIComponent(windowEndIso)}`;
-        const wanted = new Set(generators);
-        const [mints, allSales] = await Promise.all([
-            fetchPaginatedEvents(`contract.in=${generators.join(",")}&tag=mint&${range}`),
-            fetchPaginatedEvents(`contract.in=${markets.join(",")}&tag=sale&${range}`),
-        ]);
-        const sales = allSales.filter(
-            (ev) =>
-                wanted.has(text(ev.payload?.collection)) &&
-                ev.payload?.buyer !== ev.payload?.seller,
-        );
-
-        // A piece bought now may have been minted in a stretch read long ago.
-        const soldFrom = [...new Set(sales.map((ev) => text(ev.payload?.collection)))];
-        const allMints =
-            soldFrom.length > 0 && afterLevel !== null
-                ? await fetchPaginatedEvents(
-                      `contract.in=${soldFrom.join(",")}&tag=mint&level.le=${toLevel}`,
-                  )
-                : mints;
-        const mintTx = new Map<string, number>();
-        for (const ev of [...mints, ...allMints]) {
-            if (ev.transactionId === undefined) continue;
-            mintTx.set(`${ev.contract?.address}:${ev.payload?.token_id}`, ev.transactionId);
-        }
-
-        const found = [
-            ...mints.map((ev) => ({ ev, generator: text(ev.contract?.address) })),
-            ...sales.map((ev) => ({ ev, generator: text(ev.payload?.collection) })),
-        ].sort((a, b) => a.ev.level - b.ev.level || a.ev.id - b.ev.id);
-        const txOf = ({ ev, generator }: { ev: TzktEventRow; generator: string }) =>
-            mintTx.get(`${generator}:${ev.payload?.token_id}`);
-        const transactions = await fetchTransactionsByIds(found.flatMap((f) => txOf(f) ?? []));
-
-        return found.flatMap((f) => {
-            const wallet = text(f.ev.payload?.buyer);
-            const seed = transactions.get(txOf(f) ?? -1)?.hash;
-            if (!wallet || wallet.startsWith("KT1") || !seed) return [];
-            return [
-                {
-                    wallet,
-                    generator: f.generator,
-                    tokenId: String(f.ev.payload?.token_id ?? ""),
-                    seed,
-                    at: f.ev.timestamp,
-                },
-            ];
-        });
-    },
+    collects: (generators, afterLevel, toLevel) =>
+        readCollects({ generators }, afterLevel, toLevel),
 };
+
+/** Collects from `generators` by anybody, or everything one `buyer` collected. */
+async function readCollects(
+    of: { readonly generators: readonly string[] } | { readonly buyer: string },
+    afterLevel: number | null,
+    toLevel: number,
+): Promise<CollectRow[]> {
+    const windowStartIso = getGenuaryWindowStartIso();
+    const windowEndIso = eventWindowEndIso(windowStartIso);
+    const markets = (await lineage()).marketplaces.map((m) => m.address);
+    if (markets.length === 0) throw new StoreUnavailableError("No marketplace is known");
+
+    const from =
+        afterLevel === null
+            ? `timestamp.ge=${encodeURIComponent(windowStartIso)}`
+            : `level.gt=${afterLevel}`;
+    const range = `${from}&level.le=${toLevel}&timestamp.lt=${encodeURIComponent(windowEndIso)}`;
+    const wanted = "buyer" in of ? null : new Set(of.generators);
+    const bought = "buyer" in of ? `&payload.buyer=${of.buyer}` : "";
+    const minted = "buyer" in of ? "" : `contract.in=${of.generators.join(",")}&`;
+    const [mints, allSales] = await Promise.all([
+        fetchPaginatedEvents(`${minted}tag=mint${bought}&${range}`),
+        fetchPaginatedEvents(`contract.in=${markets.join(",")}&tag=sale${bought}&${range}`),
+    ]);
+    const sales = allSales.filter(
+        (ev) =>
+            (wanted?.has(text(ev.payload?.collection)) ?? true) &&
+            ev.payload?.buyer !== ev.payload?.seller,
+    );
+
+    // A piece bought now may have been minted in a stretch read long ago, or by somebody else.
+    const soldFrom = [...new Set(sales.map((ev) => text(ev.payload?.collection)))];
+    const allMints =
+        soldFrom.length > 0 && (afterLevel !== null || wanted === null)
+            ? await fetchPaginatedEvents(
+                  `contract.in=${soldFrom.join(",")}&tag=mint&level.le=${toLevel}`,
+              )
+            : mints;
+    const mintTx = new Map<string, number>();
+    for (const ev of [...mints, ...allMints]) {
+        if (ev.transactionId === undefined) continue;
+        mintTx.set(`${ev.contract?.address}:${ev.payload?.token_id}`, ev.transactionId);
+    }
+
+    const found = [
+        ...mints.map((ev) => ({ ev, generator: text(ev.contract?.address) })),
+        ...sales.map((ev) => ({ ev, generator: text(ev.payload?.collection) })),
+    ].sort((a, b) => a.ev.level - b.ev.level || a.ev.id - b.ev.id);
+    const txOf = ({ ev, generator }: { ev: TzktEventRow; generator: string }) =>
+        mintTx.get(`${generator}:${ev.payload?.token_id}`);
+    const transactions = await fetchTransactionsByIds(found.flatMap((f) => txOf(f) ?? []));
+
+    return found.flatMap((f) => {
+        const wallet = text(f.ev.payload?.buyer);
+        const seed = transactions.get(txOf(f) ?? -1)?.hash;
+        if (!wallet || wallet.startsWith("KT1") || !seed) return [];
+        return [
+            {
+                wallet,
+                generator: f.generator,
+                tokenId: String(f.ev.payload?.token_id ?? ""),
+                seed,
+                at: f.ev.timestamp,
+            },
+        ];
+    });
+}
+
+/** Blocks read twice, for an entry that was new when the record last moved. */
+const OVERLAP = 100;
+
+/**
+ * What `wallet` collected since the record was last read, up to the chain's
+ * head. The rows are for `noteCollect`, once their generators are known entries.
+ */
+export async function newestCollects(wallet: string): Promise<CollectRow[]> {
+    const [marks, finalized] = await Promise.all([
+        hgetAll(keyOf(getGenuaryWindowStartIso(), "read-to")),
+        fetchFinalizedLevel(),
+    ]);
+    const read = Object.values(marks).filter((m): m is number => typeof m === "number");
+    const after = read.length > 0 ? Math.min(...read) - OVERLAP : null;
+    return readCollects({ buyer: wallet }, after, finalized + FINALITY);
+}

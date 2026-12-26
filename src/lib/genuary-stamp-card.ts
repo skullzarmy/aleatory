@@ -1,23 +1,27 @@
 /** Server read behind a wallet's stamp card. */
 import { after } from "next/server";
-import { GENUARY_DAYS } from "./genuary";
-import { fetchCutoffBlock, fetchGenuaryEntries } from "./genuary-chain";
+import { GENUARY_DAYS, getGenuaryClockState } from "./genuary";
+import { fetchCutoffBlock, fetchGenuaryEntries, fetchPublished, noteEntry } from "./genuary-chain";
 import { fetchMintTransaction, FINALITY } from "./genuary-cup-chain";
 import { genuaryEntryDayCore } from "./genuary-draw-core.mjs";
 import {
     foldCollects,
     foldIsDue,
     latestCollects,
+    newestCollects,
     noteCollect,
     recordedThrough,
     walletCollects,
 } from "./genuary-stamp-ledger";
-import { type MintedStamp, stampProgress } from "./genuary-stamp-progress";
+import { type CardNews, type MintedStamp, stampProgress } from "./genuary-stamp-progress";
 import { stampCard, type StampCard } from "./genuary-stamps";
+import { getCupWindowDates } from "./genuary-cup-visibility";
 import {
+    claimTurn,
     getAllDrawResults,
     getEffectiveBlocklist,
     getGenuaryNow,
+    getGenuaryStorePrefix,
     getGenuaryWindowStartIso,
     revealedThroughDay,
     safePublicRead,
@@ -48,7 +52,7 @@ export async function readStampCard(wallet: string): Promise<{
     foldAfterResponse();
     const windowStartIso = getGenuaryWindowStartIso();
     const [snapshot, results, collects] = await Promise.all([
-        fetchGenuaryEntries(),
+        fetchGenuaryEntries({ noted: true }),
         safePublicRead("stamps:results", () => getAllDrawResults(), {}),
         safePublicRead(`stamps:${wallet}`, () => latestCollects(wallet, windowStartIso), {}),
     ]);
@@ -74,7 +78,7 @@ export async function stampMint(generator: string, tokenId: string): Promise<Min
     const windowStartIso = getGenuaryWindowStartIso();
     const [mint, snapshot] = await Promise.all([
         fetchMintTransaction(generator, tokenId),
-        fetchGenuaryEntries(),
+        fetchGenuaryEntries({ noted: true }),
     ]);
     if (!mint) return null;
     const { wallet, opHash: seed, timestamp: at } = mint;
@@ -90,6 +94,58 @@ export async function stampMint(generator: string, tokenId: string): Promise<Min
         ({ collected }) => collected?.generator === generator && collected.tokenId === tokenId,
     );
     return { wallet, earned: earned !== undefined, progress: stampProgress(card), degraded };
+}
+
+/** How far back a check looks for something published. The scan has long had the rest. */
+const PUBLISHED_WITHIN_MS = 86_400_000;
+
+/**
+ * Reads the chain now for what `wallet` has just made and collected, puts it on
+ * the card, and answers with the card as it stands. It notes only what the
+ * chain says, for display, and the scan and the record replace the notes.
+ */
+export async function checkCard(wallet: string): Promise<CardNews> {
+    const windowStartIso = getGenuaryWindowStartIso();
+    const since = new Date(Date.now() - PUBLISHED_WITHIN_MS).toISOString();
+    const [published, collects] = await Promise.all([
+        fetchPublished(wallet, since),
+        newestCollects(wallet),
+    ]);
+    // An entry that is minutes old can be collected before any scan has it.
+    const settled = new Set<string>();
+    for (const generator of new Set([
+        ...published.map((p) => p.generator),
+        ...collects.map((c) => c.generator),
+    ])) {
+        if (await noteEntry(generator)) settled.add(generator);
+    }
+    const entries = new Set(
+        (await fetchGenuaryEntries({ noted: true })).entries.map((e) => e.address),
+    );
+    for (const row of collects) {
+        if (entries.has(row.generator)) await noteCollect(row, windowStartIso);
+    }
+
+    const { card, degraded } = await readStampCard(wallet);
+    return {
+        wallet,
+        published: published
+            .filter((p) => settled.has(p.generator))
+            .map((p) => ({
+                ...p,
+                day: card.days.find((d) => d.made?.generator === p.generator)?.day ?? null,
+            })),
+        collected: collects.filter((c) => entries.has(c.generator)).map((c) => c.generator),
+        opens: getCupWindowDates(windowStartIso).windowEndDay,
+        live: getGenuaryClockState(getGenuaryNow().getTime(), windowStartIso).phase === "live",
+        progress: stampProgress(card),
+        degraded,
+    };
+}
+
+/** True once for each `what`, for the caller who then clears the pages drawn without it. */
+export function isNews(what: string): Promise<boolean> {
+    return claimTurn(`${getGenuaryStorePrefix()}stamps:news:${what}`, 3_600);
 }
 
 export type FinalCard =
