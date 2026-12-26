@@ -14,7 +14,6 @@ import {
     fetchGenuaryEntries,
     OutOfTime,
     runPool,
-    tzktJson,
     within,
 } from "./genuary-chain";
 import {
@@ -37,6 +36,7 @@ import {
     StoreUnavailableError,
 } from "./genuary-store";
 import { lineage } from "./router";
+import { indexerJson } from "./tzkt";
 
 const PAGE_SIZE = 1000;
 const TX_CHUNK_SIZE = 100;
@@ -69,13 +69,12 @@ interface TzktTxRow {
 }
 
 /**
- * An indexer read the count cannot stand without. `tzktJson` answers null when
- * TzKT does not, and a count made from the rows that did arrive would rank
- * collectors wrongly, so it throws the error `safePublicRead` answers with the
- * last good count.
+ * An indexer read the count cannot stand without. A count made from the rows
+ * that did arrive would rank collectors wrongly, so any other answer throws the
+ * error `safePublicRead` answers with the last good count.
  */
-export async function cupRead<T>(path: string): Promise<T> {
-    const rows = await tzktJson<T>(path);
+async function cupRead<T>(path: string): Promise<T> {
+    const rows = await indexerJson<T>(path).catch(() => null);
     if (rows === null) throw new StoreUnavailableError(`TzKT did not answer ${path}`);
     return rows;
 }

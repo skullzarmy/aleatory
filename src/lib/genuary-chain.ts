@@ -7,7 +7,6 @@
 import { finishAfterResponse } from "./after-response";
 import { BLOCKED_GENERATORS } from "./blocklist";
 import { cacheWrap, peekCache } from "./cache";
-import { tzktApi } from "./config";
 import { fetchLiveCatalog, type GeneratorSummary } from "./generator";
 import { dayCutoffIso, evaluateGenuaryEntry } from "./genuary";
 import {
@@ -42,7 +41,7 @@ import {
     StoreUnavailableError,
 } from "./genuary-store";
 import { allFactories, readAddresses } from "./router";
-import { indexerFetch, indexerJson, type TzktContract } from "./tzkt";
+import { indexerJson, type TzktContract } from "./tzkt";
 import { ipfsImageUrl } from "@/utils/ipfs";
 
 export interface GenuaryChainEntry {
@@ -104,19 +103,6 @@ export async function runPool<T, R>(
     return results;
 }
 
-/** Null for "nothing there" and for "no answer" alike. `onFailure` hears the second. */
-export async function tzktJson<T>(path: string, onFailure?: () => void): Promise<T | null> {
-    try {
-        const res = await indexerFetch(`${tzktApi()}${path}`, { cache: "no-store" });
-        if (res.status === 429 || res.status >= 500) onFailure?.();
-        if (!res.ok || res.status === 204) return null;
-        return (await res.json()) as T;
-    } catch {
-        onFailure?.();
-        return null;
-    }
-}
-
 export class OutOfTime extends Error {}
 
 /** `work`, or `OutOfTime` once `deadline` has passed. */
@@ -152,7 +138,7 @@ export async function fetchCutoffBlock(day: number): Promise<DrawSeedBlock | nul
                 limit: "1",
                 select: "level,hash,timestamp",
             });
-            const rows = await tzktJson<DrawSeedBlock[]>(`/v1/blocks?${qs}`);
+            const rows = await indexerJson<DrawSeedBlock[]>(`/v1/blocks?${qs}`).catch(() => null);
             const block = rows?.[0];
             if (!block || typeof block.hash !== "string" || typeof block.level !== "number") {
                 return null;

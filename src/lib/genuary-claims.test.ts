@@ -59,6 +59,9 @@ function setClock(at: number, pace = PACE) {
         realTimeout(fn, ms / pace)) as typeof setTimeout;
 }
 
+/** The indexer's pacer holds its last slot by the clock, so the slot has to end before time goes back. */
+const paceEnds = () => new Promise((resolve) => realTimeout(resolve, 10));
+
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
     await fn();
@@ -360,6 +363,7 @@ async function main() {
     await test("a check puts what was just published and collected on the card, and only there", async () => {
         const address = generatorOf(200);
         const published = { day: 20, address, sealed: false, tags: ["genuary2027"] };
+        await paceEnds();
         setClock(Date.parse(noon(20)) + 60_000, 20);
         fresh({ head: levelAt(noon(20)) + 5, late: published });
         await site.fetchGenuaryEntries();
