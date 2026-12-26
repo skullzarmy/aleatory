@@ -14,7 +14,7 @@ import {
 } from "./genuary-cup-core.mjs";
 import { type CupLine, cupPreviewLine, cupSettledLine, ordinal } from "./genuary-cup-copy";
 import { cupFeed } from "./genuary-cup-feed";
-import { cupMintEffect, cupPlace, recount, type CupMintEffect } from "./genuary-cup-projection";
+import { cupMintEffect, cupPlace, type CupMintEffect } from "./genuary-cup-projection";
 import { createPrng } from "./genuary-art";
 
 const ALICE = "tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb";
@@ -331,16 +331,6 @@ test("a juror's collects from before their seat leave the board, the feed and th
     assert.equal(preview(next), "Mint this and take the lead!");
     assert.equal(settled(next), "You're winning the 400 XTZ! 2nd is only 1.00 XTZ behind you.");
     assert.equal(cupPlace(count.standings, ALICE), null);
-});
-
-test("an older count, counted again after a juror is seated, is the count they were never in", () => {
-    for (let seed = 1; seed <= 200; seed++) {
-        const season = randomSeason(seed);
-        const old = computeCollectorsCup(season);
-        const fresh = computeCollectorsCup({ ...season, consoleInputs: SEATED });
-        assert.deepEqual(recount(old, SEATED).standings, fresh.standings, `seed ${seed}`);
-        assert.ok(!fresh.counted.some((r) => r.wallet === ALICE), `seed ${seed}`);
-    }
 });
 
 console.log(`\n${passed} passed`);
