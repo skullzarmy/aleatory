@@ -334,7 +334,9 @@ export function Theater({
                     }}
                     // Escape leaves full screen first, and the theater on the next press.
                     onEscapeKeyDown={(e) => {
-                        if (document.fullscreenElement) e.preventDefault();
+                        if (!document.fullscreenElement) return;
+                        e.preventDefault();
+                        void document.exitFullscreen().catch(() => {});
                     }}
                     className="fixed inset-0 z-50 bg-black focus:outline-none"
                 >
