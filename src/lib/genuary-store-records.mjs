@@ -64,6 +64,7 @@ const KEY_SUFFIXES = Object.freeze({
     forfeits: "forfeits",
     legacyBallots: "ballots",
     ballotsPrefix: "ballots:",
+    saves: "saves",
     picks: "picks",
     payouts: "payouts",
     blocklist: "blocklist",
@@ -159,6 +160,12 @@ export function parseBallot(b) {
         signedMessage: typeof b.signedMessage === "string" ? b.signedMessage : undefined,
         signedAt: b.signedAt,
     };
+}
+
+/** What one juror saved for the grand prize ballot. */
+export function parseSaves(v) {
+    if (!isRecord(v) || !Array.isArray(v.generators)) return [];
+    return [...new Set(v.generators.filter((g) => typeof g === "string" && g))];
 }
 
 export function parseForfeit(day, v) {

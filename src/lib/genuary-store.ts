@@ -55,6 +55,7 @@ import {
     parseForfeit,
     parsePayout,
     parsePick,
+    parseSaves,
     type StoredBallot,
     type StoredDayFreeEntries,
     type StoredFreeEntry,
@@ -1023,6 +1024,36 @@ export async function setBallot(
     ballot: StoredBallot,
 ): Promise<void> {
     await hsetField(ballotsKeyForAward(award), juror, ballot);
+}
+
+/** What each juror saved for the grand prize ballot, by wallet. */
+export async function getAllSaves(): Promise<Record<string, string[]>> {
+    const raw = await hgetAll(GENUARY_STORE_KEYS.saves);
+    return Object.fromEntries(Object.entries(raw).map(([juror, v]) => [juror, parseSaves(v)]));
+}
+
+/**
+ * Changes one juror's saves, trying again when another tab got there first.
+ * `change` answers the new list, or null to leave it as it is.
+ */
+export async function mutateSaves(
+    juror: string,
+    change: (current: readonly string[]) => string[] | null,
+    maxRetries = 12,
+): Promise<{ before: string[]; after: string[] }> {
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+        const raw = await hgetFieldRaw(GENUARY_STORE_KEYS.saves, juror);
+        const before = raw
+            ? parseSaves(parseMaybeJson(raw, `${GENUARY_STORE_KEYS.saves}:${juror}`))
+            : [];
+        const after = change(before);
+        if (!after) return { before, after: before };
+        const next = JSON.stringify({ generators: after, updatedAt: new Date().toISOString() });
+        if (await hsetFieldCas(GENUARY_STORE_KEYS.saves, juror, raw, next)) {
+            return { before, after };
+        }
+    }
+    throw new StoreUnavailableError(STORE_UNAVAILABLE_MESSAGE);
 }
 
 export async function getAllForfeits(): Promise<Record<number, StoredForfeit>> {

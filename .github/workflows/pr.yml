@@ -47,6 +47,7 @@ jobs:
           diff -u src/lib/genuary-themes.json admin/src/lib/genuary-themes.json
           diff -u src/lib/genuary-store-records.mjs admin/src/lib/genuary-store-records.mjs
           diff -u src/lib/genuary-store-records.d.mts admin/src/lib/genuary-store-records.d.mts
+          diff -u src/lib/genuary-jury-core.ts admin/src/lib/genuary-jury-core.ts
 
       - name: Types
         run: npx tsc --noEmit

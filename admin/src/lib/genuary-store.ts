@@ -34,6 +34,7 @@ import {
     parseForfeit,
     parsePayout,
     parsePick,
+    parseSaves,
     type StoredBallot,
     type StoredDayFreeEntries,
     type StoredFreeEntry,
@@ -171,6 +172,8 @@ export interface ExclusionPeriod {
 }
 
 export interface StoredJurorEntry {
+    /** The juror's public name, for the console. */
+    readonly name?: string;
     readonly addedAt: string;
     readonly removedAt?: string;
     readonly removedReason?: string;
@@ -972,12 +975,10 @@ export async function getAllBallots(): Promise<
     return out;
 }
 
-export async function saveBallot(
-    award: GenuaryAwardId,
-    juror: string,
-    ballot: StoredBallot,
-): Promise<void> {
-    await hsetField(ballotsKeyForAward(award), juror, ballot);
+/** What each juror saved for the grand prize ballot, by wallet. */
+export async function getAllSaves(): Promise<Record<string, string[]>> {
+    const raw = await hgetAll(GENUARY_STORE_KEYS.saves);
+    return Object.fromEntries(Object.entries(raw).map(([juror, v]) => [juror, parseSaves(v)]));
 }
 
 export async function getAllForfeits(): Promise<Record<number, StoredForfeit>> {
@@ -1373,6 +1374,7 @@ export async function getJurorEntries(): Promise<Record<string, StoredJurorEntry
         if (periods.length === 0) continue;
         const latest = periods[periods.length - 1];
         out[addr] = {
+            ...(typeof v.name === "string" && v.name ? { name: v.name } : {}),
             addedAt: latest.addedAt,
             ...(latest.removedAt ? { removedAt: latest.removedAt } : {}),
             ...(latest.removedReason ? { removedReason: latest.removedReason } : {}),
@@ -1390,7 +1392,7 @@ export async function getJurors(): Promise<string[]> {
         .sort(compareAddresses);
 }
 
-export async function addJuror(address: string, addedAtIso?: string): Promise<void> {
+export async function addJuror(address: string, addedAtIso?: string, name?: string): Promise<void> {
     const ts = addedAtIso ?? getGenuaryNow().toISOString();
     const existing = (await getJurorEntries())[address];
     const prior = existing?.periods ? [...existing.periods] : [];
@@ -1399,7 +1401,9 @@ export async function addJuror(address: string, addedAtIso?: string): Promise<vo
         return;
     }
     const periods: ExclusionPeriod[] = [...prior, { addedAt: ts }];
+    const seat = name || existing?.name;
     await hsetField(GENUARY_STORE_KEYS.jurors, address, {
+        ...(seat ? { name: seat } : {}),
         addedAt: ts,
         periods,
     });
@@ -1439,6 +1443,7 @@ export async function removeJuror(
     }
     const latest = prior[prior.length - 1];
     await hsetField(GENUARY_STORE_KEYS.jurors, address, {
+        ...(existing.name ? { name: existing.name } : {}),
         addedAt: latest?.addedAt ?? existing.addedAt,
         removedAt: latest?.removedAt ?? ts,
         removedReason: latest?.removedReason ?? cleanReason,

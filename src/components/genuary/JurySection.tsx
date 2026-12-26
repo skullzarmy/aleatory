@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { GENUARY } from "@/lib/genuary";
+import { JurorLine } from "./jury/JurorLine";
 
 /** Who picks the weekly winners and the grand prize, with what they picked under them. */
 export function JurySection({ children }: { children?: ReactNode }) {
@@ -18,6 +19,7 @@ export function JurySection({ children }: { children?: ReactNode }) {
                 {jury.heading}
             </h2>
             <p className="mt-1 text-sm text-muted-foreground sm:text-base">{jury.summary}</p>
+            <JurorLine />
 
             <ul className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {jury.members.map((juror) => (

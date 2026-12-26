@@ -105,6 +105,11 @@ export function TallyScreen({
     }
 
     const ballotEntries = Object.entries(awardBallots);
+    const seated = state.jurors ?? [];
+    const nameOf = (juror: string) => state.jurorEntries?.[juror]?.name ?? juror;
+    const coverOf = new Map(state.entries.map((e) => [e.address, e.coverUrl]));
+    const sealed = state.sealed?.includes(award.id) ?? false;
+    const voted = state.voted?.[award.id] ?? [];
 
     return (
         <div className="space-y-6">
@@ -136,10 +141,31 @@ export function TallyScreen({
                     </div>
                 </div>
 
-                <p className="text-xs text-dim">
-                    {tally?.totalJurors ?? 0} signed ballot(s) cast · Conflicted votes excluded and
-                    remaining scores scaled by (jurors / non-conflicted jurors).
-                </p>
+                {sealed ? (
+                    <div className="rounded-lg border border-line/60 bg-base/60 p-3">
+                        <p className="text-sm text-fg">
+                            The tally opens once you&apos;ve voted at /genuary/jury, or when voting
+                            closes ({award.votingEndIso}).
+                        </p>
+                        <ul className="mt-2 text-sm">
+                            {seated.map((juror) => (
+                                <li key={juror} className="flex justify-between gap-3 py-1">
+                                    <span className="break-all text-fg">{nameOf(juror)}</span>
+                                    <span
+                                        className={voted.includes(juror) ? "text-ok" : "text-dim"}
+                                    >
+                                        {voted.includes(juror) ? "Voted" : "Not yet"}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                ) : (
+                    <p className="text-xs text-dim">
+                        {tally?.totalJurors ?? 0} signed ballot(s) counted · Conflicted votes
+                        excluded and remaining scores scaled by (jurors / non-conflicted jurors).
+                    </p>
+                )}
 
                 {ballotEntries.length > 0 && (
                     <div className="space-y-2 rounded-lg border border-line/60 bg-base/60 p-3">
@@ -154,11 +180,18 @@ export function TallyScreen({
                                         key={juror}
                                         className="flex flex-wrap items-center justify-between gap-2 py-2"
                                     >
-                                        <span className="font-mono text-fg">{juror}</span>
+                                        <span className="break-all text-sm font-medium text-fg">
+                                            {nameOf(juror)}
+                                        </span>
                                         <div className="flex flex-wrap items-center gap-2">
                                             <span className="font-mono text-dim">
                                                 {ballot.signedAt}
                                             </span>
+                                            {!seated.includes(juror) && (
+                                                <span className="rounded border border-warn/60 bg-warn/10 px-2 py-0.5 font-semibold text-warn">
+                                                    Off the jury, not counted
+                                                </span>
+                                            )}
                                             <span
                                                 className={`rounded border px-2 py-0.5 font-semibold ${
                                                     verified
@@ -214,7 +247,7 @@ export function TallyScreen({
                     </div>
                 )}
 
-                {rows.length === 0 ? (
+                {sealed ? null : rows.length === 0 ? (
                     <p className="text-sm text-dim">No tally rows for {award.label} yet.</p>
                 ) : (
                     <div
@@ -237,9 +270,16 @@ export function TallyScreen({
                                 {rows.map((r) => (
                                     <tr key={r.address}>
                                         <td className="py-2 pr-3">
-                                            <div className="font-medium text-fg">{r.name}</div>
-                                            <div className="font-mono text-xs text-dim">
-                                                {r.address}
+                                            <div className="flex items-center gap-3">
+                                                <Cover src={coverOf.get(r.address)} />
+                                                <div>
+                                                    <div className="font-medium text-fg">
+                                                        {r.name}
+                                                    </div>
+                                                    <div className="font-mono text-xs text-dim">
+                                                        {r.address}
+                                                    </div>
+                                                </div>
                                             </div>
                                         </td>
                                         <td className="py-2 pr-3 font-mono font-semibold text-fg">
@@ -362,4 +402,12 @@ export function TallyScreen({
             />
         </div>
     );
+}
+
+/** A piece's cover, or an empty tile while there is none. */
+function Cover({ src }: { src: string | undefined }) {
+    const box = "h-14 w-14 shrink-0 rounded border border-line/60 bg-base";
+    if (!src) return <span aria-hidden className={box} />;
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={src} alt="" loading="lazy" className={`${box} object-cover`} />;
 }

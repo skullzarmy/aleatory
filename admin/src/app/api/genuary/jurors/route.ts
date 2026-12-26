@@ -9,6 +9,7 @@ import {
     removeJuror,
     revalidatePublicGenuary,
 } from "@/lib/genuary-store";
+import { JUROR_NAMES } from "@/lib/config";
 import { isTezosWalletAddress } from "@/lib/genuary-draw-core.mjs";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: "Admin session required." }, { status: 403 });
         }
 
-        let body: { address?: unknown };
+        let body: { address?: unknown; name?: unknown };
         try {
             body = (await request.json()) as typeof body;
         } catch {
@@ -35,11 +36,16 @@ export async function POST(request: Request) {
             );
         }
 
+        const name = JUROR_NAMES.find((n) => n === body.name);
+        if (!name) {
+            return NextResponse.json({ error: "Choose which juror this is." }, { status: 400 });
+        }
+
         const before = await getJurors();
         if (before.includes(address)) {
             return NextResponse.json({ error: "Address is already a juror." }, { status: 409 });
         }
-        await addJuror(address);
+        await addJuror(address, undefined, name);
         const [after, jurorEntries] = await Promise.all([getJurors(), getJurorEntries()]);
 
         await appendAuditLog({

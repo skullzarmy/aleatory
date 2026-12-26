@@ -58,7 +58,7 @@ export interface CupConsoleState {
 export interface GenuaryConsoleState {
     readonly session: {
         readonly address: string;
-        readonly role: "admin" | "juror";
+        readonly role: "admin";
         readonly exp: number;
     };
     readonly nowIso: string;
@@ -73,7 +73,6 @@ export interface GenuaryConsoleState {
     readonly nextAction?: string;
     readonly awards: AwardWithStatus[];
     readonly entries: AdminGenuaryEntry[];
-    readonly myBallots?: Partial<Record<GenuaryAwardId, StoredBallot>>;
     readonly prompts?: Record<number, StoredPrompt>;
     readonly themesPublished?: boolean;
     readonly freeEntries?: Record<number, StoredDayFreeEntries>;
@@ -81,6 +80,10 @@ export interface GenuaryConsoleState {
     readonly forfeits?: Record<number, StoredForfeit>;
     readonly drawComparisons?: Record<number, DrawComparison>;
     readonly ballots?: Partial<Record<GenuaryAwardId, Record<string, StoredBallot>>>;
+    /** Who has voted, for every award. What they said is in `ballots`, once it is not sealed. */
+    readonly voted?: Partial<Record<GenuaryAwardId, string[]>>;
+    /** Awards whose votes wait for the console's own juror, or for voting to close. */
+    readonly sealed?: GenuaryAwardId[];
     readonly ballotVerifications?: Partial<Record<GenuaryAwardId, Record<string, boolean>>>;
     readonly tallies?: Partial<Record<GenuaryAwardId, JuryTallyResult>>;
     readonly picks?: Partial<Record<GenuaryAwardId, StoredPick>>;

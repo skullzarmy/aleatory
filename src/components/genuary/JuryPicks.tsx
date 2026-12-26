@@ -83,7 +83,12 @@ function Pick({
     const pick = picks[id];
     if (!pick) return null;
     const payout = payouts[id];
-    const entry = pick.declined ? undefined : entryByAddress.get(pick.generator);
+    // One winner, or everybody an even tie split the prize between.
+    const winners = pick.declined
+        ? []
+        : pick.splitWinners && pick.splitWinners.length > 1
+          ? pick.splitWinners
+          : [pick];
     return (
         <>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -104,25 +109,32 @@ function Pick({
             </div>
 
             <div className="mt-4 space-y-3">
-                {!pick.declined && (
-                    <>
-                        {entry?.generatorSummary ? (
-                            <GeneratorCard
-                                generator={entry.generatorSummary}
-                                showGenuaryBadge={false}
-                            />
-                        ) : (
-                            <Link
-                                href={`/generator/${pick.generator}`}
-                                className="block rounded-lg border border-border bg-muted/40 p-3 text-sm font-medium text-foreground hover:border-genuary"
-                            >
-                                {entry?.name ?? shortAddress(pick.generator)}
-                            </Link>
-                        )}
-                        <div className="text-sm text-muted-foreground">
-                            <AccountLink address={pick.wallet} withAvatar />
-                        </div>
-                    </>
+                {winners.length > 0 && (
+                    <ul className={`grid gap-3 ${winners.length > 1 ? "grid-cols-2" : ""}`}>
+                        {winners.map(({ generator, wallet }) => {
+                            const entry = entryByAddress.get(generator);
+                            return (
+                                <li key={generator} className="min-w-0 space-y-3">
+                                    {entry?.generatorSummary ? (
+                                        <GeneratorCard
+                                            generator={entry.generatorSummary}
+                                            showGenuaryBadge={false}
+                                        />
+                                    ) : (
+                                        <Link
+                                            href={`/generator/${generator}`}
+                                            className="block rounded-lg border border-border bg-muted/40 p-3 text-sm font-medium text-foreground hover:border-genuary"
+                                        >
+                                            {entry?.name ?? shortAddress(generator)}
+                                        </Link>
+                                    )}
+                                    <div className="text-sm text-muted-foreground">
+                                        <AccountLink address={wallet} withAvatar />
+                                    </div>
+                                </li>
+                            );
+                        })}
+                    </ul>
                 )}
                 <div className="rounded-lg border border-border/70 bg-muted/30 p-3">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">

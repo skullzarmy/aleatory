@@ -37,6 +37,7 @@ import {
 import { fetchGenuaryEntries, type GenuaryChainEntry } from "@/lib/genuary-chain";
 import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
 import { activeCupWinner } from "@/lib/genuary-cup-core.mjs";
+import { pickedGenerators } from "@/lib/genuary-jury-core";
 import { cupRace, getCupWindowDates, isCupVisible } from "@/lib/genuary-cup-visibility";
 import {
     getAllDrawResults,
@@ -210,15 +211,15 @@ export default async function GenuaryPage({
     const weekPickByDay = new Map<number, number>();
     let grandPrizeDay: number | null = null;
     for (const award of awards) {
-        const pick = picks[award.id];
-        if (!pick || pick.declined) continue;
-        const entry = entryByAddress.get(pick.generator);
-        if (!entry) continue;
-        if (award.id === "grand") {
-            grandPrizeDay = entry.day;
-        } else {
-            const weekNum = Number(award.id.replace("week-", ""));
-            weekPickByDay.set(entry.day, weekNum);
+        for (const generator of pickedGenerators(picks[award.id])) {
+            const entry = entryByAddress.get(generator);
+            if (!entry) continue;
+            if (award.id === "grand") {
+                grandPrizeDay = entry.day;
+            } else {
+                const weekNum = Number(award.id.replace("week-", ""));
+                weekPickByDay.set(entry.day, weekNum);
+            }
         }
     }
 

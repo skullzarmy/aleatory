@@ -9,10 +9,12 @@ import {
     computeCupPayoutTransfers,
     computeServerAwardTransfers,
     countableBallots,
-    filterEligibleAwardEntries,
     getPendingGrandCarryoverTez,
+    isAwardSealed,
+    sealAudit,
     type AwardPayoutReadiness,
 } from "@/lib/genuary-rules";
+import { filterEligibleAwardEntries, grandShortlist } from "@/lib/genuary-jury-core";
 import {
     getAllBallots,
     getAllDrawResults,
@@ -21,6 +23,7 @@ import {
     getAllPayouts,
     getAllPicks,
     getAllPrompts,
+    getAllSaves,
     getAuditLog,
     getBlocklistAdditions,
     getCupDisqualifications,
@@ -46,6 +49,7 @@ import {
     type GenuaryAwardId,
     type GenuaryAwardSchedule,
     type GenuaryPayoutKey,
+    type StoredBallot,
 } from "@/lib/genuary-store";
 import {
     compareDrawResults,
@@ -109,8 +113,8 @@ export async function GET() {
             getEffectiveIneligibleSet(),
         ]);
 
-        // Entries eligible for jury ballots/picks (blocklisted and ineligible-creator entries removed).
-        const eligibleBallotEntries = chain.eligibleEntries.filter(
+        // Entries that can win: blocklisted and ineligible-creator entries are left out.
+        const eligibleEntries = chain.eligibleEntries.filter(
             (e) => !blockedSet.has(e.address) && !e.creators.some((c) => ineligibleSet.has(c)),
         );
 
@@ -120,26 +124,6 @@ export async function GET() {
             votingClosed: awardVotingClosed(a, nowMs),
         }));
 
-        // Jurors only ever receive Ballot screen data and their own submitted ballots.
-        if (session.role === "juror") {
-            const myBallots: Partial<Record<GenuaryAwardId, unknown>> = {};
-            for (const a of awards) {
-                const mine = ballotsAll[a.id]?.[session.address];
-                if (mine) myBallots[a.id] = mine;
-            }
-            return NextResponse.json({
-                session,
-                nowIso: now.toISOString(),
-                windowStartIso,
-                rehearsal,
-                todayDay,
-                awards: awardsWithStatus,
-                entries: eligibleBallotEntries,
-                myBallots,
-            });
-        }
-
-        // Full admin state.
         const themesPublished = getThemesPublished();
         const [
             prompts,
@@ -158,6 +142,7 @@ export async function GET() {
             cupDisqualified,
             cupExcluded,
             cupFinal,
+            saves,
         ] = await Promise.all([
             getAllPrompts(),
             getAllFreeEntries(),
@@ -175,6 +160,7 @@ export async function GET() {
             getCupDisqualifications(),
             getCupExclusions(),
             getCupFinalResult(),
+            getAllSaves(),
         ]);
 
         // Keep published Cup payout wallet synced in Redis for the public site.
@@ -242,6 +228,10 @@ export async function GET() {
         // Re-verify every stored ballot signature and compute tallies & payout readiness per award.
         const tallies: Partial<Record<GenuaryAwardId, JuryTallyResult>> = {};
         const ballotVerifications: Partial<Record<GenuaryAwardId, Record<string, boolean>>> = {};
+        const shownBallots: Partial<Record<GenuaryAwardId, Record<string, StoredBallot>>> = {};
+        const voted: Partial<Record<GenuaryAwardId, string[]>> = {};
+        const sealed: GenuaryAwardId[] = [];
+        const shortlist = grandShortlist({ picks, saves, jurors });
         const plannedPayouts: Partial<Record<GenuaryPayoutKey, PayoutTransfer[]>> = {
             cup: cupPlannedTransfers,
         };
@@ -259,28 +249,43 @@ export async function GET() {
         const payoutWalletError = payoutWalletConfig.error;
 
         for (const award of awards) {
-            const awardEntries = filterEligibleAwardEntries(
-                chain.eligibleEntries,
-                award,
-                blockedSet,
-                ineligibleSet,
-            );
             const awardBallotsMap = ballotsAll[award.id] ?? {};
-            const verifiedMap: Record<string, boolean> = {};
-            for (const [juror, b] of Object.entries(awardBallotsMap)) {
-                verifiedMap[juror] = verifyStoredBallotSignature(award.id, juror, b);
+            voted[award.id] = Object.keys(awardBallotsMap);
+            if (
+                isAwardSealed({
+                    award,
+                    nowMs,
+                    ballots: awardBallotsMap,
+                    jurors,
+                    jurorEntries,
+                    consoleWallet: session.address,
+                })
+            ) {
+                sealed.push(award.id);
+            } else {
+                const verifiedMap: Record<string, boolean> = {};
+                for (const [juror, b] of Object.entries(awardBallotsMap)) {
+                    verifiedMap[juror] = verifyStoredBallotSignature(award.id, juror, b);
+                }
+                shownBallots[award.id] = awardBallotsMap;
+                ballotVerifications[award.id] = verifiedMap;
+                tallies[award.id] = computeJuryTally({
+                    ballots: countableBallots(
+                        award.id,
+                        awardBallotsMap,
+                        new Set(jurors),
+                        (_award, juror) => verifiedMap[juror] === true,
+                    ),
+                    entries: filterEligibleAwardEntries(
+                        chain.eligibleEntries,
+                        award,
+                        blockedSet,
+                        ineligibleSet,
+                        shortlist,
+                    ),
+                    ineligibleAddresses: ineligibleSet,
+                });
             }
-            ballotVerifications[award.id] = verifiedMap;
-            tallies[award.id] = computeJuryTally({
-                ballots: countableBallots(
-                    award.id,
-                    awardBallotsMap,
-                    new Set(jurors),
-                    (_award, juror) => verifiedMap[juror] === true,
-                ),
-                entries: awardEntries,
-                ineligibleAddresses: ineligibleSet,
-            });
 
             const readiness = checkAwardPayoutReadiness(award, results, picks);
             payoutReadiness[award.id] = readiness;
@@ -339,14 +344,16 @@ export async function GET() {
             todayDay,
             nextAction,
             awards: awardsWithStatus,
-            entries: eligibleBallotEntries,
+            entries: eligibleEntries,
             prompts,
             themesPublished,
             freeEntries,
             results,
             forfeits,
             drawComparisons,
-            ballots: ballotsAll,
+            ballots: shownBallots,
+            voted,
+            sealed,
             ballotVerifications,
             tallies,
             picks,
@@ -369,7 +376,11 @@ export async function GET() {
             effectiveIneligible,
             jurors,
             jurorEntries,
-            audit,
+            audit: sealAudit(
+                audit,
+                new Set(awards.filter((a) => sealed.includes(a.id)).map((a) => a.label)),
+                awards.some((a) => a.id === "grand" && nowMs < Date.parse(a.votingStartIso)),
+            ),
         });
     });
 }

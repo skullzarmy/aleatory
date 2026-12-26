@@ -2,14 +2,17 @@ import { NextResponse } from "next/server";
 import { withStoreGuard } from "@/lib/api-errors";
 import { getSessionFromCookies } from "@/lib/auth";
 import { scanChainEntries } from "@/lib/genuary-chain";
-import { filterEligibleAwardEntries, findAwardSchedule } from "@/lib/genuary-rules";
+import { filterEligibleAwardEntries, grandShortlist } from "@/lib/genuary-jury-core";
+import { findAwardSchedule } from "@/lib/genuary-rules";
 import {
     appendAuditLog,
     getAllPayouts,
     getAllPicks,
+    getAllSaves,
     getEffectiveBlocklistSet,
     getEffectiveIneligibleSet,
     getGenuaryNow,
+    getJurors,
     revalidatePublicGenuary,
     savePick,
 } from "@/lib/genuary-store";
@@ -105,16 +108,20 @@ export async function POST(request: Request) {
         }
 
         // Validate generator(s) against award's eligible entries and derive wallet/creators from chain.
-        const [chain, blocked, ineligible] = await Promise.all([
+        const [chain, blocked, ineligible, beforeAll, saves, jurors] = await Promise.all([
             scanChainEntries(),
             getEffectiveBlocklistSet(),
             getEffectiveIneligibleSet(),
+            getAllPicks(),
+            getAllSaves(),
+            getJurors(),
         ]);
         const eligibleEntries = filterEligibleAwardEntries(
             chain.eligibleEntries,
             schedule,
             blocked,
             ineligible,
+            grandShortlist({ picks: beforeAll, saves, jurors }),
         );
         const byAddr = new Map(eligibleEntries.map((e) => [e.address, e]));
 
@@ -161,7 +168,6 @@ export async function POST(request: Request) {
             if (resolved.length > 1) splitWinners = resolved;
         }
 
-        const beforeAll = await getAllPicks();
         const before = beforeAll[schedule.id] ?? null;
         const pick = {
             generator: primaryEntry.address,

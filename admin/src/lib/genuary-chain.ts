@@ -4,7 +4,7 @@
  * blocks (and finality checks), historical metadata/collaborators at
  * `cutoffLevel - 1`, live draw recomputations, and on-chain payout verification.
  */
-import { ADDRESSES, tzktApi } from "./config";
+import { ADDRESSES, NETWORK, SITE_URL, tzktApi } from "./config";
 import {
     computeDayDraw,
     dayCutoffIso,
@@ -35,6 +35,16 @@ export interface AdminGenuaryEntry {
     readonly day: number;
     readonly tags: string[];
     readonly creators: string[];
+    /** The cover the artist chose, small, from the site's own image route. */
+    readonly coverUrl?: string;
+}
+
+/** A pinned cover as the site serves it, resized. Empty for anything that is not one. */
+export function coverUrlFor(uri: unknown): string | undefined {
+    const cid = typeof uri === "string" ? /^ipfs:\/\/([A-Za-z0-9]{46,64})$/.exec(uri)?.[1] : null;
+    if (!cid) return undefined;
+    const query = new URLSearchParams({ url: `/api/img/${cid}`, w: "256", q: "75" });
+    return `${SITE_URL[NETWORK]}/_next/image?${query}`;
 }
 
 export interface ChainScanSnapshot {
@@ -202,7 +212,7 @@ async function fetchEntryDetails(
     c: TzktRow,
     sealedAt: string,
     cutoffLevel: number | null,
-): Promise<PublishedEntryInput> {
+): Promise<PublishedEntryInput & { coverUrl?: string }> {
     const stateLevel = cutoffLevel !== null ? stateLevelForCutoff(cutoffLevel) : null;
     const levelParam = stateLevel !== null ? `level=${stateLevel}&` : "";
     const [metaRes, collab, admin] = await Promise.all([
@@ -220,11 +230,18 @@ async function fetchEntryDetails(
     const hex = Array.isArray(metaRes) ? metaRes[0]?.value : metaRes?.value;
     let name = c.alias || c.address;
     let tags: unknown = [];
+    let coverUrl: string | undefined;
     if (typeof hex === "string" && hex) {
         try {
-            const doc = JSON.parse(bytesToString(hex)) as { name?: unknown; tags?: unknown };
+            const doc = JSON.parse(bytesToString(hex)) as {
+                name?: unknown;
+                tags?: unknown;
+                displayUri?: unknown;
+                thumbnailUri?: unknown;
+            };
             if (typeof doc.name === "string" && doc.name) name = doc.name;
             tags = doc.tags ?? [];
+            coverUrl = coverUrlFor(doc.displayUri ?? doc.thumbnailUri);
         } catch {
             // Malformed JSON ignored.
         }
@@ -243,7 +260,7 @@ async function fetchEntryDetails(
               ? [admin]
               : [];
 
-    return { address: c.address, name, sealedAt, tagsAtCutoff: tags, creators };
+    return { address: c.address, name, sealedAt, tagsAtCutoff: tags, creators, coverUrl };
 }
 
 async function runScanChainEntries(forceCutoff = false): Promise<ChainScanSnapshot> {
@@ -310,6 +327,7 @@ async function runScanChainEntries(forceCutoff = false): Promise<ChainScanSnapsh
                 ? e.tagsAtCutoff.filter((t): t is string => typeof t === "string")
                 : [],
             creators: [...e.creators],
+            coverUrl: e.coverUrl,
         });
     }
 

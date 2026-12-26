@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { JUROR_NAMES } from "@/lib/config";
 import { GENUARY_DAILY_PRIZE_TEZ } from "@/lib/genuary-draw-core.mjs";
 import type { GenuaryConsoleState } from "./types";
 
@@ -762,6 +763,7 @@ export function JurorsScreen({
     onRefresh: () => Promise<void>;
 }) {
     const [address, setAddress] = useState("");
+    const [name, setName] = useState("");
     const [removeAddr, setRemoveAddr] = useState<string | null>(null);
     const [removeReason, setRemoveReason] = useState("");
     const [busy, setBusy] = useState(false);
@@ -771,6 +773,7 @@ export function JurorsScreen({
     const jurorEntries = state.jurorEntries ?? {};
     const activeJurors = (state.jurors ?? []).map((addr) => ({
         address: addr,
+        name: jurorEntries[addr]?.name,
         addedAt: jurorEntries[addr]?.addedAt ?? "",
     }));
     const removedJurors = Object.entries(jurorEntries)
@@ -786,7 +789,7 @@ export function JurorsScreen({
             const res = await fetch("/api/genuary/jurors", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ address }),
+                body: JSON.stringify({ address, name }),
             });
             const body = (await res.json()) as { error?: string };
             if (!res.ok) {
@@ -794,6 +797,7 @@ export function JurorsScreen({
                 return;
             }
             setAddress("");
+            setName("");
             setNotice("Juror added (dated exclusion starts now).");
             await onRefresh();
         } finally {
@@ -846,6 +850,25 @@ export function JurorsScreen({
                         className="field mt-1 font-mono"
                     />
                 </div>
+                <div>
+                    <label htmlFor="juror-name" className="label block">
+                        Juror
+                    </label>
+                    <select
+                        id="juror-name"
+                        required
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        className="field mt-1"
+                    >
+                        <option value="">Choose…</option>
+                        {JUROR_NAMES.map((n) => (
+                            <option key={n} value={n}>
+                                {n}
+                            </option>
+                        ))}
+                    </select>
+                </div>
                 <div className="flex items-end">
                     <button type="submit" disabled={busy} className="btn btn-go">
                         Add juror
@@ -872,6 +895,7 @@ export function JurorsScreen({
                             className="flex flex-wrap items-center justify-between gap-2 py-2.5"
                         >
                             <div>
+                                {j.name && <p className="font-medium text-fg">{j.name}</p>}
                                 <p className="font-mono text-xs text-fg">{j.address}</p>
                                 {j.addedAt && <p className="text-xs text-dim">Added {j.addedAt}</p>}
                             </div>

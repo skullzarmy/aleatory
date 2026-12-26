@@ -8,7 +8,7 @@ import { TimeAgo } from "@/components/TimeAgo";
 import { formatTez, shortAddress } from "@/lib/utils";
 import type { GeneratorSummary } from "@/lib/generator";
 
-function isOptimizableLocalSrc(src: string): boolean {
+export function isOptimizableLocalSrc(src: string): boolean {
     return src.startsWith("/api/img/") || src.startsWith("/home/") || src.startsWith("/bridge/");
 }
 

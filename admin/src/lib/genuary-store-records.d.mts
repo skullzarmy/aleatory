@@ -25,6 +25,7 @@ export interface GenuaryStoreKeys {
     readonly forfeits: string;
     readonly legacyBallots: string;
     readonly ballotsPrefix: string;
+    readonly saves: string;
     readonly picks: string;
     readonly payouts: string;
     readonly blocklist: string;
@@ -108,6 +109,7 @@ export interface StoredPayout {
 export declare function parseDayFreeEntries(v: unknown): StoredDayFreeEntries;
 export declare function parseDrawResult(v: unknown): FrozenDrawResult | null;
 export declare function parseBallot(b: unknown): StoredBallot | null;
+export declare function parseSaves(v: unknown): string[];
 export declare function parseForfeit(day: number, v: unknown): DrawForfeitRecord | null;
 export declare function isGenuaryAwardId(v: unknown): v is GenuaryAwardId;
 export declare function isGenuaryPayoutKey(v: unknown): v is GenuaryPayoutKey;
