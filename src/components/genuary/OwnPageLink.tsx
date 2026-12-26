@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { useWallet } from "@/context/WalletContext";
 import { ALBUM_BUTTON } from "./album";
@@ -16,7 +17,7 @@ export function OwnPageLink({
     shown?: string;
     path: string;
     /** With a wallet connected, and without one. */
-    own: string;
+    own: ReactNode;
     start: string;
     /** As the one thing to press on a dark panel. */
     button?: boolean;

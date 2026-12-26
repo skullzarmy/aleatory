@@ -72,6 +72,11 @@ export default function PrivacyPage() {
                 asked to reconnect on every page. Disconnecting clears it.
             </P>
             <P>
+                Genuary 2027 jurors get one cookie, on the jury page, when they sign in to vote. It
+                keeps their ballot open for eight hours. The pieces they have watched, and picks
+                they have not signed, are held in their browser&rsquo;s local storage.
+            </P>
+            <P>
                 Studio drafts are held in your browser&rsquo;s IndexedDB. A draft is not uploaded
                 anywhere and we cannot read it. It exists only on the device you wrote it on, which
                 also means clearing that browser&rsquo;s data deletes it for good.

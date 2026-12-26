@@ -10,18 +10,20 @@ import { formatTezFixed, shortAddress } from "@/lib/utils";
 import { ALBUM, ALBUM_BUTTON } from "./album";
 
 /**
- * Compact Collector's Cup strip shown directly under the Closing card on
- * `/genuary` after the event, gated by `isCupVisible()`. While the event runs,
- * `PrizeBand` has its place.
+ * How the Collector's Cup came out, on `/genuary` after the event, gated by
+ * `isCupVisible()`. Until then `CollectorsCupBand` has the race.
  */
 export function CollectorsCupStrip({
     count,
     finalResult,
     nameMap,
+    finalCount,
 }: {
     count: CupCountResult;
     finalResult: CupFinalResult | null;
     nameMap: ReadonlyMap<string, string>;
+    /** The UTC date the final count is out, as `February 8`. */
+    finalCount: string;
 }) {
     const winner = finalResult ? activeCupWinner(finalResult) : null;
     const leader = count.standings[0] ?? null;
@@ -32,13 +34,17 @@ export function CollectorsCupStrip({
         statusText = `${winnerLabel} won the Collector's Cup.`;
     } else if (leader) {
         const leaderLabel = nameMap.get(leader.wallet) || shortAddress(leader.wallet);
-        statusText = `${leaderLabel} is in the lead with ${formatTezFixed(Number(leader.totalMutez))} tez.`;
+        statusText = `${leaderLabel} finished on top with ${formatTezFixed(Number(leader.totalMutez))} tez. Final count ${finalCount}.`;
     } else {
         return null;
     }
 
     return (
-        <aside aria-label="Collector's Cup status" className="mx-auto max-w-7xl px-4 pt-4">
+        <aside
+            id="collectors-cup"
+            aria-label="Collector's Cup status"
+            className="mx-auto max-w-7xl px-4 pt-12 sm:pt-14"
+        >
             <div
                 className={`flex flex-col gap-4 rounded-2xl bg-[radial-gradient(30rem_14rem_at_10%_50%,#7a2c1a,transparent)] px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-8 ${ALBUM}`}
             >

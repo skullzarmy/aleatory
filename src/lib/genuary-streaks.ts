@@ -7,7 +7,6 @@ import { type FrozenDrawResult, isTezosWalletAddress } from "./genuary-draw-core
 
 export interface ParticipationSummary {
     readonly address: string;
-    readonly resolvedFrom?: string;
     /** Sorted unique Genuary days (1..31) the wallet entered. */
     readonly daysEntered: number[];
     readonly totalDays: number;
@@ -30,7 +29,6 @@ export function computeParticipation(
     address: string,
     days: Iterable<number>,
     nowMs: number = Date.now(),
-    resolvedFrom?: string,
     windowStartIso: string = GENUARY.startsAtIso,
 ): ParticipationSummary {
     const daySet = new Set<number>();
@@ -75,7 +73,6 @@ export function computeParticipation(
 
     return {
         address,
-        resolvedFrom,
         daysEntered,
         totalDays: daysEntered.length,
         currentStreak,
@@ -94,7 +91,7 @@ export function drawEntrantDays(
 }
 
 export type TezosInputResolution =
-    | { readonly ok: true; readonly address: string; readonly resolvedFrom?: string }
+    | { readonly ok: true; readonly address: string }
     | { readonly ok: false; readonly reason: "invalid" | "not-found" };
 
 /**
@@ -124,7 +121,7 @@ export async function resolveTezosInput(rawInput: string): Promise<TezosInputRes
         }>;
         const addr = rows[0]?.address?.address ?? rows[0]?.owner?.address ?? null;
         if (addr && isTezosWalletAddress(addr)) {
-            return { ok: true, address: addr, resolvedFrom: normalized };
+            return { ok: true, address: addr };
         }
     } catch {
         // Network error degrades to not-found rather than throwing.

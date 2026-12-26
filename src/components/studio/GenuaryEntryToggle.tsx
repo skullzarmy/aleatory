@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import {
     GENUARY,
     applyGenuaryPrefill,
-    genuaryPrefillDay,
+    genuaryPublishNotes,
+    getGenuaryClockState,
     hasGenuaryLookalikeTag,
     hasGenuaryTag,
 } from "@/lib/genuary";
@@ -46,12 +47,28 @@ function fetchClientClock(): Promise<ClientGenuaryClock> {
     return clockPromise;
 }
 
-function utcNowParts(clock: ClientGenuaryClock): { day: number; hhmm: string } {
-    const now = new Date(Date.now() + clock.offsetMs);
-    const day = genuaryPrefillDay(now, clock.windowStartIso);
-    const hh = String(now.getUTCHours()).padStart(2, "0");
-    const mm = String(now.getUTCMinutes()).padStart(2, "0");
-    return { day, hhmm: `${hh}:${mm}` };
+/** The event's clock, null until the server has said what it is. */
+function useGenuaryClock(): (ClientGenuaryClock & { readonly nowMs: number }) | null {
+    const [clock, setClock] = useState<ClientGenuaryClock | null>(null);
+    const [nowMs, setNowMs] = useState(0);
+
+    useEffect(() => {
+        let cancelled = false;
+        let timer = 0;
+        void fetchClientClock().then((resolved) => {
+            if (cancelled) return;
+            const tick = () => setNowMs(Date.now() + resolved.offsetMs);
+            tick();
+            setClock(resolved);
+            timer = window.setInterval(tick, 30_000);
+        });
+        return () => {
+            cancelled = true;
+            window.clearInterval(timer);
+        };
+    }, []);
+
+    return clock && { ...clock, nowMs };
 }
 
 /**
@@ -72,28 +89,7 @@ export function GenuaryEntryToggle({
     const checked = hasGenuaryTag(tags);
     const [slotError, setSlotError] = useState<string | null>(null);
     const [addedDayTag, setAddedDayTag] = useState<string | null>(null);
-    const [clock, setClock] = useState<ClientGenuaryClock>(DEFAULT_CLOCK);
-    const [utc, setUtc] = useState<{ day: number; hhmm: string } | null>(null);
-
-    useEffect(() => {
-        let cancelled = false;
-        void fetchClientClock().then((resolved) => {
-            if (!cancelled) {
-                setClock(resolved);
-                setUtc(utcNowParts(resolved));
-            }
-        });
-        return () => {
-            cancelled = true;
-        };
-    }, []);
-
-    useEffect(() => {
-        const update = () => setUtc(utcNowParts(clock));
-        update();
-        const id = window.setInterval(update, 30_000);
-        return () => window.clearInterval(id);
-    }, [clock]);
+    const clock = useGenuaryClock();
 
     useEffect(() => {
         if (tags.length < 10 && slotError) {
@@ -102,14 +98,15 @@ export function GenuaryEntryToggle({
     }, [tags.length, slotError]);
 
     function handleToggle(nextChecked: boolean) {
-        const effectiveNow = new Date(Date.now() + clock.offsetMs);
+        const { offsetMs, windowStartIso } = clock ?? DEFAULT_CLOCK;
+        const effectiveNow = new Date(Date.now() + offsetMs);
         const result = applyGenuaryPrefill(
             tags,
             nextChecked,
             effectiveNow,
             10,
             addedDayTag,
-            clock.windowStartIso,
+            windowStartIso,
         );
         setSlotError(result.error);
         if (!result.error) {
@@ -134,9 +131,8 @@ export function GenuaryEntryToggle({
                 />
                 <span>This is a Genuary 2027 entry</span>
             </label>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-                Your piece counts for the UTC day you publish it.
-                {utc ? ` It's Day ${utc.day} in UTC right now (${utc.hhmm} UTC).` : ""}
+            <p className="min-h-5 text-xs leading-relaxed text-muted-foreground">
+                {clock && genuaryPublishNotes(clock.nowMs, clock.windowStartIso).checkbox}
             </p>
             {!checked && hasGenuaryLookalikeTag(tags) && (
                 <p className="text-xs font-medium text-genuary">
@@ -153,44 +149,19 @@ export function GenuaryEntryToggle({
 }
 
 /**
- * Reminder shown in DeployForm and PreflightModal whenever a draft carries `genuary27`.
+ * Reminder shown in DeployForm and PreflightModal whenever a draft's tags mention Genuary.
  */
 export function GenuaryEntryReminder({ tags }: { tags: readonly string[] | undefined }) {
-    const [utcDay, setUtcDay] = useState<number | null>(null);
+    const clock = useGenuaryClock();
+    const lookalike = hasGenuaryLookalikeTag(tags);
+    if (!clock || !(lookalike || hasGenuaryTag(tags))) return null;
 
-    useEffect(() => {
-        let cancelled = false;
-        void fetchClientClock().then((resolved) => {
-            if (!cancelled) {
-                setUtcDay(
-                    genuaryPrefillDay(
-                        new Date(Date.now() + resolved.offsetMs),
-                        resolved.windowStartIso,
-                    ),
-                );
-            }
-        });
-        return () => {
-            cancelled = true;
-        };
-    }, []);
-
-    if (hasGenuaryLookalikeTag(tags)) {
-        return (
-            <aside className="rounded-lg border border-genuary/40 bg-genuary-soft/60 px-3.5 py-2.5 text-xs leading-relaxed text-foreground">
-                {GENUARY.studio.lookalikeReminder}
-            </aside>
-        );
-    }
-
-    if (!hasGenuaryTag(tags)) return null;
-
+    const { phase } = getGenuaryClockState(clock.nowMs, clock.windowStartIso);
     return (
         <aside className="rounded-lg border border-genuary/40 bg-genuary-soft/60 px-3.5 py-2.5 text-xs leading-relaxed text-foreground">
-            <strong className="font-semibold">Genuary entry:</strong>{" "}
-            {utcDay !== null
-                ? `this piece counts for Day ${utcDay}, the UTC day you publish it.`
-                : "this piece counts for the UTC day you publish it."}
+            {lookalike && phase === "live"
+                ? GENUARY.studio.lookalikeReminder
+                : genuaryPublishNotes(clock.nowMs, clock.windowStartIso).publishCheck}
         </aside>
     );
 }

@@ -131,6 +131,8 @@ class FakeTzkt {
     owner = ALICE;
     /** Paths that answer 503. */
     down: RegExp | null = null;
+    /** Every generator was called in the newest block, so no scan can keep what it read. */
+    busy = false;
     /** An entry ARTIST has just published, which no factory list names yet. */
     late: { day: number; address: string; sealed: boolean; tags: string[] } | null = null;
     constructor(readonly days: number) {}
@@ -163,6 +165,9 @@ class FakeTzkt {
                     address,
                     firstActivityTime: noon(day),
                     lastActivityTime: noon(day),
+                    lastActivity: this.busy ? this.head : levelAt(noon(day)),
+                    sealed: true,
+                    administrator: ARTIST,
                 })),
             );
         }
@@ -172,9 +177,25 @@ class FakeTzkt {
                 from <= this.head ? [{ level: from, hash: `B${from}`, timestamp: "" }] : [],
             );
         }
-        if (of && path.endsWith("/updates")) {
-            const doc = JSON.stringify({ name: `Day ${of.day}`, tags: ["genuary2027"] });
-            return page([{ value: Buffer.from(doc).toString("hex") }]);
+        const content = (day: number) => {
+            const doc = JSON.stringify({ name: `Day ${day}`, tags: ["genuary2027"] });
+            return Buffer.from(doc).toString("hex");
+        };
+        if (path === "/v1/bigmaps/updates") {
+            const asked = q.get("contract.in")?.split(",");
+            return page(
+                this.generators()
+                    .filter((g) => asked?.includes(g.address))
+                    .map(({ address, day }) => ({
+                        level: levelAt(noon(day)),
+                        path: "metadata",
+                        contract: { address },
+                        content: { key: "content", value: content(day) },
+                    })),
+            );
+        }
+        if (of && path.includes("/bigmaps/metadata/historical_keys/")) {
+            return Response.json({ value: content(of.day) });
         }
         if (of && path.endsWith("/keys/content")) {
             const doc = JSON.stringify({ name: `Day ${of.day}`, tags: this.late?.tags });
@@ -394,10 +415,10 @@ async function main() {
     const site = await load();
     const chain = new FakeTzkt(8);
     globalThis.fetch = (input, init) => chain.fetch(input, init);
-    const fresh = (over: Partial<Pick<FakeTzkt, "head" | "down" | "late">> = {}) => {
+    const fresh = (over: Partial<Pick<FakeTzkt, "head" | "down" | "late" | "busy">> = {}) => {
         resetGenuaryStoreForTesting();
         site.resetRedisClientForTesting();
-        Object.assign(chain, { head: END_LEVEL + 10, down: null, late: null }, over);
+        Object.assign(chain, { head: END_LEVEL + 10, down: null, late: null, busy: false }, over);
     };
 
     await test("a mint is on its collector's card as soon as the chain has it", async () => {
@@ -484,6 +505,58 @@ async function main() {
         assert.equal((await post({}, "3.3.3.3")).status, 400);
     });
 
+    await test("a look at a mint takes turns by caller too", async () => {
+        fresh();
+        const [stamps, cup] = await Promise.all([
+            import("../app/api/genuary/stamps/route"),
+            import("../app/api/genuary/cup/mint/route"),
+        ]);
+        const generator = generatorOf(1);
+        const from = (ip: string) => ({ "x-nf-client-connection-ip": ip });
+        const stamp = (token: string, ip: string) =>
+            stamps.POST(
+                new Request("https://aleatory.art/api/genuary/stamps", {
+                    method: "POST",
+                    headers: from(ip),
+                    body: JSON.stringify({ generator, token }),
+                }),
+            );
+        const look = (query: string, ip: string) =>
+            cup.GET(
+                new Request(
+                    `https://aleatory.art/api/genuary/cup/mint?generator=${generator}&${query}`,
+                    { headers: from(ip) },
+                ),
+            );
+        const statuses = async (asks: Promise<Response>[]) =>
+            (await Promise.all(asks)).map((r) => r.status);
+        assert.deepEqual(
+            await statuses([
+                stamp("901", "1.1.1.1"),
+                stamp("902", "1.1.1.1"),
+                stamp("903", "2.2.2.2"),
+            ]),
+            [200, 429, 200],
+        );
+        assert.deepEqual(
+            await statuses([
+                look("token=901", "1.1.1.1"),
+                look("token=902", "1.1.1.1"),
+                look(`wallet=${BOB}`, "1.1.1.1"),
+                look(`wallet=${ALICE}`, "1.1.1.1"),
+                look("token=901", "2.2.2.2"),
+            ]),
+            [200, 429, 200, 429, 200],
+        );
+    });
+
+    await test("a card says it is behind until the record has been read once", async () => {
+        fresh();
+        assert.equal((await site.readStampCard(ALICE)).degraded, true);
+        await site.foldCollects();
+        assert.equal((await site.readStampCard(ALICE)).degraded, false);
+    });
+
     await test("claiming opens as the event ends, and only with a contract", async () => {
         fresh();
         assert.deepEqual(await site.pressClaim(ALICE, NAME), { state: "closed" });
@@ -513,14 +586,14 @@ async function main() {
     await test("nothing is written down while a source has not answered", async () => {
         for (const down of [
             /entrypoint=seal_code/,
-            /updates/,
-            /path=administrator/,
+            /metadata/,
+            /administrator/,
             /\/v1\/blocks/,
             /creator=/,
             /\/v1\/head/,
             new RegExp(`${ROUTER}/storage$`),
         ]) {
-            fresh();
+            fresh({ busy: true });
             await site.foldCollects();
             site.resetRedisClientForTesting();
             chain.down = down;

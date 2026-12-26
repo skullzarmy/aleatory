@@ -184,6 +184,7 @@ test("each How to enter link has one display class per breakpoint", () => {
         assert.equal(base.length, 1, list.join(" "));
         assert.equal(sm.length, 1, list.join(" "));
     }
+    assert.doesNotMatch(render("/genuary", { ...ALL, showWrapped: true }), /how-to-enter/);
 });
 
 console.log(`\n${passed} passed`);

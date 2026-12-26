@@ -13,7 +13,7 @@
  * record, and a generator's mark moves only after its rows are saved. Raising
  * `VERSION` rebuilds everything from the first block of the event.
  */
-import { CHUNK_SIZE, chunkArray, fetchGenuaryEntries } from "./genuary-chain";
+import { CHUNK_SIZE, chunkArray, fetchGenuaryEntries, runPool } from "./genuary-chain";
 import {
     FINALITY,
     fetchFinalizedLevel,
@@ -26,6 +26,7 @@ import {
     claimTurn,
     getGenuaryStorePrefix,
     getGenuaryWindowStartIso,
+    hashExists,
     hgetAll,
     hsetFields,
     hsetMissing,
@@ -46,7 +47,13 @@ export interface CollectRow extends Collect {
     readonly generator: string;
 }
 
-const VERSION = 1;
+const VERSION = 2;
+/**
+ * Blocks before a mark that each read covers again, about 15 minutes. TzKT
+ * answers from several servers, and one that is behind can miss a block another
+ * has already called final.
+ */
+const OVERLAP = 150;
 const REFRESH_SECONDS = 120;
 /** How long a mint noted ahead of the record is kept, which is long past the record catching up. */
 const NOTED_SECONDS = 3_600;
@@ -112,7 +119,7 @@ export interface LedgerSource {
 /**
  * Brings the record up to the newest final block. Generators at the same mark
  * are read together, and one that is new to the event starts from its first
- * day. Any failed read throws before that group's mark moves, so the next turn
+ * day. The end of the last stretch is read again, for a block that came late. Any failed read throws before that group's mark moves, so the next turn
  * reads the same stretch again.
  */
 export async function foldCollects(
@@ -136,7 +143,8 @@ export async function foldCollects(
 
     for (const [after, group] of groups) {
         for (const chunk of chunkArray(group, CHUNK_SIZE)) {
-            const rows = await source.collects(chunk, after, toLevel);
+            const from = after === null ? null : after - OVERLAP;
+            const rows = await source.collects(chunk, from, toLevel);
             const first = new Map<string, CollectRow>();
             for (const row of rows) {
                 const id = `${row.wallet}:${row.generator}`;
@@ -152,6 +160,13 @@ export async function foldCollects(
             await hsetFields(marksKey, Object.fromEntries(chunk.map((g) => [g, toLevel])));
         }
     }
+}
+
+/** Whether the record has read any generator yet. */
+export async function recordStarted(
+    windowStartIso: string = getGenuaryWindowStartIso(),
+): Promise<boolean> {
+    return hashExists(keyOf(windowStartIso, "read-to"));
 }
 
 /** The block every one of `generators` has been read up to, or null when one has not been read. */
@@ -206,11 +221,8 @@ async function readCollects(
     const markets = (await lineage()).marketplaces.map((m) => m.address);
     if (markets.length === 0) throw new StoreUnavailableError("No marketplace is known");
 
-    const from =
-        afterLevel === null
-            ? `timestamp.ge=${encodeURIComponent(windowStartIso)}`
-            : `level.gt=${afterLevel}`;
-    const range = `${from}&level.le=${toLevel}&timestamp.lt=${encodeURIComponent(windowEndIso)}`;
+    const after = afterLevel === null ? "" : `&level.gt=${afterLevel}`;
+    const range = `timestamp.ge=${encodeURIComponent(windowStartIso)}&timestamp.lt=${encodeURIComponent(windowEndIso)}${after}&level.le=${toLevel}`;
     const wanted = "buyer" in of ? null : new Set(of.generators);
     const bought = "buyer" in of ? `&payload.buyer=${of.buyer}` : "";
     const minted = "buyer" in of ? "" : `contract.in=${of.generators.join(",")}&`;
@@ -228,12 +240,14 @@ async function readCollects(
     const soldFrom = [...new Set(sales.map((ev) => text(ev.payload?.collection)))];
     const allMints =
         soldFrom.length > 0 && (afterLevel !== null || wanted === null)
-            ? await fetchPaginatedEvents(
-                  `contract.in=${soldFrom.join(",")}&tag=mint&level.le=${toLevel}`,
+            ? await runPool(chunkArray(soldFrom, CHUNK_SIZE), (part) =>
+                  fetchPaginatedEvents(
+                      `contract.in=${part.join(",")}&tag=mint&level.le=${toLevel}`,
+                  ),
               )
-            : mints;
+            : [];
     const mintTx = new Map<string, number>();
-    for (const ev of [...mints, ...allMints]) {
+    for (const ev of [...mints, ...allMints.flat()]) {
         if (ev.transactionId === undefined) continue;
         mintTx.set(`${ev.contract?.address}:${ev.payload?.token_id}`, ev.transactionId);
     }
@@ -261,9 +275,6 @@ async function readCollects(
         ];
     });
 }
-
-/** Blocks read twice, for an entry that was new when the record last moved. */
-const OVERLAP = 100;
 
 /**
  * What `wallet` collected since the record was last read, up to the chain's

@@ -3,8 +3,8 @@
  * and finalization workflow. Uses the exact same counting core
  * (`admin/src/lib/genuary-cup-core.mjs`) as the public site and CLI script.
  */
-import { ADDRESSES, tzktApi } from "./config";
-import { scanChainEntries, type ChainScanSnapshot } from "./genuary-chain";
+import { ADDRESSES } from "./config";
+import { scanChainEntries, tzkt, type ChainScanSnapshot } from "./genuary-chain";
 import {
     canonicalWalletPairKey,
     computeCollectorsCup,
@@ -15,6 +15,7 @@ import {
     type CupRawTransaction,
 } from "@/lib/genuary-cup-core.mjs";
 import { eventWindowEndIso, hasGenuaryTagCore } from "@/lib/genuary-draw-core.mjs";
+import { readStorageHistory, readWindowAdmins } from "@/lib/genuary-entry-read.mjs";
 import {
     getCupConsoleInputs,
     getEffectiveBlocklistSet,
@@ -25,6 +26,8 @@ const PAGE_SIZE = 1000;
 const CHUNK_SIZE = 40;
 const TX_CHUNK_SIZE = 100;
 const CONCURRENCY = 6;
+/** Wallets one read of transfers names on each side, which together fit a request line. */
+const WALLETS_AT_ONCE = 80;
 const LIVE_CACHE_TTL_MS = 60_000;
 
 interface TzktEventRow {
@@ -53,9 +56,7 @@ interface TzktTxRow {
 }
 
 interface TzktStorageHistoryRow {
-    level?: number;
-    timestamp?: string;
-    value?: { administrator?: string; marketplace?: string };
+    value?: { marketplace?: string };
 }
 
 let cachedLiveCup: {
@@ -66,22 +67,6 @@ let cachedLiveCup: {
 
 export function invalidateAdminCupCache(): void {
     cachedLiveCup = null;
-}
-
-/**
- * Reads TzKT. Returns null only when TzKT answers that there is nothing there
- * (204 or 404). A network error, timeout or any other status throws, so a
- * close or a Cup finalize fails and is retried instead of treating an outage
- * as "no entries".
- */
-async function tzkt<T>(path: string): Promise<T | null> {
-    const res = await fetch(`${tzktApi()}${path}`, {
-        cache: "no-store",
-        signal: AbortSignal.timeout(15_000),
-    });
-    if (res.status === 204 || res.status === 404) return null;
-    if (!res.ok) throw new Error(`TzKT ${res.status} for ${path.split("?")[0]}`);
-    return (await res.json()) as T;
 }
 
 async function runPool<T, R>(items: readonly T[], worker: (item: T) => Promise<R>): Promise<R[]> {
@@ -119,17 +104,10 @@ export async function fetchMarketplaceLineage(): Promise<string[]> {
         if (typeof storage?.marketplace === "string" && storage.marketplace) {
             out.push(storage.marketplace);
         }
-        const limit = 100;
-        for (let offset = 0; offset < 1000; offset += limit) {
-            const page = await tzkt<TzktStorageHistoryRow[]>(
-                `/v1/contracts/${ADDRESSES.router}/storage/history?limit=${limit}&offset=${offset}`,
-            );
-            if (!page || page.length === 0) break;
-            for (const row of page) {
-                const m = row.value?.marketplace;
-                if (typeof m === "string" && m) out.push(m);
-            }
-            if (page.length < limit) break;
+        const history = await readStorageHistory<TzktStorageHistoryRow>(tzkt, ADDRESSES.router);
+        for (const row of history) {
+            const m = row.value?.marketplace;
+            if (typeof m === "string" && m) out.push(m);
         }
     }
     if (ADDRESSES.marketplace) out.push(ADDRESSES.marketplace);
@@ -149,73 +127,18 @@ async function fetchPaginatedEvents(baseQuery: string): Promise<TzktEventRow[]> 
     return out;
 }
 
-async function fetchWindowAdmins(
-    generator: string,
-    windowStartIso: string,
-    windowEndIso: string,
-    stateLevel: number | null,
-): Promise<string[]> {
-    const levelQ = stateLevel !== null ? `&level.le=${stateLevel}` : "";
-    const rows = await tzkt<TzktStorageHistoryRow[]>(
-        `/v1/contracts/${generator}/storage/history?limit=100${levelQ}`,
-    );
-    if (!rows || rows.length === 0) return [];
-    const startMs = Date.parse(windowStartIso);
-    const endMs = Date.parse(windowEndIso);
-    const admins = new Set<string>();
-    let latestBeforeStart: { ms: number; admin: string } | null = null;
-    for (const row of rows) {
-        const admin = row.value?.administrator;
-        if (typeof admin !== "string" || !admin) continue;
-        const ms = row.timestamp ? Date.parse(row.timestamp) : Number.NaN;
-        if (!Number.isFinite(ms)) continue;
-        if (ms < startMs) {
-            if (!latestBeforeStart || ms > latestBeforeStart.ms) {
-                latestBeforeStart = { ms, admin };
-            }
-        } else if (ms < endMs) {
-            admins.add(admin);
-        }
-    }
-    if (latestBeforeStart) admins.add(latestBeforeStart.admin);
-    return [...admins];
-}
-
 async function fetchTransactionsByIds(ids: readonly number[]): Promise<Map<number, TzktTxRow>> {
     const map = new Map<number, TzktTxRow>();
     const unique = [...new Set(ids.filter((id) => Number.isFinite(id)))];
-    for (const chunk of chunkArray(unique, TX_CHUNK_SIZE)) {
+    await runPool(chunkArray(unique, TX_CHUNK_SIZE), async (chunk) => {
         const rows = await tzkt<TzktTxRow[]>(
             `/v1/operations/transactions?id.in=${chunk.join(",")}&select=id,hash,level,timestamp,status,sender,target,amount,bakerFee,storageFee,allocationFee`,
         );
         for (const row of rows ?? []) {
             map.set(row.id, row);
         }
-    }
+    });
     return map;
-}
-
-async function fetchContentIndexByTxId(
-    txMap: ReadonlyMap<number, TzktTxRow>,
-): Promise<Map<number, number>> {
-    const indexById = new Map<number, number>();
-    const hashes = [...new Set([...txMap.values()].map((t) => t.hash).filter(Boolean))];
-    for (const chunk of chunkArray(hashes, CHUNK_SIZE)) {
-        const rows = await tzkt<Array<{ id: number; hash: string }>>(
-            `/v1/operations/transactions?hash.in=${chunk.join(",")}&limit=1000&select=id,hash`,
-        );
-        const byHash = new Map<string, number[]>();
-        for (const r of rows ?? []) {
-            const list = byHash.get(r.hash) ?? [];
-            list.push(r.id);
-            byHash.set(r.hash, list);
-        }
-        for (const ids of byHash.values()) {
-            ids.sort((a, b) => a - b);
-            ids.forEach((id, idx) => indexById.set(id, idx));
-        }
-    }
-    return indexById;
 }
 
 async function fetchOfferEventsForSales(
@@ -258,39 +181,38 @@ async function fetchCandidateChainTransfers(
         if (b) walletSet.add(b);
     }
     const wallets = [...walletSet];
-    const chunks = chunkArray(wallets, CHUNK_SIZE);
+    const chunks = chunkArray(wallets, WALLETS_AT_ONCE);
     const levelQ = stateLevel !== null ? `&level.le=${stateLevel}` : "";
     const out: CupChainTransfer[] = [];
 
-    for (const senderChunk of chunks) {
-        for (const targetChunk of chunks) {
-            for (let offset = 0; ; offset += PAGE_SIZE) {
-                const page = await tzkt<TzktTxRow[]>(
-                    `/v1/operations/transactions?sender.in=${senderChunk.join(",")}&target.in=${targetChunk.join(",")}&status=applied&amount.gt=0&timestamp.ge=${encodeURIComponent(windowStartIso)}&timestamp.lt=${encodeURIComponent(windowEndIso)}${levelQ}&limit=${PAGE_SIZE}&offset=${offset}&select=id,hash,level,timestamp,status,sender,target,amount,parameter`,
-                );
-                if (!page || page.length === 0) break;
-                for (const tx of page) {
-                    const ep = tx.parameter?.entrypoint ?? null;
-                    if (ep && ep !== "default") continue;
-                    const from = tx.sender?.address ?? "";
-                    const to = tx.target?.address ?? "";
-                    if (!from || !to || from === to) continue;
-                    // Every transfer between two field wallets is evidence; the core groups them.
-                    out.push({
-                        from,
-                        to,
-                        amountMutez: tx.amount ?? 0,
-                        opHash: tx.hash,
-                        timestamp: tx.timestamp,
-                        level: tx.level,
-                        status: tx.status,
-                        entrypoint: ep,
-                    });
-                }
-                if (page.length < PAGE_SIZE) break;
+    const reads = chunks.flatMap((senders) => chunks.map((targets) => ({ senders, targets })));
+    await runPool(reads, async ({ senders: senderChunk, targets: targetChunk }) => {
+        for (let offset = 0; ; offset += PAGE_SIZE) {
+            const page = await tzkt<TzktTxRow[]>(
+                `/v1/operations/transactions?sender.in=${senderChunk.join(",")}&target.in=${targetChunk.join(",")}&status=applied&amount.gt=0&timestamp.ge=${encodeURIComponent(windowStartIso)}&timestamp.lt=${encodeURIComponent(windowEndIso)}${levelQ}&limit=${PAGE_SIZE}&offset=${offset}&select=id,hash,level,timestamp,status,sender,target,amount,parameter`,
+            );
+            if (!page || page.length === 0) break;
+            for (const tx of page) {
+                const ep = tx.parameter?.entrypoint ?? null;
+                if (ep && ep !== "default") continue;
+                const from = tx.sender?.address ?? "";
+                const to = tx.target?.address ?? "";
+                if (!from || !to || from === to) continue;
+                // Every transfer between two field wallets is evidence; the core groups them.
+                out.push({
+                    from,
+                    to,
+                    amountMutez: tx.amount ?? 0,
+                    opHash: tx.hash,
+                    timestamp: tx.timestamp,
+                    level: tx.level,
+                    status: tx.status,
+                    entrypoint: ep,
+                });
             }
+            if (page.length < PAGE_SIZE) break;
         }
-    }
+    });
     return out;
 }
 
@@ -322,17 +244,17 @@ export async function computeAdminCollectorsCup(options?: {
     const qualifyingPublished = chain.publishedEntries.filter((p) =>
         hasGenuaryTagCore(p.tagsAtCutoff),
     );
-    const windowAdminsList = await runPool(qualifyingPublished, (p) =>
-        blockedSet.has(p.address)
-            ? Promise.resolve<string[]>([])
-            : fetchWindowAdmins(p.address, windowStartIso, windowEndIso, stateLevel),
+    const windowAdmins = await readWindowAdmins(
+        tzkt,
+        qualifyingPublished.map((p) => p.address).filter((a) => !blockedSet.has(a)),
+        { startIso: windowStartIso, endIso: windowEndIso, level: stateLevel },
     );
 
-    const generators: CupGeneratorInput[] = qualifyingPublished.map((p, idx) => ({
+    const generators: CupGeneratorInput[] = qualifyingPublished.map((p) => ({
         address: p.address,
         name: nameByAddr.get(p.address) ?? p.address,
         creators: p.creators,
-        windowAdmins: windowAdminsList[idx] ?? [],
+        windowAdmins: windowAdmins.get(p.address) ?? [],
         blocklisted: blockedSet.has(p.address),
     }));
 
@@ -359,11 +281,11 @@ export async function computeAdminCollectorsCup(options?: {
     const levelQ = stateLevel !== null ? `&level.le=${stateLevel}` : "";
     const timeQ = `timestamp.ge=${encodeURIComponent(windowStartIso)}&timestamp.lt=${encodeURIComponent(windowEndIso)}${levelQ}`;
 
-    const mintEvents: TzktEventRow[] = [];
-    for (const chunk of chunkArray([...genSet], CHUNK_SIZE)) {
-        const rows = await fetchPaginatedEvents(`contract.in=${chunk.join(",")}&tag=mint&${timeQ}`);
-        mintEvents.push(...rows);
-    }
+    const mintEvents = (
+        await runPool(chunkArray([...genSet], CHUNK_SIZE), (chunk) =>
+            fetchPaginatedEvents(`contract.in=${chunk.join(",")}&tag=mint&${timeQ}`),
+        )
+    ).flat();
 
     const saleEvents: TzktEventRow[] = [];
     for (const chunk of chunkArray(marketplaces, CHUNK_SIZE)) {
@@ -398,7 +320,6 @@ export async function computeAdminCollectorsCup(options?: {
     }
 
     const txMap = await fetchTransactionsByIds(txIds);
-    const contentIndexMap = await fetchContentIndexByTxId(txMap);
 
     const transactions: CupRawTransaction[] = [];
 
@@ -419,7 +340,6 @@ export async function computeAdminCollectorsCup(options?: {
             feesMutez: fees,
             opHash: tx.hash,
             opId: tx.id,
-            contentIndex: contentIndexMap.get(tx.id) ?? 0,
             timestamp: tx.timestamp,
             level: tx.level,
             status: tx.status,
@@ -454,7 +374,6 @@ export async function computeAdminCollectorsCup(options?: {
                 feesMutez: offerFees,
                 opHash: tx.hash,
                 opId: tx.id,
-                contentIndex: contentIndexMap.get(tx.id) ?? 0,
                 timestamp: tx.timestamp,
                 level: tx.level,
                 status: tx.status,
@@ -473,7 +392,6 @@ export async function computeAdminCollectorsCup(options?: {
                 feesMutez: fees,
                 opHash: tx.hash,
                 opId: tx.id,
-                contentIndex: contentIndexMap.get(tx.id) ?? 0,
                 timestamp: tx.timestamp,
                 level: tx.level,
                 status: tx.status,

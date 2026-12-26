@@ -12,11 +12,21 @@ import { CupStakes } from "./CupStakes";
 import { StampArt, StampSlot } from "./StampArt";
 import { useStampProgress } from "./useStampProgress";
 
-async function fetchEffect(query: Record<string, string>): Promise<CupMintEffect | null> {
+/** Longer than the gap the server keeps between two looks at a mint to come. */
+const TURN_MS = 1_500;
+
+async function fetchEffect(
+    query: Record<string, string>,
+    tries = 1,
+): Promise<CupMintEffect | null> {
     try {
         const res = await fetch(`/api/genuary/cup/mint?${new URLSearchParams(query)}`, {
             cache: "no-store",
         });
+        if (res.status === 429 && tries > 1) {
+            await new Promise((resolve) => setTimeout(resolve, TURN_MS));
+            return fetchEffect(query, tries - 1);
+        }
         if (!res.ok) return null;
         return ((await res.json()) as { effect: CupMintEffect | null }).effect;
     } catch {
@@ -55,7 +65,7 @@ export function CupMintLine({
 
     const load = useCallback(async () => {
         const mine = ++latest.current;
-        const effect = await fetchEffect(wallet ? { generator, wallet } : { generator });
+        const effect = await fetchEffect(wallet ? { generator, wallet } : { generator }, 4);
         if (mine === latest.current) setCup(effect ? cupPreviewLine(effect) : null);
     }, [generator, wallet]);
 

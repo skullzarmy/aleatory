@@ -18,6 +18,9 @@ export async function theaterPlaylist(): Promise<TheaterEntry[]> {
         fetchGenuaryEntries(),
         safePublicRead("theater:prompts", () => getRevealedPrompts(now), {}),
     ]);
+    if (snapshot.partial && snapshot.entries.length === 0) {
+        throw new Error("the entries are out of reach");
+    }
     const entries = snapshot.entries.filter((e) => e.day <= maxDay);
     const names = await resolveNames(entries.flatMap((e) => e.creators)).catch(
         () => new Map<string, string>(),

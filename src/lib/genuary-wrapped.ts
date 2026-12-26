@@ -79,13 +79,8 @@ export function wrapped(input: {
     return {
         wallet,
         card,
-        streak: computeParticipation(
-            wallet,
-            showedUp,
-            Date.parse(windowStartIso),
-            undefined,
-            windowStartIso,
-        ).longestStreak,
+        streak: computeParticipation(wallet, showedUp, Date.parse(windowStartIso), windowStartIso)
+            .longestStreak,
         made: {
             entries: input.entries.filter((e) => e.creators.includes(wallet)).length,
             pieces: fromMe.size,

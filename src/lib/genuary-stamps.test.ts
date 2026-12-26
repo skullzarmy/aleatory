@@ -199,7 +199,7 @@ async function main() {
         assert.deepEqual(await seeds(BOB), { G1: "bob" });
         assert.deepEqual(
             chain.asked.map((a) => a.after),
-            [null, 12],
+            [null, 12 - 150],
         );
     });
 
@@ -215,7 +215,22 @@ async function main() {
         chain.failing = false;
         await foldCollects(chain, START);
         assert.deepEqual(await seeds(BOB), { G1: "bob" });
-        assert.equal(chain.asked.at(-1)?.after, 10);
+        assert.equal(chain.asked.at(-1)?.after, 10 - 150);
+    });
+
+    await test("a collect the indexer was late with is on the card after the next read", async () => {
+        resetGenuaryStoreForTesting();
+        const chain = new FakeChain();
+        chain.add(1_000, ALICE, "G1", "first");
+        await foldCollects(chain, START);
+        chain.add(1_100, ALICE, "G1", "second");
+        chain.add(1_100, BOB, "G2", "on time");
+        await foldCollects(chain, START);
+        chain.add(1_099, BOB, "G1", "late");
+        chain.add(1_200, ALICE, "G2", "next");
+        await foldCollects(chain, START);
+        assert.deepEqual(await seeds(BOB), { G1: "late", G2: "on time" });
+        assert.deepEqual(await seeds(ALICE), { G1: "first", G2: "next" });
     });
 
     await test("a generator that joins late is read from the start of the event", async () => {
@@ -230,7 +245,7 @@ async function main() {
         assert.deepEqual(
             chain.asked.slice(1).map((a) => [a.generators, a.after]),
             [
-                [["G1"], 10],
+                [["G1"], 10 - 150],
                 [["LATE"], null],
             ],
         );

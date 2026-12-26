@@ -14,7 +14,7 @@ import {
 } from "./genuary-cup-core.mjs";
 import { type CupLine, cupPreviewLine, cupSettledLine, ordinal } from "./genuary-cup-copy";
 import { cupFeed } from "./genuary-cup-feed";
-import { cupMintEffect, cupPlace, type CupMintEffect } from "./genuary-cup-projection";
+import { cupMintEffect, cupPlace, recount, type CupMintEffect } from "./genuary-cup-projection";
 import { createPrng } from "./genuary-art";
 
 const ALICE = "tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb";
@@ -337,6 +337,90 @@ test("over random seasons, the effect of the last mint matches the core with and
             assert.equal(e.after.rank, rankIn(after)?.rank, `seed ${seed}`);
             assert.equal(e.after.totalMutez, rankIn(after)?.totalMutez, `seed ${seed}`);
         }
+    }
+});
+
+console.log("\nThe jury sits it out\n");
+
+/** ALICE leads on collects from before she took a seat halfway through the month. */
+const SEATED: CupConsoleInputs = {
+    genuaryIneligible: [{ address: ALICE, source: "juror", addedAt: "2027-01-15T00:00:00Z" }],
+};
+const TEZ_SENT = {
+    from: ALICE,
+    to: CAROL,
+    amountMutez: 1,
+    opHash: "ooTip",
+    timestamp: "2027-01-01T10:00:00Z",
+};
+
+test("a juror's collects from before their seat leave the board, the feed and the gaps", () => {
+    const transactions = [mint(ALICE, 9), mint(BOB, 5), mint(CAROL, 2), mint(BOB, 5)];
+    const count = computeCollectorsCup({
+        generators: GENERATORS,
+        transactions,
+        consoleInputs: SEATED,
+    });
+    assert.deepEqual(
+        count.standings.map((s) => [s.rank, s.wallet]),
+        [
+            [1, BOB],
+            [2, CAROL],
+        ],
+    );
+    const feed = cupFeed(count);
+    assert.ok(!JSON.stringify(feed).includes(ALICE), "not as a collector, nor as a lead lost");
+    assert.equal(feed.at(-1)?.tookLead?.from, null, "BOB opened the race");
+    const next = effect(transactions, mint(CAROL, 9), SEATED);
+    assert.equal(preview(next), "Mint this and take the lead!");
+    assert.equal(settled(next), "You're winning the 400 tez! 2nd is only 1.00 tez behind you.");
+    assert.equal(cupPlace(count.standings, ALICE), null);
+});
+
+test("a wallet linked to a juror is out with them, by tez sent or by the console", () => {
+    const transactions = [mint(ALICE, 1), mint(CAROL, 9), mint(BOB, 5)];
+    for (const linked of [
+        { consoleInputs: SEATED, chainTransfers: [TEZ_SENT] },
+        {
+            consoleInputs: {
+                ...SEATED,
+                links: [{ walletA: ALICE, walletB: CAROL, reason: "Same collector" }],
+            },
+        },
+    ]) {
+        const count = computeCollectorsCup({ generators: GENERATORS, transactions, ...linked });
+        assert.deepEqual(
+            count.standings.map((s) => s.wallet),
+            [BOB],
+        );
+        const out = count.excluded.find((r) => r.wallet === CAROL);
+        assert.equal(out?.code, "ineligible");
+        assert.equal(out?.evidence.linkedTo, ALICE);
+        assert.equal(out?.evidence.detail, "Linked to a jury member's wallet");
+    }
+    const e = effect([mint(ALICE, 1), mint(BOB, 5)], mint(CAROL, 9), SEATED, {
+        transfers: [TEZ_SENT],
+    });
+    assert.equal(preview(e), "This wallet isn't in the running for the Collector's Cup.");
+    const apart = computeCollectorsCup({
+        generators: GENERATORS,
+        transactions,
+        consoleInputs: SEATED,
+    });
+    assert.deepEqual(
+        apart.standings.map((s) => s.wallet),
+        [CAROL, BOB],
+        "without a link, CAROL is her own collector",
+    );
+});
+
+test("an older count, counted again after a juror is seated, is the count they were never in", () => {
+    for (let seed = 1; seed <= 200; seed++) {
+        const season = randomSeason(seed);
+        const old = computeCollectorsCup(season);
+        const fresh = computeCollectorsCup({ ...season, consoleInputs: SEATED });
+        assert.deepEqual(recount(old, SEATED).standings, fresh.standings, `seed ${seed}`);
+        assert.ok(!fresh.counted.some((r) => r.wallet === ALICE), `seed ${seed}`);
     }
 });
 

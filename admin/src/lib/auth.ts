@@ -2,14 +2,13 @@
  * Wallet-signature authentication and 8-hour HMAC-signed httpOnly session
  * cookies for the Genuary 2027 admin console.
  *
- * All signed messages follow the standard prefix:
- *   "Tezos Signed Message: aleatory.art {ISO timestamp} {purpose}"
+ * Only the admin signs in here. Jurors vote on the public site, at /genuary/jury.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { getPkhfromPk, verifySignature } from "@taquito/utils";
 import { cookies } from "next/headers";
+import { ballotMessage, formatSignedMessage } from "./genuary-jury-core";
 import {
-    getJurors,
     kvDel,
     kvGet,
     kvSet,
@@ -18,7 +17,7 @@ import {
     type StoredBallot,
 } from "./genuary-store";
 
-export type SessionRole = "admin" | "juror";
+export type SessionRole = "admin";
 
 export interface AdminSession {
     readonly address: string;
@@ -59,10 +58,6 @@ export function encodeMichelineMessage(message: string): string {
     return `0501${lenHex}${bodyHex}`;
 }
 
-export function formatSignedMessage(isoTimestamp: string, purpose: string): string {
-    return `Tezos Signed Message: aleatory.art ${isoTimestamp} ${purpose}`;
-}
-
 export function signInMessage(isoTimestamp: string, nonce: string): string {
     return formatSignedMessage(isoTimestamp, `admin sign-in ${nonce}`);
 }
@@ -76,7 +71,7 @@ export function ballotSignedMessage(
     award: GenuaryAwardId,
     ballotJson: string,
 ): string {
-    return formatSignedMessage(isoTimestamp, `Genuary ballot ${award} ${sha256Hex(ballotJson)}`);
+    return ballotMessage(isoTimestamp, award, sha256Hex(ballotJson));
 }
 
 export async function issueAuthNonce(): Promise<{
@@ -133,8 +128,7 @@ export function verifyStoredBallotSignature(
             parsed.award !== award ||
             parsed.juror !== juror ||
             parsed.signedAt !== ballot.signedAt ||
-            JSON.stringify(parsed.ranking) !== JSON.stringify(ballot.ranking) ||
-            JSON.stringify(parsed.conflicts) !== JSON.stringify(ballot.conflicts)
+            JSON.stringify(parsed.ranking) !== JSON.stringify(ballot.ranking)
         ) {
             return false;
         }
@@ -153,16 +147,9 @@ export function verifyStoredBallotSignature(
     });
 }
 
-export async function resolveRoleForAddress(address: string): Promise<SessionRole | null> {
+export function resolveRoleForAddress(address: string): SessionRole | null {
     const adminAddr = process.env.ALEATORY_ADMIN_ADDRESS?.trim();
-    if (adminAddr && address === adminAddr) {
-        return "admin";
-    }
-    const jurors = await getJurors();
-    if (jurors.includes(address)) {
-        return "juror";
-    }
-    return null;
+    return adminAddr && address === adminAddr ? "admin" : null;
 }
 
 export function signSessionToken(session: AdminSession): string {
@@ -186,7 +173,7 @@ export function verifySessionToken(token: string | undefined | null): AdminSessi
         ) as AdminSession;
         if (
             typeof parsed.address !== "string" ||
-            (parsed.role !== "admin" && parsed.role !== "juror") ||
+            parsed.role !== "admin" ||
             typeof parsed.exp !== "number" ||
             Date.now() > parsed.exp
         ) {
@@ -199,16 +186,15 @@ export function verifySessionToken(token: string | undefined | null): AdminSessi
 }
 
 /**
- * Verifies the session cookie and re-checks the wallet's live role against
- * `ALEATORY_ADMIN_ADDRESS` and the current `genuary27:jurors` set so removing
- * a juror revokes their session on the very next request.
+ * Verifies the session cookie and re-checks the wallet against
+ * `ALEATORY_ADMIN_ADDRESS`, so naming another admin ends the last one's session.
  */
 export async function getSessionFromCookies(): Promise<AdminSession | null> {
     const store = await cookies();
     const raw = store.get(SESSION_COOKIE_NAME)?.value;
     const parsed = verifySessionToken(raw);
     if (!parsed) return null;
-    const liveRole = await resolveRoleForAddress(parsed.address);
+    const liveRole = resolveRoleForAddress(parsed.address);
     if (!liveRole) return null;
     return { address: parsed.address, role: liveRole, exp: parsed.exp };
 }

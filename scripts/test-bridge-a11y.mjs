@@ -242,6 +242,10 @@ try {
                 root.style.colorScheme = '${theme}';
             })()`);
             await new Promise((r) => setTimeout(r, 200));
+            // The change of theme fades, and a color read part way through is in neither.
+            await cdp.eval(
+                `Promise.allSettled(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished)).then(() => true)`,
+            );
         }
 
         async function auditCurrent(label, allowCodeOverflow = false) {

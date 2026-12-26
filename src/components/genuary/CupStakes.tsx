@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { CUP_PRIZE } from "@/lib/genuary-cup-copy";
 
-const GOLD =
+/** Only for the prize itself. */
+export const GOLD =
     "bg-gradient-to-b from-[#fff3bf] via-[#f7d774] to-[#e0a526] bg-clip-text text-transparent forced-colors:text-[CanvasText]";
 
 /** A prize in gold, and what it takes to win it. */
@@ -29,9 +30,9 @@ export function CupStakes() {
 }
 
 /** The same prize across a whole page's width, with the time there is left to win it. */
-export function CupPrize({ note, as: Tag = "p" }: { note: string | null; as?: "p" | "h4" }) {
+export function CupPrize({ note }: { note: string | null }) {
     return (
-        <Tag className="font-bold tracking-tight">
+        <p className="font-bold tracking-tight">
             <span className="flex flex-wrap items-center gap-x-5 gap-y-2">
                 <span
                     className={`pb-1 text-[clamp(4rem,11vw,8rem)] leading-[0.9] tracking-[-0.04em] ${GOLD}`}
@@ -48,6 +49,6 @@ export function CupPrize({ note, as: Tag = "p" }: { note: string | null; as?: "p
             <span className="mt-3 block text-balance text-2xl leading-tight sm:text-4xl">
                 One winner. Biggest collector takes it all!
             </span>
-        </Tag>
+        </p>
     );
 }

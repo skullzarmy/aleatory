@@ -24,10 +24,13 @@ export function CupLeaderboardClient({
     rows,
     winnerWallet,
     finalized,
+    unread,
 }: {
     rows: readonly CupLeaderboardRowView[];
     winnerWallet?: string | null;
     finalized: boolean;
+    /** No rows, because the board could not be read. */
+    unread: boolean;
 }) {
     const router = useRouter();
     const [showAll, setShowAll] = useState(false);
@@ -95,7 +98,7 @@ export function CupLeaderboardClient({
 
                 {rows.length === 0 ? (
                     <div className="mt-4 rounded-xl border border-border bg-card-background p-5 sm:p-6">
-                        <CupPodium entries={[]} />
+                        <CupPodium entries={[]} unread={unread} />
                     </div>
                 ) : (
                     <>

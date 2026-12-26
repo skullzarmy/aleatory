@@ -8,7 +8,7 @@ import { TimeAgo } from "@/components/TimeAgo";
 import { formatTez, shortAddress } from "@/lib/utils";
 import type { GeneratorSummary } from "@/lib/generator";
 
-function isOptimizableLocalSrc(src: string): boolean {
+export function isOptimizableLocalSrc(src: string): boolean {
     return src.startsWith("/api/img/") || src.startsWith("/home/") || src.startsWith("/bridge/");
 }
 
@@ -86,7 +86,7 @@ export const GeneratorCard = memo(function GeneratorCard({
                         <CreatorNames creators={c.artists} />
                     </p>
                 )}
-                <p className="mt-0.5 flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
+                <p className="mt-0.5 flex items-baseline justify-between gap-x-2 text-xs text-muted-foreground max-[359px]:flex-wrap">
                     <span className="truncate">
                         {c.editionSize === 0
                             ? `${c.minted} minted, open edition`

@@ -54,12 +54,8 @@ async function ties(
     return cacheWrap(
         `genuary:cup:ties:${windowStartIso}:${entry.address}:${wallet}`,
         async () => {
-            const admins = await fetchWindowAdmins(
-                entry.address,
-                windowStartIso,
-                windowEndIso,
-                null,
-            );
+            const held = await fetchWindowAdmins([entry.address], windowStartIso, null);
+            const admins = held.get(entry.address) ?? [];
             const pairs = new Set(
                 [...entry.creators, ...admins]
                     .filter((own) => wallet && own !== wallet)

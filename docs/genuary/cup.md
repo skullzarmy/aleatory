@@ -1,6 +1,6 @@
 # Collector's Cup counting
 
-Public specification for counting the **Genuary 2027 Collector's Cup** on Aleatory. Every input comes from Tezos chain state and files published on [aleatory.art](https://aleatory.art), so anyone can reproduce the standings to the mutez.
+Public specification for counting the **Genuary 2027 Collector's Cup** on Aleatory. Every input comes from Tezos chain state and files published on [aleatory.art](https://aleatory.art).
 
 For the rules of the Cup, see [Collector's Cup rules](https://aleatory.art/genuary/cup/rules). For which generators qualify as Genuary 2027 entries, see [entry spec](https://aleatory.art/docs/genuary-tags).
 
@@ -43,7 +43,7 @@ Every excluded transaction stays in the published output with its code, plain re
 | --- | --- | --- |
 | `blocklisted` | The generator is on Aleatory's published blocklist ([/genuary/blocklist.json](https://aleatory.art/genuary/blocklist.json)). | Generator on the Genuary blocklist |
 | `contract-sender` | The buyer is a `KT1` contract address. | Sent from a contract address |
-| `ineligible` | During any part of the window, the wallet appears on the effective Genuary ineligible list ([/genuary/ineligible.json](https://aleatory.art/genuary/ineligible.json), including dated jurors) or the Cup's own ineligible list. | Wallet not eligible for the Cup |
+| `ineligible` | During any part of the window, the wallet appears on the effective Genuary ineligible list ([/genuary/ineligible.json](https://aleatory.art/genuary/ineligible.json), including dated jurors) or the Cup's own ineligible list. A wallet linked to a juror is one participant with them, so it takes this code too. | Wallet not eligible for the Cup |
 | `disqualified` | Aleatory disqualified the wallet in the console. | Wallet disqualified: {reason} |
 | `excluded` | Aleatory excluded this specific transaction (by operation hash, and content index for multi-content batches) in the console. | Excluded by Aleatory: {reason} |
 | `own-generator` | The buyer is a creator of the piece's generator: confirmed creators at the entry's cutoff, plus any wallet that held the generator's `administrator` role at any point during the window. | Piece from the collector's own generator |
@@ -75,23 +75,4 @@ All operator-supplied inputs are published with timestamps and reasons:
 - Collector's Cup inputs (Cup ineligible wallets with dated periods, console links, disqualifications, excluded transactions): [https://aleatory.art/genuary/cup/inputs.json](https://aleatory.art/genuary/cup/inputs.json)
 - Finalized Collector's Cup result: [https://aleatory.art/genuary/cup/result.json](https://aleatory.art/genuary/cup/result.json)
 
-The SHA-256 hash of the canonical JSON of these inputs is stored as `inputsHash` in the output so anyone running the script can confirm both counts used identical inputs.
-
-## Verify with the script
-
-Run from a clone of [github.com/skullzarmy/aleatory](https://github.com/skullzarmy/aleatory) with Node 20 or later (no `npm install` required):
-
-```bash
-node scripts/genuary-cup.mjs
-```
-
-Options:
-
-- `--network mainnet|shadownet` (default `mainnet`)
-- `--site <url>` (defaults to `https://aleatory.art` on mainnet)
-- `--inputs <path-or-url>` (override [https://aleatory.art/genuary/cup/inputs.json](https://aleatory.art/genuary/cup/inputs.json))
-- `--window-start <iso>` (for rehearsal windows)
-- `--offline <dir>` (run from local snapshot files without network calls)
-- `--json` (emit structured JSON)
-
-The script fetches Tezos chain state at the finalized `stateLevel`, recomputes the standings with the shared core, and compares every wallet's rank and mutez total plus `inputsHash` against the published [result.json](https://aleatory.art/genuary/cup/result.json). A match means every ranked wallet agrees to the mutez and `inputsHash` is identical; any difference prints the mutez delta and exits non-zero.
+The SHA-256 hash of the canonical JSON of these inputs is stored as `inputsHash` in the output and ties a count to the inputs it used.

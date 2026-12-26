@@ -58,6 +58,7 @@ function TabLink({ link }: { link: GenuaryNavLink }) {
     );
 }
 
+/** Here until the event is over. */
 function HowToEnterLink({ className }: { className: string }) {
     return (
         <Link
@@ -101,10 +102,12 @@ export function GenuaryNavView({
                             {tabs.map((tab) => (
                                 <TabLink key={tab.label} link={tab} />
                             ))}
-                            <HowToEnterLink className="ml-2 inline-flex sm:hidden" />
+                            {!showWrapped && (
+                                <HowToEnterLink className="ml-2 inline-flex sm:hidden" />
+                            )}
                         </div>
                     </nav>
-                    <HowToEnterLink className="hidden sm:inline-flex" />
+                    {!showWrapped && <HowToEnterLink className="hidden sm:inline-flex" />}
                 </div>
             </div>
             {rulesLinks && (

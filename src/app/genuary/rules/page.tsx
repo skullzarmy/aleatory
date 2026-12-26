@@ -3,7 +3,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { RULES_LINK_CLASS, RulesClause, RulesSection } from "@/components/genuary/RulesClause";
 import {
-    GENUARY_DAILY_DRAW_COPY,
     GENUARY_DAILY_PRIZE_TEZ,
     GENUARY_DAYS,
     GENUARY_GRAND_PRIZE_TEZ,
@@ -29,7 +28,7 @@ export const metadata: Metadata = {
     },
 };
 
-const RULES_AS_OF = "December 21, 2026";
+const RULES_AS_OF = "December 26, 2026";
 const PRIZE_POOL_TEZ = 3_000;
 const WEEKLY_PICKS = 4;
 const CONTACT_EMAIL = "genuary27@aleatory.art";
@@ -357,7 +356,11 @@ export default function GenuaryRulesPage() {
                             </a>
                             .
                         </RulesClause>
-                        <RulesClause number="6.3">{GENUARY_DAILY_DRAW_COPY}</RulesClause>
+                        <RulesClause number="6.3">
+                            Each day&apos;s winner is drawn at random from all valid entries for
+                            that UTC day, including free entries received by email. The winner is
+                            posted on the Genuary 2027 page once the draw is recorded.
+                        </RulesClause>
                         <RulesClause number="6.4">
                             The odds of winning depend on the number of eligible entrants for that
                             Event Day.
@@ -377,7 +380,11 @@ export default function GenuaryRulesPage() {
                             including entries by invited artists.
                         </RulesClause>
                         <RulesClause number="7.2">
-                            The Administrator announces the jury on the{" "}
+                            The Administrator announces the{" "}
+                            <Link href="/genuary#jury" className={RULES_LINK_CLASS}>
+                                jury
+                            </Link>{" "}
+                            on the{" "}
                             <Link href="/genuary" className={RULES_LINK_CLASS}>
                                 Genuary 2027 page
                             </Link>
@@ -388,8 +395,7 @@ export default function GenuaryRulesPage() {
                             to 14, 15 to 21, and 22 to {GENUARY_DAYS}.
                         </RulesClause>
                         <RulesClause number="7.4">
-                            The grand prize is chosen from the four weekly winners and up to three
-                            further entries flagged by each juror during the Entry Period.
+                            The grand prize is chosen from all eligible entries of the Event.
                         </RulesClause>
                         <RulesClause number="7.5">
                             Entries are judged on four criteria of equal weight: response to a
@@ -403,14 +409,10 @@ export default function GenuaryRulesPage() {
                             the prize is split equally.
                         </RulesClause>
                         <RulesClause number="7.7">
-                            A juror with a conflict of interest in an entry abstains from scoring
-                            it, and that entry&apos;s score is scaled to a full jury.
+                            An entrant may win more than one jury award. The Administrator announces
+                            each pick with a short note.
                         </RulesClause>
                         <RulesClause number="7.8">
-                            An entrant may win more than one jury award. The Administrator announces
-                            each pick with a short note from the jury.
-                        </RulesClause>
-                        <RulesClause number="7.9">
                             Each weekly winner also earns a permanent Genuary Honors 2027 Weekly
                             Honor badge on their profile, on Aleatory and on hack.tez. The grand
                             prize winner also earns a permanent Genuary Honors 2027 Grand Honor
@@ -427,9 +429,9 @@ export default function GenuaryRulesPage() {
                             <Link href="/genuary" className={RULES_LINK_CLASS}>
                                 Genuary 2027 page
                             </Link>
-                            : each daily draw within one hour of its Day N Cutoff; the weekly picks
-                            on {joinDates(weeklyDates)}, after three days of jury voting following
-                            each period; and the grand prize on {grandDate}.
+                            : each daily draw once it is recorded; the weekly picks on{" "}
+                            {joinDates(weeklyDates)}, after three days of jury voting following each
+                            period; and the grand prize on {grandDate}.
                         </RulesClause>
                         <RulesClause number="8.2">
                             Prizes are sent to the winning wallet from Aleatory&apos;s Genuary 2027

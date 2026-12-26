@@ -323,18 +323,17 @@ class SeasonSource implements CupLedgerSource {
         return this.read("transfers", rows, (t) => t.row.level ?? 0, after, to);
     }
 
-    async calledBesidesMint(
-        ...[generators, after, to]: Parameters<CupLedgerSource["calledBesidesMint"]>
-    ) {
+    async handedOver(...[generators, after, to]: Parameters<CupLedgerSource["handedOver"]>) {
         const rows = this.season.calls.filter(
-            (c) => generators.includes(c.generator) && c.entrypoint !== "mint",
+            (c) => generators.includes(c.generator) && c.entrypoint === "accept_admin",
         );
         return this.read("calls", rows, (c) => c.level, after, to, 0).map((c) => c.generator);
     }
 
-    async admins(generator: string, to: number) {
+    async admins(generators: readonly string[], to: number) {
         this.read("admins", [], () => 0, null, to);
-        return this.season.heldAdmin(generator, Math.min(to, this.season.level - this.behind));
+        const upTo = Math.min(to, this.season.level - this.behind);
+        return new Map(generators.map((g) => [g, this.season.heldAdmin(g, upTo)]));
     }
 }
 
@@ -532,6 +531,12 @@ const FILTERS = new Set([
     "limit",
     "offset",
     "select",
+    "address.in",
+    "includeStorage",
+    "entrypoint",
+    "sort.asc",
+    "level",
+    "path",
 ]);
 
 /** TzKT's answers to the queries the count sends, over one season. */
@@ -558,16 +563,16 @@ function fakeTzkt(season: Season): typeof fetch {
             (!q.has("timestamp.ge") || at(level) >= (q.get("timestamp.ge") ?? "")) &&
             (!q.has("timestamp.lt") || at(level) < (q.get("timestamp.lt") ?? ""));
 
-        const history = /^\/v1\/contracts\/(\w+)\/storage\/history$/.exec(path);
-        if (history) {
-            const rows = season.admins.filter((a) => a.generator === history[1]);
-            return answer(
-                rows.reverse().map(({ admin, level }) => ({
-                    level,
-                    timestamp: at(level),
-                    value: { administrator: admin },
-                })),
-            );
+        const heldAt = (generator: string, level = Number.POSITIVE_INFINITY) =>
+            season.admins.filter((a) => a.generator === generator && a.level <= level).at(-1)
+                ?.admin;
+        if (path === "/v1/contracts") {
+            const asked = list(q.get("address.in")) ?? [];
+            return page(asked.map((a) => ({ address: a, administrator: heldAt(a) })));
+        }
+        const storage = /^\/v1\/contracts\/(\w+)\/storage$/.exec(path);
+        if (storage && q.get("path") === "administrator") {
+            return answer(heldAt(storage[1], Number(q.get("level"))));
         }
 
         if (path === "/v1/contracts/events") {
@@ -640,6 +645,23 @@ function fakeTzkt(season: Season): typeof fetch {
                 );
             }
             const called = list(q.get("target.in"));
+            if (q.get("entrypoint") === "accept_admin") {
+                return page(
+                    (called ?? []).flatMap((generator) =>
+                        season.admins
+                            .filter((a) => a.generator === generator)
+                            // The first is who deployed it.
+                            .slice(1)
+                            .filter((a) => a.level > Number(q.get("level.gt") ?? 0))
+                            .map(({ admin, level }) => ({
+                                target: { address: generator },
+                                sender: { address: admin },
+                                level,
+                                timestamp: at(level),
+                            })),
+                    ),
+                );
+            }
             if (called) {
                 return page(
                     season.calls

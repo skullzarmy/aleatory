@@ -1,4 +1,5 @@
 import { Trophy } from "lucide-react";
+import { CUP_SLOW } from "@/lib/genuary-cup-copy";
 import { CupAddressDisplay } from "./CupAddressDisplay";
 
 export interface CupPodiumEntry {
@@ -34,10 +35,13 @@ export function CupPodium({
     entries,
     winnerWallet = null,
     className = "",
+    unread = false,
 }: {
     entries: readonly CupPodiumEntry[];
     winnerWallet?: string | null;
     className?: string;
+    /** Every place is empty, because the board could not be read. */
+    unread?: boolean;
 }) {
     const byRank = new Map<1 | 2 | 3, CupPodiumEntry>();
     for (const entry of entries) {
@@ -111,7 +115,7 @@ export function CupPodium({
                                 </div>
                             ) : (
                                 <p className="font-mono text-sm font-medium text-muted-foreground">
-                                    Open
+                                    {unread ? "…" : "Open"}
                                 </p>
                             )}
                         </li>
@@ -121,7 +125,9 @@ export function CupPodium({
 
             {allEmpty && (
                 <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-                    The board is wide open. Your first Genuary collect puts you on it.
+                    {unread
+                        ? CUP_SLOW
+                        : "The board is wide open. Your first Genuary collect puts you on it."}
                 </p>
             )}
         </div>
