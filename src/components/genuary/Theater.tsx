@@ -98,14 +98,6 @@ function Stage({
         return () => window.clearTimeout(timer.current);
     }, [shown, wake]);
 
-    // Still inside the press that opened the theater, which a browser asks for.
-    const opened = useRef(false);
-    useEffect(() => {
-        if (opened.current) return;
-        opened.current = true;
-        void toggleFullscreen();
-    }, [toggleFullscreen]);
-
     function onKeyDown(e: KeyboardEvent) {
         wake();
         if (e.key === "ArrowRight") show.next();
@@ -321,11 +313,17 @@ export function Theater({
             </div>
 
             <DialogPrimitive.Portal>
+                {/* Holds the page still behind the show. */}
+                <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black" />
                 <DialogPrimitive.Content
                     // A control holding focus keeps the controls up, so the stage takes it.
                     onOpenAutoFocus={(e) => {
                         e.preventDefault();
                         stageRef.current?.focus();
+                    }}
+                    // Escape leaves full screen first, and the theater on the next press.
+                    onEscapeKeyDown={(e) => {
+                        if (document.fullscreenElement) e.preventDefault();
                     }}
                     className="fixed inset-0 z-50 bg-black focus:outline-none"
                 >

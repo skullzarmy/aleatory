@@ -40,8 +40,8 @@ export default async function GenuaryTheaterPage() {
                     Genuary Theater
                 </h1>
                 <p className="max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                    Every Genuary piece, live and full screen. Every time one plays, it&apos;s a
-                    version nobody has seen before.
+                    Every Genuary piece, live and one after another. Every time one plays, it&apos;s
+                    a version nobody has seen before.
                 </p>
             </header>
 
