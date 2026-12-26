@@ -259,11 +259,13 @@ export default async function GenuaryCupPage() {
                     Payout and safety
                 </h2>
                 <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-                    <span>The prize is paid from Aleatory&apos;s wallet:</span>
                     {effectivePayoutWallet ? (
-                        <CupAddressDisplay address={effectivePayoutWallet} />
+                        <>
+                            <span>The prize is paid from Aleatory&apos;s wallet:</span>
+                            <CupAddressDisplay address={effectivePayoutWallet} />
+                        </>
                     ) : (
-                        <span className="font-mono text-foreground">(published before payout)</span>
+                        <span>The prize is paid from Aleatory&apos;s wallet.</span>
                     )}
                 </div>
                 <p className="text-sm font-bold leading-relaxed text-foreground">
