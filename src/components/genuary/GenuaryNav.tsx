@@ -13,13 +13,11 @@ import {
     isGenuaryRulesPath,
 } from "@/lib/genuary-nav";
 import { stampCount } from "@/lib/genuary-stamp-progress";
+import { FOCUS } from "./style";
 import { useStampProgress } from "./useStampProgress";
 
 const SCROLL_ROW =
     "flex min-w-0 snap-x items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
-
-const FOCUS =
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 /** Scrolls the active link of a sideways row into view, without moving the page. */
 function useCenterActive(pathname: string | null) {

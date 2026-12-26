@@ -23,14 +23,12 @@ import {
 } from "lucide-react";
 import { useFullscreen } from "@/components/useFullscreen";
 import type { TheaterEntry } from "@/lib/genuary-theater";
+import { FOCUS } from "./style";
 import { TheaterScene } from "./TheaterScene";
 import { useTheater } from "./useTheater";
 
 /** How long the caption and controls stay up after a change or a movement. */
 const AWAKE_MS = 5_000;
-
-const FOCUS =
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 /** Keeps the screen on while the show runs, where the browser allows it. */
 function useWakeLock() {

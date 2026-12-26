@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useWallet } from "@/context/WalletContext";
 import type { JuryCall } from "@/lib/genuary-jury-desk";
-import { FOCUS } from "./style";
+import { FOCUS } from "../style";
 
 /** What the jury page wants from a wallet, or null while that is not known. */
 export async function fetchCall(wallet: string): Promise<JuryCall> {

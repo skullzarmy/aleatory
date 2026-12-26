@@ -2,7 +2,7 @@
 
 import { Star } from "lucide-react";
 import type { TheaterEntry } from "@/lib/genuary-theater";
-import { FOCUS, GOLD_FILL, GOLD_TEXT } from "./style";
+import { FOCUS, GOLD_FILL, GOLD_TEXT } from "../style";
 
 export const PLACES = ["1st", "2nd", "3rd"] as const;
 export type Place = 0 | 1 | 2;

@@ -17,7 +17,7 @@ import { BallotBar } from "./BallotBar";
 import { JuryStage } from "./JuryStage";
 import { PLACES, type Acts, type Place } from "./PieceActions";
 import { Cover, PieceCard } from "./PieceCard";
-import { FOCUS, GOLD_EDGE, GOLD_TEXT, LINK, PRIMARY } from "./style";
+import { FOCUS, GOLD_EDGE, GOLD_TEXT, LINK, PRIMARY } from "../style";
 import { useBallotView } from "./useBallotView";
 import { useJuryDraft, type Draft, type Slots } from "./useJuryDraft";
 

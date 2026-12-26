@@ -4,9 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useWallet } from "@/context/WalletContext";
-
-const FOCUS =
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+import { FOCUS, PRIMARY } from "./style";
 
 const NOT_FOUND = "We couldn't find that wallet. Try a tz address or a .tez name.";
 const FAILED = "Something went wrong. Try again.";
@@ -55,18 +53,11 @@ export function WalletFinder({
     return (
         <div className="space-y-6">
             {address ? (
-                <Link
-                    href={`${path}/${address}`}
-                    className={`inline-flex min-h-[48px] items-center justify-center rounded-md bg-genuary px-6 py-3 text-base font-semibold text-genuary-foreground transition-opacity hover:opacity-90 ${FOCUS}`}
-                >
+                <Link href={`${path}/${address}`} className={PRIMARY}>
                     {own}
                 </Link>
             ) : (
-                <button
-                    type="button"
-                    onClick={() => void connect()}
-                    className={`inline-flex min-h-[48px] items-center justify-center rounded-md bg-genuary px-6 py-3 text-base font-semibold text-genuary-foreground transition-opacity hover:opacity-90 ${FOCUS}`}
-                >
+                <button type="button" onClick={() => void connect()} className={PRIMARY}>
                     {connectLabel}
                 </button>
             )}

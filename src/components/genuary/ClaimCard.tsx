@@ -7,14 +7,13 @@ import { useWallet } from "@/context/WalletContext";
 import { NETWORK, OBJKT_URL, TZKT_UI } from "@/lib/config";
 import { cardTally, readCardRecord, renderCard, type ClaimedCard } from "@/lib/genuary-card-art";
 import type { ClaimState } from "@/lib/genuary-claim-state";
+import { ALBUM_FOCUS } from "./album";
 import { StampArt } from "./StampArt";
 import { StampsNeeded } from "./StampsNeeded";
 
-const FOCUS =
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#15171b]";
-const BUTTON = `inline-flex min-h-[52px] w-full items-center justify-center rounded-md px-7 py-3 text-base font-semibold sm:w-auto ${FOCUS}`;
+const BUTTON = `inline-flex min-h-[52px] w-full items-center justify-center rounded-md px-7 py-3 text-base font-semibold sm:w-auto ${ALBUM_FOCUS}`;
 const PRIMARY = `${BUTTON} bg-[#ff6b47] text-[#17181c] transition-opacity hover:opacity-90 disabled:bg-[#3a3f4a] disabled:text-white disabled:opacity-100`;
-const LINK = `rounded font-semibold underline underline-offset-4 hover:text-[#ffb7a4] ${FOCUS}`;
+const LINK = `rounded font-semibold underline underline-offset-4 hover:text-[#ffb7a4] ${ALBUM_FOCUS}`;
 
 /** Seconds between looks at a claim on its way: close at first, then easing off. */
 const LOOKS = [

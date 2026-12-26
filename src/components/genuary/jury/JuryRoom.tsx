@@ -6,7 +6,7 @@ import { useWallet } from "@/context/WalletContext";
 import type { JuryDesk } from "@/lib/genuary-jury-desk";
 import { fetchCall } from "./JurorLine";
 import { JuryBallot } from "./JuryBallot";
-import { PRIMARY } from "./style";
+import { PRIMARY } from "../style";
 
 type Door =
     | { readonly state: "checking" }

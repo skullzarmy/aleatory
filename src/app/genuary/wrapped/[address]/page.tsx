@@ -6,6 +6,7 @@ import { Avatar } from "@/components/account/Avatar";
 import { ByViewer } from "@/components/genuary/ByViewer";
 import { CupAddressDisplay } from "@/components/genuary/CupAddressDisplay";
 import { OwnPageLink } from "@/components/genuary/OwnPageLink";
+import { FOCUS } from "@/components/genuary/style";
 import { WrappedPoster } from "@/components/genuary/WrappedPoster";
 import { LastGood } from "@/components/LastGood";
 import { ReadFailed } from "@/components/ReadFailed";
@@ -20,9 +21,6 @@ import { shortAddress } from "@/lib/utils";
 export const dynamic = "force-dynamic";
 
 type Params = Promise<{ address: string }>;
-
-const FOCUS =
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
     const { address } = await params;

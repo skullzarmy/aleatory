@@ -9,7 +9,7 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SORTS, type View } from "@/lib/genuary-jury-list";
-import { FOCUS } from "./style";
+import { FOCUS } from "../style";
 import type { Filter } from "./useBallotView";
 
 const CONTROL = `inline-flex min-h-[44px] items-center gap-2 rounded-md border border-muted-foreground bg-background px-3 text-sm font-medium text-foreground transition-colors hover:border-foreground ${FOCUS}`;

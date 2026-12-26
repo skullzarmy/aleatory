@@ -8,7 +8,7 @@ import { TheaterScene, type Scene } from "../TheaterScene";
 import { prepareScene } from "../useTheater";
 import { PieceActions, type Acts, type Can, type Standing } from "./PieceActions";
 import { Cover } from "./PieceCard";
-import { FOCUS, LINK } from "./style";
+import { FOCUS, LINK } from "../style";
 
 const STEP = `inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 rounded-md border border-muted-foreground px-3 text-sm font-semibold text-foreground transition-colors hover:border-foreground hover:bg-accent ${FOCUS}`;
 

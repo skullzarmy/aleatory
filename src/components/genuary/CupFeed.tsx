@@ -11,12 +11,10 @@ import { TimeAgo } from "@/components/TimeAgo";
 import { CUP_PRIZE, CUP_SLOW, ordinal } from "@/lib/genuary-cup-copy";
 import type { CupFeedItem } from "@/lib/genuary-cup-feed";
 import { formatTezFixed, shortAddress } from "@/lib/utils";
+import { FOCUS } from "./style";
 
 const FIRST_ROWS = 6;
 const POLL_SECONDS = 30;
-
-const FOCUS =
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 /** What the collect did to the board, after the collector's name. */
 function moveText(item: CupFeedItem): ReactNode {

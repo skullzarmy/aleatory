@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { useWallet } from "@/context/WalletContext";
 import { ALBUM_BUTTON } from "./album";
+import { FOCUS } from "./style";
 
 /** The way to your own page under `path`, from any page but that one. */
 export function OwnPageLink({
@@ -31,7 +32,7 @@ export function OwnPageLink({
                 button
                     ? // Whose card this is takes a moment to know, and the space is kept for it.
                       `${ALBUM_BUTTON} ${shown && restoring ? "invisible" : ""}`
-                    : "inline-flex min-h-[44px] items-center rounded text-sm font-semibold text-genuary underline underline-offset-4 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                    : `inline-flex min-h-[44px] items-center rounded text-sm font-semibold text-genuary underline underline-offset-4 hover:opacity-80 ${FOCUS}`
             }
         >
             {address ? own : start}

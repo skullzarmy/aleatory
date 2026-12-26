@@ -5,7 +5,7 @@ import { memo, useState } from "react";
 import { isOptimizableLocalSrc } from "@/components/generator/GeneratorCard";
 import type { TheaterEntry } from "@/lib/genuary-theater";
 import { PieceActions, type Acts, type Can, type Place } from "./PieceActions";
-import { FOCUS, GOLD_EDGE, GOLD_FILL } from "./style";
+import { FOCUS, GOLD_EDGE, GOLD_FILL } from "../style";
 
 /** A piece's cover, or its name where it has none that loads. */
 export function Cover({ piece, sizes }: { piece: TheaterEntry; sizes: string }) {
