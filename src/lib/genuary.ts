@@ -790,6 +790,12 @@ export const UTC_WEEKDAYS = [
     "Saturday",
 ] as const;
 
+/** A moment's UTC date without its year, as `January 8`. */
+export function utcDay(iso: string): string {
+    const d = new Date(iso);
+    return `${UTC_MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+}
+
 /**
  * The UTC calendar date of an event day, from the event window (January 1 for
  * the event, the mapped date in a rehearsal), so labels follow the window.
@@ -827,8 +833,7 @@ export function genuaryPublishNotes(
         return { checkbox: ended, publishCheck: ended };
     }
     if (clock.phase === "before") {
-        const opens = genuaryDayDate(1, windowStartIso);
-        const date = `${opens.month} ${opens.date}`;
+        const date = utcDay(windowStartIso);
         return {
             checkbox: `Genuary starts ${date} at 00:00 UTC. Publish from then on to enter.`,
             publishCheck: `Genuary entry: publish on or after ${date}, 00:00 UTC to enter. Pieces published earlier are outside the event.`,
@@ -856,12 +861,11 @@ export function getGenuaryAwardsForWindow(
     return GENUARY_AWARDS.map((a) => {
         const vs = new Date(Date.parse(a.votingStartIso) + deltaMs);
         const ve = new Date(Date.parse(a.votingEndIso) + deltaMs);
-        const announceLabel = `${UTC_MONTHS[ve.getUTCMonth()]} ${ve.getUTCDate()}`;
         return {
             ...a,
             votingStartIso: vs.toISOString(),
             votingEndIso: ve.toISOString(),
-            announceDateLabel: announceLabel,
+            announceDateLabel: utcDay(ve.toISOString()),
         };
     });
 }

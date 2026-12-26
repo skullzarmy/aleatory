@@ -1,4 +1,4 @@
-import { GENUARY, getGenuaryClockState, UTC_MONTHS } from "./genuary";
+import { GENUARY, getGenuaryClockState, utcDay } from "./genuary";
 import { cupAnnounceDateIso } from "./genuary-cup-core.mjs";
 import { eventWindowEndIso, normalizeWindowStartIso } from "./genuary-draw-core.mjs";
 import { getGenuaryNow, getGenuaryRehearsalInfo, getGenuaryWindowStartIso } from "./genuary-store";
@@ -21,9 +21,9 @@ export interface CupRace {
 }
 
 export function cupRace(nowMs: number, windowStartIso: string): CupRace {
-    const { startDate, windowEndIso } = getCupWindowDates(windowStartIso);
+    const { windowStartIso: startIso, windowEndIso } = getCupWindowDates(windowStartIso);
     const clock = getGenuaryClockState(nowMs, windowStartIso);
-    if (clock.phase === "before") return { live: false, note: `Starts ${startDate.split(",")[0]}` };
+    if (clock.phase === "before") return { live: false, note: `Starts ${utcDay(startIso)}` };
     if (clock.phase === "after") return { live: false, note: null };
     // Days turn at 00:00 UTC, so the last one is the day that says so.
     const days = Math.ceil((Date.parse(windowEndIso) - nowMs) / 86_400_000);
@@ -68,8 +68,7 @@ export function isWrappedOpen(): boolean {
 export function formatUtcLongDate(iso: string): string {
     const ms = Date.parse(iso);
     if (!Number.isFinite(ms)) return iso;
-    const d = new Date(ms);
-    return `${UTC_MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+    return `${utcDay(iso)}, ${new Date(ms).getUTCFullYear()}`;
 }
 
 /** Formats an ISO timestamp to the minute, like `January 9, 2027, 00:10 UTC`. */
@@ -100,7 +99,7 @@ export function getCupWindowDates(windowStartIso: string): {
         startDate: formatUtcLongDate(normStart),
         lastDayDate: formatUtcLongDate(lastDayIso),
         windowEndDate: formatUtcLongDate(normEnd),
-        windowEndDay: formatUtcLongDate(normEnd).split(",")[0],
+        windowEndDay: utcDay(normEnd),
         publishDate: formatUtcLongDate(publishIso),
         windowStartIso: normStart,
         windowEndIso: normEnd,

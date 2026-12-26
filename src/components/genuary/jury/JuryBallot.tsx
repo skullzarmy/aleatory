@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWallet } from "@/context/WalletContext";
-import { UTC_MONTHS, type GenuaryAwardId, type GenuaryAwardSchedule } from "@/lib/genuary";
+import { utcDay, type GenuaryAwardId, type GenuaryAwardSchedule } from "@/lib/genuary";
 import { ballotJson, ballotMessage } from "@/lib/genuary-jury-core";
 import {
     awardPhase,
@@ -22,12 +22,6 @@ import { useBallotView } from "./useBallotView";
 import { useJuryDraft, type Draft, type Slots } from "./useJuryDraft";
 
 const NO_SLOTS: Slots = [null, null, null];
-
-/** "January 8", in UTC. */
-function utcDay(iso: string): string {
-    const d = new Date(iso);
-    return `${UTC_MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
-}
 
 /** "January 8 at 14:05 UTC". */
 function utcMinute(iso: string): string {

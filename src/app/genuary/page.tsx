@@ -29,6 +29,7 @@ import {
     GENUARY,
     GENUARY_DAYS,
     genuaryDayDate,
+    utcDay,
     getGenuaryAwardsForWindow,
     getGenuaryClockState,
     isGlobeSectionVisible,
@@ -536,7 +537,7 @@ export default async function GenuaryPage({
                             count={cupState.data}
                             finalResult={cupState.finalResult}
                             nameMap={cupNameMap}
-                            finalCount={getCupWindowDates(windowStartIso).publishDate.split(",")[0]}
+                            finalCount={utcDay(getCupWindowDates(windowStartIso).publishIso)}
                         />
                     )}
                 </Chapter>
