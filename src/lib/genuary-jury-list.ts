@@ -1,5 +1,6 @@
 /** Finding a way around a ballot: what is on show, and in which order. Free of React so it is testable. */
 import type { GenuaryAwardId } from "./genuary";
+import { hashSeed } from "./genuary-art";
 import type { JuryPiece } from "./genuary-jury-desk";
 
 export type FilterId =
@@ -48,16 +49,6 @@ export function searchText(piece: JuryPiece): string {
 
 const byText = new Intl.Collator("en", { sensitivity: "base", numeric: true }).compare;
 
-/** A piece's place in a shuffle. It hangs on the piece alone, so a new arrival moves nobody else. */
-function shuffleRank(address: string, seed: number): number {
-    let h = 0x811c9dc5 ^ seed;
-    for (let i = 0; i < address.length; i++) {
-        h = Math.imul(h ^ address.charCodeAt(i), 0x01000193);
-    }
-    h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
-    return (h ^ (h >>> 16)) >>> 0;
-}
-
 export function sortPieces(
     pieces: readonly JuryPiece[],
     { sort, seed }: Pick<View, "sort" | "seed">,
@@ -68,7 +59,8 @@ export function sortPieces(
         newest: (a, b) => oldest(b, a),
         title: (a, b) => byText(a.name, b.name) || oldest(a, b),
         artist: (a, b) => byText(a.artists.join(" "), b.artists.join(" ")) || oldest(a, b),
-        shuffle: (a, b) => shuffleRank(a.address, seed) - shuffleRank(b.address, seed),
+        // A place hangs on the piece alone, so a new arrival moves nobody else.
+        shuffle: (a, b) => hashSeed(`${seed}:${a.address}`) - hashSeed(`${seed}:${b.address}`),
     };
     return [...pieces].sort(order[sort]);
 }
