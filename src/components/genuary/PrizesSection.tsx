@@ -11,7 +11,7 @@ const ROW_SIZE: Record<GenuaryPrizeTier["id"], string> = {
     daily: "text-[1.375rem] @md:text-[2rem]",
 };
 const LINK =
-    "font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary";
+    "whitespace-nowrap font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary";
 
 /** What there is to win, artists first and the Collector's Cup beside them. */
 export function PrizesSection({
@@ -53,7 +53,7 @@ export function PrizesSection({
                             {prizes.tiers.map((tier) => (
                                 <li
                                     key={tier.id}
-                                    className="grid items-center gap-x-4 gap-y-1 border-t border-white/15 py-5 @[17rem]:grid-cols-[8.75rem_minmax(0,1fr)] @md:grid-cols-[15rem_minmax(0,1fr)] @2xl:grid-cols-[17rem_minmax(0,1fr)] @2xl:gap-x-7"
+                                    className="grid items-center gap-x-4 gap-y-1 border-t border-white/15 py-5 @[17rem]:grid-cols-[8.75rem_minmax(0,1fr)] @md:grid-cols-[15rem_minmax(0,1fr)] @xl:grid-cols-[17rem_minmax(0,1fr)] @xl:gap-x-7"
                                 >
                                     <p
                                         className={`whitespace-nowrap font-bold leading-none tracking-tight ${ROW_SIZE[tier.id]}`}
@@ -64,7 +64,7 @@ export function PrizesSection({
                                         <h4 className="text-lg font-bold leading-tight @md:text-xl">
                                             {tier.label}
                                         </h4>
-                                        <p className="mt-1 text-base leading-snug text-[#d5d9e2]">
+                                        <p className="mt-1 text-balance text-base leading-snug text-[#d5d9e2]">
                                             {tier.summary}
                                         </p>
                                     </div>

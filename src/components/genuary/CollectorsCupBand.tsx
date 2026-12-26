@@ -43,9 +43,10 @@ export function CollectorsCupBand({
                     </span>
                 </h3>
                 <p className="mt-4 text-balance text-xl font-bold leading-tight sm:text-2xl">
-                    The Collector&apos;s Cup. Biggest collector takes it all!
+                    <span className="inline-block">The Collector&apos;s Cup.</span>{" "}
+                    <span className="inline-block">Biggest collector takes it all!</span>
                 </p>
-                <p className="mt-3 text-base leading-snug text-[#d5d9e2]">
+                <p className="mt-3 text-balance text-base leading-snug text-[#d5d9e2]">
                     Every tez you spend on Genuary art on Aleatory counts.
                 </p>
                 <h4 className="mt-7 text-base text-[#d5d9e2]">
