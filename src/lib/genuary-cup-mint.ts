@@ -7,18 +7,15 @@ import { cacheWrap } from "./cache";
 import { fetchGenerator } from "./generator";
 import { fetchGenuaryEntries } from "./genuary-chain";
 import {
-    fetchCandidateChainTransfers,
     fetchMintTransaction,
     fetchWindowAdmins,
     getCachedCupStandings,
 } from "./genuary-cup-chain";
-import {
-    canonicalWalletPairKey,
-    type CupChainTransfer,
-    type CupConsoleInputs,
-    type CupCountResult,
-    type CupGeneratorInput,
-    type CupRawTransaction,
+import type {
+    CupConsoleInputs,
+    CupCountResult,
+    CupGeneratorInput,
+    CupRawTransaction,
 } from "./genuary-cup-core.mjs";
 import { countedMint, cupMintEffect, type CupMintEffect } from "./genuary-cup-projection";
 import { getCupConsoleInputs, getGenuaryNow, safePublicRead } from "./genuary-store";
@@ -45,32 +42,14 @@ async function cupContext(generator: string): Promise<CupContext | null> {
     return { count: cup.data, consoleInputs: inputs.data, entries: snapshot.entries, entry };
 }
 
-/** The generator's own wallets, and any tez sent between them and this collector. */
-async function ties(
-    { count, entry }: CupContext,
-    wallet: string,
-): Promise<{ admins: string[]; transfers: CupChainTransfer[] }> {
-    const { windowStartIso, windowEndIso } = count;
+/** The wallets that held the generator's admin role in the window. */
+async function adminsOf({ count, entry }: CupContext): Promise<string[]> {
+    const { windowStartIso } = count;
     return cacheWrap(
-        `genuary:cup:ties:${windowStartIso}:${entry.address}:${wallet}`,
-        async () => {
-            const held = await fetchWindowAdmins([entry.address], windowStartIso, null);
-            const admins = held.get(entry.address) ?? [];
-            const pairs = new Set(
-                [...entry.creators, ...admins]
-                    .filter((own) => wallet && own !== wallet)
-                    .map((own) => canonicalWalletPairKey(wallet, own)),
-            );
-            return {
-                admins,
-                transfers: await fetchCandidateChainTransfers(
-                    pairs,
-                    windowStartIso,
-                    windowEndIso,
-                    null,
-                ),
-            };
-        },
+        `genuary:cup:admins:${windowStartIso}:${entry.address}`,
+        async () =>
+            (await fetchWindowAdmins([entry.address], windowStartIso, null)).get(entry.address) ??
+            [],
         { freshMs: 60_000, l1Ms: 30_000, redisTtlSec: 300 },
     );
 }
@@ -79,12 +58,10 @@ async function effectOf(
     context: CupContext,
     mint: CupRawTransaction,
 ): Promise<CupMintEffect | null> {
-    const { admins, transfers } = await ties(context, mint.wallet);
     return cupMintEffect({
         ...context,
-        generator: { ...context.entry, windowAdmins: admins },
+        generator: { ...context.entry, windowAdmins: await adminsOf(context) },
         mint,
-        transfers,
     });
 }
 

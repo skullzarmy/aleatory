@@ -6,9 +6,7 @@
 import { ADDRESSES } from "./config";
 import { scanChainEntries, tzkt, type ChainScanSnapshot } from "./genuary-chain";
 import {
-    canonicalWalletPairKey,
     computeCollectorsCup,
-    type CupChainTransfer,
     type CupConsoleInputs,
     type CupCountResult,
     type CupGeneratorInput,
@@ -26,8 +24,6 @@ const PAGE_SIZE = 1000;
 const CHUNK_SIZE = 40;
 const TX_CHUNK_SIZE = 100;
 const CONCURRENCY = 6;
-/** Wallets one read of transfers names on each side, which together fit a request line. */
-const WALLETS_AT_ONCE = 80;
 const LIVE_CACHE_TTL_MS = 60_000;
 
 interface TzktEventRow {
@@ -48,7 +44,6 @@ interface TzktTxRow {
     status: string;
     sender?: { address?: string };
     target?: { address?: string };
-    parameter?: { entrypoint?: string } | null;
     amount?: number;
     bakerFee?: number;
     storageFee?: number;
@@ -167,55 +162,6 @@ async function fetchOfferEventsForSales(
     return out;
 }
 
-async function fetchCandidateChainTransfers(
-    candidatePairs: ReadonlySet<string>,
-    windowStartIso: string,
-    windowEndIso: string,
-    stateLevel: number | null,
-): Promise<CupChainTransfer[]> {
-    if (candidatePairs.size === 0) return [];
-    const walletSet = new Set<string>();
-    for (const pair of candidatePairs) {
-        const [a, b] = pair.split("|");
-        if (a) walletSet.add(a);
-        if (b) walletSet.add(b);
-    }
-    const wallets = [...walletSet];
-    const chunks = chunkArray(wallets, WALLETS_AT_ONCE);
-    const levelQ = stateLevel !== null ? `&level.le=${stateLevel}` : "";
-    const out: CupChainTransfer[] = [];
-
-    const reads = chunks.flatMap((senders) => chunks.map((targets) => ({ senders, targets })));
-    await runPool(reads, async ({ senders: senderChunk, targets: targetChunk }) => {
-        for (let offset = 0; ; offset += PAGE_SIZE) {
-            const page = await tzkt<TzktTxRow[]>(
-                `/v1/operations/transactions?sender.in=${senderChunk.join(",")}&target.in=${targetChunk.join(",")}&status=applied&amount.gt=0&timestamp.ge=${encodeURIComponent(windowStartIso)}&timestamp.lt=${encodeURIComponent(windowEndIso)}${levelQ}&limit=${PAGE_SIZE}&offset=${offset}&select=id,hash,level,timestamp,status,sender,target,amount,parameter`,
-            );
-            if (!page || page.length === 0) break;
-            for (const tx of page) {
-                const ep = tx.parameter?.entrypoint ?? null;
-                if (ep && ep !== "default") continue;
-                const from = tx.sender?.address ?? "";
-                const to = tx.target?.address ?? "";
-                if (!from || !to || from === to) continue;
-                // Every transfer between two field wallets is evidence; the core groups them.
-                out.push({
-                    from,
-                    to,
-                    amountMutez: tx.amount ?? 0,
-                    opHash: tx.hash,
-                    timestamp: tx.timestamp,
-                    level: tx.level,
-                    status: tx.status,
-                    entrypoint: ep,
-                });
-            }
-            if (page.length < PAGE_SIZE) break;
-        }
-    });
-    return out;
-}
-
 export async function computeAdminCollectorsCup(options?: {
     force?: boolean;
     stateLevel?: number | null;
@@ -264,7 +210,6 @@ export async function computeAdminCollectorsCup(options?: {
             stateLevel,
             generators: [],
             transactions: [],
-            chainTransfers: [],
             consoleInputs,
         });
         if (stateLevel === null) {
@@ -401,34 +346,11 @@ export async function computeAdminCollectorsCup(options?: {
         }
     }
 
-    const genCreatorsMap = new Map<string, Set<string>>();
-    for (const g of generators) {
-        genCreatorsMap.set(g.address, new Set([...g.creators, ...(g.windowAdmins ?? [])]));
-    }
-    const candidatePairs = new Set<string>();
-    for (const tx of transactions) {
-        if (tx.kind === "mint") {
-            for (const c of genCreatorsMap.get(tx.generator) ?? []) {
-                if (c !== tx.wallet) candidatePairs.add(canonicalWalletPairKey(tx.wallet, c));
-            }
-        } else if (tx.seller && tx.seller !== tx.wallet) {
-            candidatePairs.add(canonicalWalletPairKey(tx.wallet, tx.seller));
-        }
-    }
-
-    const chainTransfers = await fetchCandidateChainTransfers(
-        candidatePairs,
-        windowStartIso,
-        windowEndIso,
-        stateLevel,
-    );
-
     const result = computeCollectorsCup({
         windowStartIso,
         stateLevel,
         generators,
         transactions,
-        chainTransfers,
         consoleInputs,
     });
 

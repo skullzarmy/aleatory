@@ -100,7 +100,6 @@ export default async function GenuaryCupPage() {
         name: nameMap.get(row.wallet) ?? null,
         totalFormatted: formatTezFixed(Number(row.totalMutez)),
         countedCount: row.countedCount,
-        linkedCount: row.linkedWallets?.length ?? 0,
     }));
 
     const effectivePayoutWallet = payoutWallet || finalResult?.payoutWallet || "";
@@ -235,8 +234,8 @@ export default async function GenuaryCupPage() {
                     </li>
                 </ul>
                 <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
-                    Your Cup total covers pieces by other artists, bought from independent wallets.
-                    Every wallet is counted automatically from the chain.
+                    Your Cup total covers pieces by other artists. Every wallet is counted
+                    automatically from the chain.
                 </p>
             </section>
 

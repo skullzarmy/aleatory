@@ -12,7 +12,6 @@ import { BLOCKED_GENERATORS } from "./blocklist";
 import { getRedis } from "./cache";
 import { GENUARY_DAYS, getGenuaryClockState, type GenuaryAwardId } from "./genuary";
 import {
-    canonicalWalletPairKey,
     cupTransactionKey,
     type CupConsoleInputs,
     type CupFinalResult,
@@ -169,15 +168,6 @@ export interface AuditLogEntry {
 
 export type GenuaryPayoutKey = GenuaryAwardId | "cup";
 
-export interface StoredCupLink {
-    readonly walletA: string;
-    readonly walletB: string;
-    readonly reason: string;
-    readonly addedAt: string;
-    readonly removedAt?: string;
-    readonly removedReason?: string;
-}
-
 export interface StoredCupDisqualification {
     readonly address: string;
     readonly reason: string;
@@ -214,8 +204,6 @@ export interface PublicChangeEntry {
         | "payout.resolve"
         | "cup.ineligible.add"
         | "cup.ineligible.remove"
-        | "cup.link"
-        | "cup.unlink"
         | "cup.disqualify"
         | "cup.reinstate"
         | "cup.exclude"
@@ -1508,8 +1496,6 @@ const PUBLIC_ACTIONS = new Set([
     "payout.resolve",
     "cup.ineligible.add",
     "cup.ineligible.remove",
-    "cup.link",
-    "cup.unlink",
     "cup.disqualify",
     "cup.reinstate",
     "cup.exclude",
@@ -1690,35 +1676,6 @@ export async function getPublicChangesLog(): Promise<PublicChangeEntry[]> {
                 summary: `Removed wallet ${item.target} from the Collector's Cup ineligible list`,
                 detail: reason ? `Reason: ${reason}` : undefined,
             });
-        } else if (item.action === "cup.link") {
-            const reason = typeof after?.reason === "string" ? after.reason : undefined;
-            const a = typeof after?.walletA === "string" ? after.walletA : item.target;
-            const b = typeof after?.walletB === "string" ? after.walletB : "";
-            out.push({
-                at: item.at,
-                action: "cup.link",
-                target: item.target,
-                summary: b
-                    ? `Linked wallets ${a} and ${b} for the Collector's Cup`
-                    : `Linked wallets ${item.target} for the Collector's Cup`,
-                detail: reason ? `Reason: ${reason}` : undefined,
-            });
-        } else if (item.action === "cup.unlink") {
-            const reason =
-                typeof after?.removedReason === "string"
-                    ? after.removedReason
-                    : typeof after?.reason === "string"
-                      ? after.reason
-                      : undefined;
-            const a = typeof after?.walletA === "string" ? after.walletA : item.target;
-            const b = typeof after?.walletB === "string" ? after.walletB : "";
-            out.push({
-                at: item.at,
-                action: "cup.unlink",
-                target: item.target,
-                summary: b ? `Unlinked wallets ${a} and ${b}` : `Unlinked wallets ${item.target}`,
-                detail: reason ? `Reason: ${reason}` : undefined,
-            });
         } else if (item.action === "cup.disqualify") {
             const reason = typeof after?.reason === "string" ? after.reason : undefined;
             out.push({
@@ -1861,31 +1818,6 @@ export async function getCupIneligibleAdditions(): Promise<Record<string, Stored
     return out;
 }
 
-export async function getCupLinks(): Promise<Record<string, StoredCupLink>> {
-    const raw = await hgetAll(GENUARY_STORE_KEYS.cupLinks);
-    const out: Record<string, StoredCupLink> = {};
-    for (const [key, v] of Object.entries(raw)) {
-        if (
-            !isRecord(v) ||
-            typeof v.walletA !== "string" ||
-            typeof v.walletB !== "string" ||
-            typeof v.reason !== "string" ||
-            typeof v.addedAt !== "string"
-        ) {
-            continue;
-        }
-        out[key] = {
-            walletA: v.walletA,
-            walletB: v.walletB,
-            reason: v.reason,
-            addedAt: v.addedAt,
-            ...(typeof v.removedAt === "string" ? { removedAt: v.removedAt } : {}),
-            ...(typeof v.removedReason === "string" ? { removedReason: v.removedReason } : {}),
-        };
-    }
-    return out;
-}
-
 export async function getCupDisqualifications(): Promise<
     Record<string, StoredCupDisqualification>
 > {
@@ -1951,12 +1883,11 @@ export async function getCupFinalResult(): Promise<StoredCupFinalResult | null> 
  * (used both by the site's live count and published at `/genuary/cup/inputs.json`).
  */
 export async function getCupConsoleInputs(): Promise<CupConsoleInputs> {
-    const [blocklist, genuaryIneligible, cupIneligibleMap, linksMap, disqualifiedMap, excludedMap] =
+    const [blocklist, genuaryIneligible, cupIneligibleMap, disqualifiedMap, excludedMap] =
         await Promise.all([
             getEffectiveBlocklistEntries(),
             getEffectiveIneligibleEntries(),
             getCupIneligibleAdditions(),
-            getCupLinks(),
             getCupDisqualifications(),
             getCupExclusions(),
         ]);
@@ -1983,13 +1914,6 @@ export async function getCupConsoleInputs(): Promise<CupConsoleInputs> {
                     removedAt: p.removedAt ?? null,
                 })),
             })),
-        links: Object.values(linksMap).map((l) => ({
-            walletA: l.walletA,
-            walletB: l.walletB,
-            reason: l.reason,
-            addedAt: l.addedAt,
-            removedAt: l.removedAt ?? null,
-        })),
         disqualified: Object.values(disqualifiedMap).map((d) => ({
             address: d.address,
             reason: d.reason,

@@ -4,7 +4,7 @@
  * count, and saves nothing of its own.
  */
 import { GENUARY_DAYS } from "./genuary";
-import type { CupCountResult, CupExclusionCode } from "./genuary-cup-core.mjs";
+import type { CupCountResult } from "./genuary-cup-core.mjs";
 import { ordinal } from "./genuary-cup-copy";
 import { hashSeed } from "./genuary-art";
 import { renderStamp, tiltOf } from "./genuary-stamp-art";
@@ -28,9 +28,6 @@ export interface Wrapped {
     readonly cup: { readonly rank: number; readonly of: number; readonly final: boolean } | null;
 }
 
-/** Collects the Cup leaves out of its prize count and a month's story keeps. */
-const STILL_COLLECTED = new Set<CupExclusionCode>(["ineligible", "linked-wallet"]);
-
 export function wrapped(input: {
     readonly card: StampCard;
     readonly windowStartIso: string;
@@ -46,10 +43,9 @@ export function wrapped(input: {
     const fromMe = new Set<string>();
     const myCollectors = new Set<string>();
     const byArtist = new Map<string, Set<string>>();
-    for (const row of [
-        ...count.counted,
-        ...count.excluded.filter((r) => STILL_COLLECTED.has(r.code)),
-    ]) {
+    // A wallet the Cup leaves out still collected its month.
+    const collects = [...count.counted, ...count.excluded.filter((r) => r.code === "ineligible")];
+    for (const row of collects) {
         const creators = creatorsOf.get(row.generator);
         if (!creators || creators.includes(row.wallet)) continue;
         const piece = `${row.generator}:${row.tokenId}`;
@@ -73,9 +69,7 @@ export function wrapped(input: {
     }
 
     const showedUp = card.days.filter((d) => d.made || d.collected?.gold).map((d) => d.day);
-    const standing = count.standings.find(
-        (s) => s.wallet === wallet || s.linkedWallets?.includes(wallet),
-    );
+    const standing = count.standings.find((s) => s.wallet === wallet);
     return {
         wallet,
         card,

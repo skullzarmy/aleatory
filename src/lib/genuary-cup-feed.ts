@@ -32,16 +32,10 @@ interface Running {
 }
 
 /**
- * Newest first. Linked wallets play as the one participant the standings make
- * of them, and equal totals rank by who got there first, so the board after the
+ * Newest first. Equal totals rank by who got there first, so the board after the
  * last event is the board the count publishes.
  */
 export function cupFeed(count: CupCountResult): CupFeedEvent[] {
-    const leadWallet = new Map<string, string>();
-    for (const row of count.standings) {
-        for (const linked of row.linkedWallets ?? []) leadWallet.set(linked, row.wallet);
-    }
-
     const rows = [...count.counted].sort(
         (a, b) =>
             Date.parse(a.timestamp) - Date.parse(b.timestamp) ||
@@ -52,12 +46,11 @@ export function cupFeed(count: CupCountResult): CupFeedEvent[] {
     const events: CupFeedEvent[] = [];
 
     rows.forEach((row, index) => {
-        const participant = leadWallet.get(row.wallet) ?? row.wallet;
-        const from = board.findIndex((r) => r.wallet === participant);
+        const from = board.findIndex((r) => r.wallet === row.wallet);
         const leaderBefore = board[0]?.wallet ?? null;
         const mine: Running =
             from === -1
-                ? { wallet: participant, total: 0n, reached: index }
+                ? { wallet: row.wallet, total: 0n, reached: index }
                 : board.splice(from, 1)[0];
         mine.total += BigInt(row.totalMutez);
         mine.reached = index;
@@ -79,7 +72,7 @@ export function cupFeed(count: CupCountResult): CupFeedEvent[] {
             rankAfter: to + 1,
             behindMutez: to === 0 ? null : (board[to - 1].total - mine.total).toString(),
             tookLead:
-                to === 0 && leaderBefore !== participant
+                to === 0 && leaderBefore !== row.wallet
                     ? {
                           from: leaderBefore,
                           byMutez: (mine.total - (board[1]?.total ?? 0n)).toString(),

@@ -43,20 +43,12 @@ Every excluded transaction stays in the published output with its code, plain re
 | --- | --- | --- |
 | `blocklisted` | The generator is on Aleatory's published blocklist ([/genuary/blocklist.json](https://aleatory.art/genuary/blocklist.json)). | Generator on the Genuary blocklist |
 | `contract-sender` | The buyer is a `KT1` contract address. | Sent from a contract address |
-| `ineligible` | During any part of the window, the wallet appears on the effective Genuary ineligible list ([/genuary/ineligible.json](https://aleatory.art/genuary/ineligible.json), including dated jurors) or the Cup's own ineligible list. A wallet linked to a juror is one participant with them, so it takes this code too. | Wallet not eligible for the Cup |
+| `ineligible` | During any part of the window, the wallet appears on the effective Genuary ineligible list ([/genuary/ineligible.json](https://aleatory.art/genuary/ineligible.json), including dated jurors) or the Cup's own ineligible list. | Wallet not eligible for the Cup |
 | `disqualified` | Aleatory disqualified the wallet in the console. | Wallet disqualified: {reason} |
 | `excluded` | Aleatory excluded this specific transaction (by operation hash, and content index for multi-content batches) in the console. | Excluded by Aleatory: {reason} |
 | `own-generator` | The buyer is a creator of the piece's generator: confirmed creators at the entry's cutoff, plus any wallet that held the generator's `administrator` role at any point during the window. | Piece from the collector's own generator |
 | `self` | Seller and buyer are the same wallet. | Bought from the same wallet |
 | `sold-back` | A token sold by wallet A to wallet B on an Aleatory marketplace is later sold by B back to A inside the window. Both sales receive this code. | Sold back to its previous seller |
-| `linked-wallet` | The buyer is linked to the seller (for marketplace buys and accepted offers) or to a creator of the generator (for mints). | Bought from a linked wallet |
-
-## Linked wallets
-
-Wallet links are pairwise and symmetric:
-
-- **Chain links:** two wallets are linked when either sent tez directly to the other in an applied plain transfer (`amount > 0`, no entrypoint or `default`) with a block timestamp inside the window. Links are checked only between a buyer and the seller or creators of a transaction being evaluated. The evidence is the transfer's operation hash.
-- **Console links:** Aleatory may link two wallets in the console with a published reason.
 
 ## Tie-break
 
@@ -72,7 +64,7 @@ All operator-supplied inputs are published with timestamps and reasons:
 
 - Effective Genuary blocklist: [https://aleatory.art/genuary/blocklist.json](https://aleatory.art/genuary/blocklist.json)
 - Effective Genuary ineligible list (including dated jurors): [https://aleatory.art/genuary/ineligible.json](https://aleatory.art/genuary/ineligible.json)
-- Collector's Cup inputs (Cup ineligible wallets with dated periods, console links, disqualifications, excluded transactions): [https://aleatory.art/genuary/cup/inputs.json](https://aleatory.art/genuary/cup/inputs.json)
+- Collector's Cup inputs (Cup ineligible wallets with dated periods, disqualifications, excluded transactions): [https://aleatory.art/genuary/cup/inputs.json](https://aleatory.art/genuary/cup/inputs.json)
 - Finalized Collector's Cup result: [https://aleatory.art/genuary/cup/result.json](https://aleatory.art/genuary/cup/result.json)
 
 The SHA-256 hash of the canonical JSON of these inputs is stored as `inputsHash` in the output and ties a count to the inputs it used.

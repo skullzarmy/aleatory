@@ -48,10 +48,7 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
     const inputs = inputsRead.data;
     const label = name || shortAddress(address);
 
-    // A linked wallet stands with its group, under the group's lead wallet.
-    const standing =
-        data.standings.find((s) => s.wallet === address || s.linkedWallets?.includes(address)) ??
-        null;
+    const standing = data.standings.find((s) => s.wallet === address) ?? null;
     const countedTxs = data.counted.filter((t) => t.wallet === address);
     const excludedTxs = data.excluded.filter((t) => t.wallet === address);
 
@@ -62,7 +59,6 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
         (d) => d.address === address && !d.removedAt,
     );
     const isIneligible =
-        excludedTxs.some((t) => t.code === "ineligible") ||
         (inputs.genuaryIneligible ?? []).some(
             (e) =>
                 e.address === address && isEntryActiveDuringWindow(e, windowStartMs, windowEndMs),
@@ -78,10 +74,7 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
     } else if (isIneligible) {
         summaryLine = "Not eligible for the Cup";
     } else if (standing) {
-        summaryLine =
-            standing.wallet === address
-                ? `Rank ${standing.rank} of ${data.standings.length} · ${formatTezFixed(Number(standing.totalMutez))} ꜩ counted`
-                : `Rank ${standing.rank} of ${data.standings.length} · counted with ${shortAddress(standing.wallet)} as one participant`;
+        summaryLine = `Rank ${standing.rank} of ${data.standings.length} · ${formatTezFixed(Number(standing.totalMutez))} ꜩ counted`;
     } else {
         summaryLine = "No counted collecting for this wallet yet.";
     }

@@ -33,7 +33,6 @@ export interface GenuaryStoreKeys {
     readonly jurors: string;
     readonly audit: string;
     readonly cupIneligible: string;
-    readonly cupLinks: string;
     readonly cupDisqualified: string;
     readonly cupExcluded: string;
     readonly cupResult: string;

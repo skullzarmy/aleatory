@@ -11,7 +11,6 @@ import type {
     StoredCupDisqualification,
     StoredCupExclusion,
     StoredCupFinalResult,
-    StoredCupLink,
     StoredDayFreeEntries,
     StoredForfeit,
     StoredIneligibleEntry,
@@ -42,7 +41,6 @@ export interface CupConsoleState {
         | { readonly settled: true; readonly seedBlock: DrawSeedBlock; readonly headLevel: number }
         | { readonly settled: false; readonly reason: string };
     readonly ineligible: Record<string, StoredIneligibleEntry>;
-    readonly links: Record<string, StoredCupLink>;
     readonly disqualified: Record<string, StoredCupDisqualification>;
     readonly excluded: Record<string, StoredCupExclusion>;
     readonly payoutReadiness: CupPayoutReadiness;

@@ -72,7 +72,6 @@ const KEY_SUFFIXES = Object.freeze({
     jurors: "jurors",
     audit: "audit",
     cupIneligible: "cup-ineligible",
-    cupLinks: "cup-links",
     cupDisqualified: "cup-disqualified",
     cupExcluded: "cup-excluded",
     cupResult: "cup-result",

@@ -1,22 +1,21 @@
 /**
- * The saved half of the live Collector's Cup count: every mint, sale and
- * transfer it has read, kept in the event store so a refresh reads only the
- * blocks since the last one.
+ * The saved half of the live Collector's Cup count: every mint and sale it has
+ * read, kept in the event store so a refresh reads only the blocks since the
+ * last one.
  *
  * Rows are facts of finalized blocks and never change once saved. What they
- * mean (who is linked, what is excluded, which entries stand) is decided by the
- * counting core on every count, so a console change needs no chain read here.
+ * mean (what is excluded, which entries stand) is decided by the counting core
+ * on every count, so a console change needs no chain read here.
  *
- * A mark says how far a contract, or the set of wallets, has been read. It moves
- * only after its rows are saved, so a failed read is read again, and each mark is
- * true by itself, so two instances reading at once cannot spoil it. The chain
- * stays the truth: raising `VERSION` rebuilds everything from the first block of
- * the event, and the final count reads the whole window without this record.
+ * A mark says how far a contract has been read. It moves only after its rows are
+ * saved, so a failed read is read again, and each mark is true by itself, so two
+ * instances reading at once cannot spoil it. The chain stays the truth: raising
+ * `VERSION` rebuilds everything from the first block of the event, and the final
+ * count reads the whole window without this record.
  */
 import { CHUNK_SIZE, chunkArray, runPool } from "./genuary-chain";
 import {
     computeCollectorsCup,
-    type CupChainTransfer,
     type CupConsoleInputs,
     type CupCountResult,
     type CupGeneratorInput,
@@ -54,13 +53,6 @@ export interface CupLedgerSource {
         toLevel: number,
         saved: ReadonlySet<number>,
     ): Promise<LedgerRow<CupRawTransaction>[]>;
-    transfers(
-        senders: readonly string[],
-        /** Null for transfers to anybody. */
-        targets: readonly string[] | null,
-        afterLevel: number | null,
-        toLevel: number,
-    ): Promise<LedgerRow<CupChainTransfer>[]>;
     /** Generators whose admin role was accepted by somebody new. */
     handedOver(
         generators: readonly string[],
@@ -83,17 +75,6 @@ interface ContractMark {
     /** On a generator, the wallets that held its admin role up to `to`. */
     readonly admins?: readonly string[];
 }
-
-/** Every plain transfer between two of `wallets` up to block `to` is saved. */
-interface TransferMark {
-    readonly to: number;
-    readonly wallets: readonly string[];
-}
-
-const TRANSFERS = "transfers";
-
-/** Wallets one read of transfers names on each side, which together fit a request line. */
-const WALLETS_AT_ONCE = 80;
 
 /** One saved hash of rows, with what this count adds to it. */
 class Rows<T> {
@@ -125,25 +106,6 @@ class Rows<T> {
 
 const from = (mark: number) => mark - OVERLAP;
 
-/** The buyers with the sellers and creators they bought from, whose transfers can link them. */
-function walletsOf(
-    transactions: readonly CupRawTransaction[],
-    generators: ReadonlyMap<string, CupGeneratorInput>,
-): string[] {
-    const wallets = new Set<string>();
-    for (const tx of transactions) {
-        const generator = generators.get(tx.generator);
-        const others =
-            tx.kind === "mint"
-                ? [...(generator?.creators ?? []), ...(generator?.windowAdmins ?? [])]
-                : [tx.seller ?? ""];
-        for (const other of others) {
-            if (other && other !== tx.wallet) wallets.add(tx.wallet).add(other);
-        }
-    }
-    return [...wallets];
-}
-
 /** Brings the ledger up to the newest final block, then counts what it holds at that block. */
 export async function countFromLedger(
     source: CupLedgerSource,
@@ -156,13 +118,11 @@ export async function countFromLedger(
 
     // Marks come first, so every row a mark speaks for is there to be read after it.
     const marks = await hgetAll(marksKey);
-    const [toLevel, savedTransactions, savedTransfers] = await Promise.all([
+    const [toLevel, savedTransactions] = await Promise.all([
         source.finalizedLevel(),
         hgetAll(keyOf("transactions")),
-        hgetAll(keyOf(TRANSFERS)),
     ]);
     const transactions = new Rows<CupRawTransaction>(keyOf("transactions"), savedTransactions);
-    const transfers = new Rows<CupChainTransfer>(keyOf(TRANSFERS), savedTransfers);
     const markOf = (kind: "mints" | "sales", address: string) =>
         marks[`${kind}:${address}`] as ContractMark | undefined;
 
@@ -236,56 +196,11 @@ export async function countFromLedger(
         .inOrder()
         .filter((tx) => generators.has(tx.generator) && upToLevel(tx));
 
-    const wallets = walletsOf(counting, generators);
-    const mark = marks[TRANSFERS] as TransferMark | undefined;
-    let known = mark?.wallets ?? [];
-    const readTransfers = async (
-        reads: readonly (() => Promise<LedgerRow<CupChainTransfer>[]>)[],
-        field: readonly string[],
-    ) => {
-        const found = (await runPool(reads, (read) => read())).flat();
-        const inField = new Set(field);
-        await transfers.add(
-            found.filter(({ row }) => inField.has(row.from) && inField.has(row.to)),
-        );
-        await hsetFields(marksKey, {
-            [TRANSFERS]: { to: toLevel, wallets: field } satisfies TransferMark,
-        });
-        known = field;
-    };
-    if (mark && mark.to < toLevel) {
-        const stretch = chunkArray(known, WALLETS_AT_ONCE).map(
-            (senders) => () => source.transfers(senders, null, from(mark.to), toLevel),
-        );
-        await readTransfers(stretch, known);
-    }
-    // A wallet new to the field may have sent or been sent tez before it bought anything.
-    // Each part is marked as it is read, so a count cut short goes on from there.
-    const knownSet = new Set(known);
-    const joining = wallets.filter((w) => !knownSet.has(w));
-    for (const part of chunkArray(joining, WALLETS_AT_ONCE)) {
-        const before = chunkArray(known, WALLETS_AT_ONCE);
-        await readTransfers(
-            [
-                () => source.transfers(part, part, null, toLevel),
-                ...before.flatMap((others) => [
-                    () => source.transfers(part, others, null, toLevel),
-                    () => source.transfers(others, part, null, toLevel),
-                ]),
-            ],
-            [...known, ...part],
-        );
-    }
-
-    const inField = new Set(wallets);
     return computeCollectorsCup({
         windowStartIso,
         stateLevel: toLevel,
         generators: [...generators.values()],
         transactions: counting,
-        chainTransfers: transfers
-            .inOrder()
-            .filter((t) => inField.has(t.from) && inField.has(t.to) && upToLevel(t)),
         consoleInputs,
     });
 }

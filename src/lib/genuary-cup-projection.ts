@@ -6,7 +6,6 @@
  */
 import {
     computeCollectorsCup,
-    type CupChainTransfer,
     type CupConsoleInputs,
     type CupCountResult,
     type CupExclusionCode,
@@ -37,9 +36,7 @@ export type CupMintEffect =
     | { readonly counts: false; readonly code: CupExclusionCode };
 
 export function cupPlace(standings: readonly CupStandingRow[], wallet: string): CupPlace | null {
-    const index = standings.findIndex(
-        (s) => s.wallet === wallet || s.linkedWallets?.includes(wallet),
-    );
+    const index = standings.findIndex((s) => s.wallet === wallet);
     if (index === -1) return null;
     const total = BigInt(standings[index].totalMutez);
     const above = standings[index - 1];
@@ -76,18 +73,12 @@ function generatorsOf(
     const generators = new Map(entries.map((g) => [g.address, g]));
     for (const row of count.excluded) {
         const known = generators.get(row.generator) ?? { address: row.generator, creators: [] };
-        const linkedTo = row.evidence.linkedTo;
-        const own =
-            row.code === "own-generator"
-                ? row.wallet
-                : row.code === "linked-wallet" &&
-                    row.kind === "mint" &&
-                    typeof linkedTo === "string"
-                  ? linkedTo
-                  : null;
         generators.set(row.generator, {
             ...known,
-            windowAdmins: own ? [...(known.windowAdmins ?? []), own] : known.windowAdmins,
+            windowAdmins:
+                row.code === "own-generator"
+                    ? [...(known.windowAdmins ?? []), row.wallet]
+                    : known.windowAdmins,
             blocklisted: known.blocklisted || row.code === "blocklisted",
         });
     }
@@ -106,7 +97,6 @@ export function recount(count: CupCountResult, consoleInputs: CupConsoleInputs):
         stateLevel: count.stateLevel,
         generators: [...generatorsOf(count, []).values()],
         transactions: [...count.counted, ...count.excluded],
-        chainTransfers: [...count.chainLinks],
         consoleInputs,
     });
 }
@@ -118,8 +108,6 @@ export function cupMintEffect(input: {
     /** The minted generator, with the wallets that held its admin role in the window. */
     readonly generator: CupGeneratorInput;
     readonly mint: CupRawTransaction;
-    /** Transfers between the collector and the generator's creators the count may predate. */
-    readonly transfers?: readonly CupChainTransfer[];
 }): CupMintEffect | null {
     const { count, generator, mint } = input;
     const tokenId = String(mint.tokenId);
@@ -138,7 +126,6 @@ export function cupMintEffect(input: {
             windowStartIso: count.windowStartIso,
             generators: [...generators.values()],
             transactions,
-            chainTransfers: [...count.chainLinks, ...(input.transfers ?? [])],
             consoleInputs: input.consoleInputs,
         });
 

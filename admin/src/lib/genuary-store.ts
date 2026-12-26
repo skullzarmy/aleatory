@@ -5,7 +5,6 @@
  */
 import { CODE_BLOCKED_GENERATORS } from "@/lib/blocklist";
 import {
-    canonicalWalletPairKey,
     cupTransactionKey,
     type CupConsoleInputs,
     type CupFinalResult,
@@ -219,15 +218,6 @@ export interface AuditLogEntry {
     readonly target: string;
     readonly before: unknown;
     readonly after: unknown;
-}
-
-export interface StoredCupLink {
-    readonly walletA: string;
-    readonly walletB: string;
-    readonly reason: string;
-    readonly addedAt: string;
-    readonly removedAt?: string;
-    readonly removedReason?: string;
 }
 
 export interface StoredCupDisqualification {
@@ -1557,67 +1547,6 @@ export async function markCupIneligibleRemoved(
     return updated;
 }
 
-export async function getCupLinks(): Promise<Record<string, StoredCupLink>> {
-    const raw = await hgetAll(GENUARY_STORE_KEYS.cupLinks);
-    const out: Record<string, StoredCupLink> = {};
-    for (const [key, v] of Object.entries(raw)) {
-        if (
-            !isRecord(v) ||
-            typeof v.walletA !== "string" ||
-            typeof v.walletB !== "string" ||
-            typeof v.reason !== "string" ||
-            typeof v.addedAt !== "string"
-        ) {
-            continue;
-        }
-        out[key] = {
-            walletA: v.walletA,
-            walletB: v.walletB,
-            reason: v.reason,
-            addedAt: v.addedAt,
-            ...(typeof v.removedAt === "string" ? { removedAt: v.removedAt } : {}),
-            ...(typeof v.removedReason === "string" ? { removedReason: v.removedReason } : {}),
-        };
-    }
-    return out;
-}
-
-export async function saveCupLink(
-    walletA: string,
-    walletB: string,
-    reason: string,
-    addedAtIso?: string,
-): Promise<StoredCupLink> {
-    const pairKey = canonicalWalletPairKey(walletA, walletB);
-    const [a, b] = pairKey.split("|");
-    const entry: StoredCupLink = {
-        walletA: a,
-        walletB: b,
-        reason: reason.trim(),
-        addedAt: addedAtIso ?? getGenuaryNow().toISOString(),
-    };
-    await hsetField(GENUARY_STORE_KEYS.cupLinks, pairKey, entry);
-    return entry;
-}
-
-export async function markCupLinkRemoved(
-    walletA: string,
-    walletB: string,
-    removedReason: string,
-    removedAtIso?: string,
-): Promise<StoredCupLink | null> {
-    const pairKey = canonicalWalletPairKey(walletA, walletB);
-    const existing = (await getCupLinks())[pairKey];
-    if (!existing) return null;
-    const updated: StoredCupLink = {
-        ...existing,
-        removedAt: removedAtIso ?? getGenuaryNow().toISOString(),
-        removedReason: removedReason.trim() || "Unlinked",
-    };
-    await hsetField(GENUARY_STORE_KEYS.cupLinks, pairKey, updated);
-    return updated;
-}
-
 export async function getCupDisqualifications(): Promise<
     Record<string, StoredCupDisqualification>
 > {
@@ -1795,12 +1724,11 @@ export async function deleteCupFinalResult(): Promise<void> {
 }
 
 export async function getCupConsoleInputs(): Promise<CupConsoleInputs> {
-    const [blocklist, genuaryIneligible, cupIneligibleMap, linksMap, disqualifiedMap, excludedMap] =
+    const [blocklist, genuaryIneligible, cupIneligibleMap, disqualifiedMap, excludedMap] =
         await Promise.all([
             getEffectiveBlocklistEntries(),
             getEffectiveIneligibleEntries(),
             getCupIneligibleAdditions(),
-            getCupLinks(),
             getCupDisqualifications(),
             getCupExclusions(),
         ]);
@@ -1827,13 +1755,6 @@ export async function getCupConsoleInputs(): Promise<CupConsoleInputs> {
                     removedAt: p.removedAt ?? null,
                 })),
             })),
-        links: Object.values(linksMap).map((l) => ({
-            walletA: l.walletA,
-            walletB: l.walletB,
-            reason: l.reason,
-            addedAt: l.addedAt,
-            removedAt: l.removedAt ?? null,
-        })),
         disqualified: Object.values(disqualifiedMap).map((d) => ({
             address: d.address,
             reason: d.reason,

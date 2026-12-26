@@ -43,8 +43,6 @@ const above = ({ rank }: CupPlace) => ordinal(rank - 1);
 
 const NOT_COUNTED: Partial<Record<CupExclusionCode, string>> = {
     "own-generator": "This one's yours, so it doesn't count toward your Cup score.",
-    "linked-wallet":
-        "You and this artist share linked wallets, so this one doesn't count toward your Cup score.",
     ineligible: "This wallet isn't in the running for the Collector's Cup.",
     disqualified: "This wallet isn't in the running for the Collector's Cup.",
 };

@@ -165,18 +165,6 @@ test("wallets the Cup leaves out are told so and never promised a place", () => 
     }
 });
 
-test("tez sent between collector and artist links them, though the count never saw it", () => {
-    const transfer = {
-        from: ALICE,
-        to: ARTIST,
-        amountMutez: "1000000",
-        opHash: "ooTransfer",
-        timestamp: "2027-01-01T10:00:00Z",
-    };
-    const e = effect([mint(BOB, 5)], mint(ALICE, 50), {}, { transfers: [transfer] });
-    assert.deepEqual(e, { counts: false, code: "linked-wallet" });
-});
-
 test("a generator blocked by the console previews nothing", () => {
     const e = effect([], mint(ALICE, 5), { blocklist: [{ address: G_ONE }] });
     assert.deepEqual(e, { counts: false, code: "blocklisted" });
@@ -243,7 +231,7 @@ test("only counted collects make the feed", () => {
     assert.deepEqual(cupFeed(computeCollectorsCup({ generators: [], transactions: [] })), []);
 });
 
-/** A month of random collecting, with links, sell-backs and own-generator mints in it. */
+/** A month of random collecting, with sell-backs and own-generator mints in it. */
 function randomSeason(seed: number) {
     const rand = createPrng(seed);
     const pick = <T>(from: readonly T[]) => from[Math.floor(rand() * from.length)];
@@ -266,49 +254,27 @@ function randomSeason(seed: number) {
                 : base,
         );
     }
-    const chainTransfers =
-        rand() < 0.5
-            ? [
-                  {
-                      from: pick(wallets),
-                      to: pick(wallets),
-                      amountMutez: 1,
-                      opHash: "ooLink",
-                      timestamp: "2027-01-01T10:00:00Z",
-                  },
-              ]
-            : [];
     const generators = GENERATORS.map((g) =>
         g.address === G_ONE && rand() < 0.5 ? { ...g, windowAdmins: [ADMIN] } : g,
     );
-    return { generators, transactions, chainTransfers };
+    return { generators, transactions };
 }
 
 test("over random seasons, the feed ends on the board the core publishes", () => {
     for (let seed = 1; seed <= 200; seed++) {
         const count = computeCollectorsCup(randomSeason(seed));
-        const last = new Map<string, number>();
-        const lead = new Map(
-            count.standings.flatMap((s) => (s.linkedWallets ?? []).map((l) => [l, s.wallet])),
-        );
         const feed = cupFeed(count);
         assert.equal(feed.length, count.counted.length);
         const newest = feed[0];
         if (!newest) continue;
-        const who = lead.get(newest.wallet) ?? newest.wallet;
-        last.set(who, newest.rankAfter);
         assert.equal(
-            count.standings.find((s) => s.wallet === who)?.rank,
+            count.standings.find((s) => s.wallet === newest.wallet)?.rank,
             newest.rankAfter,
             `seed ${seed}`,
         );
-        assert.equal(newest.behindMutez, cupPlace(count.standings, who)?.behindMutez);
+        assert.equal(newest.behindMutez, cupPlace(count.standings, newest.wallet)?.behindMutez);
         const leader = feed.find((e) => e.tookLead);
-        assert.equal(
-            leader && (lead.get(leader.wallet) ?? leader.wallet),
-            count.standings[0].wallet,
-            `seed ${seed}`,
-        );
+        assert.equal(leader?.wallet, count.standings[0].wallet, `seed ${seed}`);
     }
 });
 
@@ -327,10 +293,8 @@ test("over random seasons, the effect of the last mint matches the core with and
             consoleInputs: {},
             generator: GENERATORS[1],
             mint: next,
-            transfers: season.chainTransfers,
         });
-        const rankIn = (c: typeof after) =>
-            c.standings.find((s) => s.wallet === ALICE || s.linkedWallets?.includes(ALICE));
+        const rankIn = (c: typeof after) => c.standings.find((s) => s.wallet === ALICE);
         const counted = after.counted.some((r) => r.opHash === next.opHash);
         assert.equal(e?.counts, counted, `seed ${seed}`);
         if (e?.counts) {
@@ -346,14 +310,6 @@ console.log("\nThe jury sits it out\n");
 const SEATED: CupConsoleInputs = {
     genuaryIneligible: [{ address: ALICE, source: "juror", addedAt: "2027-01-15T00:00:00Z" }],
 };
-const TEZ_SENT = {
-    from: ALICE,
-    to: CAROL,
-    amountMutez: 1,
-    opHash: "ooTip",
-    timestamp: "2027-01-01T10:00:00Z",
-};
-
 test("a juror's collects from before their seat leave the board, the feed and the gaps", () => {
     const transactions = [mint(ALICE, 9), mint(BOB, 5), mint(CAROL, 2), mint(BOB, 5)];
     const count = computeCollectorsCup({
@@ -375,43 +331,6 @@ test("a juror's collects from before their seat leave the board, the feed and th
     assert.equal(preview(next), "Mint this and take the lead!");
     assert.equal(settled(next), "You're winning the 400 tez! 2nd is only 1.00 tez behind you.");
     assert.equal(cupPlace(count.standings, ALICE), null);
-});
-
-test("a wallet linked to a juror is out with them, by tez sent or by the console", () => {
-    const transactions = [mint(ALICE, 1), mint(CAROL, 9), mint(BOB, 5)];
-    for (const linked of [
-        { consoleInputs: SEATED, chainTransfers: [TEZ_SENT] },
-        {
-            consoleInputs: {
-                ...SEATED,
-                links: [{ walletA: ALICE, walletB: CAROL, reason: "Same collector" }],
-            },
-        },
-    ]) {
-        const count = computeCollectorsCup({ generators: GENERATORS, transactions, ...linked });
-        assert.deepEqual(
-            count.standings.map((s) => s.wallet),
-            [BOB],
-        );
-        const out = count.excluded.find((r) => r.wallet === CAROL);
-        assert.equal(out?.code, "ineligible");
-        assert.equal(out?.evidence.linkedTo, ALICE);
-        assert.equal(out?.evidence.detail, "Linked to a jury member's wallet");
-    }
-    const e = effect([mint(ALICE, 1), mint(BOB, 5)], mint(CAROL, 9), SEATED, {
-        transfers: [TEZ_SENT],
-    });
-    assert.equal(preview(e), "This wallet isn't in the running for the Collector's Cup.");
-    const apart = computeCollectorsCup({
-        generators: GENERATORS,
-        transactions,
-        consoleInputs: SEATED,
-    });
-    assert.deepEqual(
-        apart.standings.map((s) => s.wallet),
-        [CAROL, BOB],
-        "without a link, CAROL is her own collector",
-    );
 });
 
 test("an older count, counted again after a juror is seated, is the count they were never in", () => {

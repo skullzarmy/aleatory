@@ -27,8 +27,6 @@ const ACTION_LABEL: Record<string, string> = {
     "payout.resolve": "Payout resolved",
     "cup.ineligible.add": "Cup ineligible added",
     "cup.ineligible.remove": "Cup ineligible removed",
-    "cup.link": "Wallets linked",
-    "cup.unlink": "Wallets unlinked",
     "cup.disqualify": "Wallet disqualified",
     "cup.reinstate": "Wallet reinstated",
     "cup.exclude": "Transaction excluded",
@@ -49,6 +47,13 @@ interface StaticChangeEntry {
 }
 
 const STATIC_RULES_CHANGES: readonly StaticChangeEntry[] = [
+    {
+        at: "2026-12-26",
+        action: "rules.update",
+        target: "cup-rules",
+        summary:
+            "Collector's Cup rules 6.1, 7.2 and 10 updated: every wallet is counted on its own.",
+    },
     {
         at: "2026-12-26",
         action: "rules.update",

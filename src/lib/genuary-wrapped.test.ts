@@ -51,14 +51,13 @@ const out = (r: CupTransactionRow, code: CupExcludedRow["code"]): CupExcludedRow
     reason: "",
     evidence: {},
 });
-const standing = (rank: number, wallet: string, linkedWallets?: string[]): CupStandingRow => ({
+const standing = (rank: number, wallet: string): CupStandingRow => ({
     rank,
     wallet,
     totalMutez: "1",
     countedCount: 1,
     reachedAt: at(1),
     reachedOpId: 1,
-    linkedWallets,
 });
 
 function month(
@@ -114,7 +113,7 @@ test("a wallet that sits out the Cup keeps its month, and its own pieces stay ou
         entries,
         excluded: [
             out(row(ALICE, "A"), "ineligible"),
-            out(row(ALICE, "A", "1"), "linked-wallet"),
+            out(row(ALICE, "A", "1"), "ineligible"),
             out(row(ALICE, "A", "2"), "sold-back"),
             out(row(ALICE, "MINE"), "ineligible"),
         ],
@@ -149,8 +148,8 @@ test("a streak takes making or collecting on the day itself", () => {
     assert.equal(m.streak, 3);
 });
 
-test("a linked wallet finishes where its group does", () => {
-    const m = month(CAROL, { standings: [standing(1, BOB), standing(2, ALICE, [CAROL])] });
+test("a wallet finishes where the Cup stands it", () => {
+    const m = month(CAROL, { standings: [standing(1, BOB), standing(2, CAROL)] });
     assert.deepEqual(m.cup, { rank: 2, of: 2, final: false });
 });
 

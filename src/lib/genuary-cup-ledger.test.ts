@@ -1,8 +1,8 @@
 /**
  * The live Cup count over its ledger, held to a count of the whole window at the
  * same block. Seasons are random: mints, listings, offers placed long before
- * they are accepted, pieces sold back, tez sent before and after a wallet joins,
- * admin handoffs, generators sealed late, and console changes between counts.
+ * they are accepted, pieces sold back, admin handoffs, generators sealed late, and
+ * console changes between counts.
  *
  * Run: npx tsx src/lib/genuary-cup-ledger.test.ts
  */
@@ -10,9 +10,7 @@ import assert from "node:assert/strict";
 import { createPrng } from "./genuary-art";
 import { cupChain } from "./genuary-cup-chain";
 import {
-    canonicalWalletPairKey,
     computeCollectorsCup,
-    type CupChainTransfer,
     type CupConsoleInputs,
     type CupCountResult,
     type CupGeneratorInput,
@@ -20,6 +18,8 @@ import {
 } from "./genuary-cup-core.mjs";
 import { countFromLedger, type CupLedgerSource, type LedgerRow } from "./genuary-cup-ledger";
 import {
+    getGenuaryStorePrefix,
+    hsetFields,
     resetGenuaryStoreForTesting,
     setSimulatedStoreFailureForTesting,
     StoreUnavailableError,
@@ -33,8 +33,7 @@ const STEP = 40;
 const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const address = (prefix: string, n: number) =>
     prefix + ALPHABET[n % 58] + ALPHABET[Math.floor(n / 58)].repeat(32);
-const CROWD = Array.from({ length: 100 }, (_, i) => address("tz1", i));
-const WALLETS = CROWD.slice(0, 14);
+const WALLETS = Array.from({ length: 14 }, (_, i) => address("tz1", i));
 const GENERATORS = Array.from({ length: 6 }, (_, i) => address("KT1", i));
 const MARKETS = [address("KT1", 40), address("KT1", 41)];
 
@@ -53,7 +52,6 @@ class Season {
     level = START_LEVEL - 20 * STEP;
     private id = 1;
     readonly transactions: LedgerRow<CupRawTransaction>[] = [];
-    readonly transfers: LedgerRow<CupChainTransfer>[] = [];
     readonly admins: AdminChange[];
     readonly calls: { generator: string; entrypoint: string; level: number }[] = [];
     readonly offers: { id: number; market: string; hash: string; fees: number; buyer: string }[] =
@@ -64,10 +62,7 @@ class Season {
     readonly blocked = new Set<string>();
     inputs: CupConsoleInputs = {};
 
-    constructor(
-        seed: number,
-        private readonly wallets = WALLETS,
-    ) {
+    constructor(seed: number) {
         this.random = createPrng(seed);
         this.admins = GENERATORS.map((generator, i) => ({
             generator,
@@ -99,7 +94,7 @@ class Season {
     step(): void {
         this.level += Math.ceil(this.random() * STEP);
         const roll = this.random();
-        const wallet = this.pick(this.wallets);
+        const wallet = this.pick(WALLETS);
         const price = String(Math.floor(this.random() * 5) * 500_000);
         const fees = Math.floor(this.random() * 4000);
         if (roll < 0.4) {
@@ -144,27 +139,10 @@ class Season {
                 buyer: wallet,
             });
         } else if (roll < 0.87) {
-            const to = this.pick(this.wallets);
-            if (to === wallet) return;
-            const { opHash, opId, timestamp, level, status } = this.call();
-            this.transfers.push({
-                id: opId,
-                row: {
-                    from: wallet,
-                    to,
-                    amountMutez: 1_000_000,
-                    opHash,
-                    timestamp,
-                    level,
-                    status,
-                    entrypoint: null,
-                },
-            });
-        } else if (roll < 0.92) {
             const generator = this.pick(GENERATORS);
             this.admins.push({ generator, admin: wallet, level: this.level });
             this.calls.push({ generator, entrypoint: "accept_admin", level: this.level });
-        } else if (roll < 0.95) {
+        } else if (roll < 0.92) {
             this.entries.add(this.pick(GENERATORS));
         } else {
             this.console();
@@ -173,7 +151,7 @@ class Season {
 
     /** One change in the console, dated now, as the published inputs carry it. */
     private console(): void {
-        const address = this.pick(this.wallets);
+        const address = this.pick(WALLETS);
         const addedAt = at(this.level);
         const roll = this.random();
         if (roll < 0.2) {
@@ -183,15 +161,7 @@ class Season {
             const removedAt = this.random() < 0.3 ? addedAt : null;
             const disqualified = [{ address, reason: "test", addedAt, removedAt }];
             this.inputs = { ...this.inputs, disqualified };
-        } else if (roll < 0.6) {
-            const link = {
-                walletA: address,
-                walletB: this.pick(this.wallets),
-                reason: "test",
-                addedAt,
-            };
-            this.inputs = { ...this.inputs, links: [link] };
-        } else if (roll < 0.8 && this.transactions.length > 0) {
+        } else if (roll < 0.7 && this.transactions.length > 0) {
             const { opHash } = this.pick(this.transactions).row;
             this.inputs = {
                 ...this.inputs,
@@ -246,27 +216,11 @@ class Season {
         const transactions = this.transactions
             .map((t) => t.row)
             .filter((t) => inWindow(t) && byAddress.has(t.generator));
-        const pairs = new Set<string>();
-        for (const tx of transactions) {
-            const g = byAddress.get(tx.generator);
-            const others =
-                tx.kind === "mint"
-                    ? [...(g?.creators ?? []), ...(g?.windowAdmins ?? [])]
-                    : [tx.seller ?? ""];
-            for (const other of others) {
-                if (other && other !== tx.wallet)
-                    pairs.add(canonicalWalletPairKey(tx.wallet, other));
-            }
-        }
-        const wallets = new Set([...pairs].flatMap((p) => p.split("|")));
         return computeCollectorsCup({
             windowStartIso: START,
             stateLevel: toLevel,
             generators: full,
             transactions,
-            chainTransfers: this.transfers
-                .map((t) => t.row)
-                .filter((t) => inWindow(t) && wallets.has(t.from) && wallets.has(t.to)),
             consoleInputs,
         });
     }
@@ -314,13 +268,6 @@ class SeasonSource implements CupLedgerSource {
         );
         const found = this.read("sales", rows, (t) => t.row.level ?? 0, after, to);
         return found.filter((t) => !saved.has(t.id));
-    }
-
-    async transfers(...[senders, targets, after, to]: Parameters<CupLedgerSource["transfers"]>) {
-        const rows = this.season.transfers.filter(
-            ({ row }) => senders.includes(row.from) && (!targets || targets.includes(row.to)),
-        );
-        return this.read("transfers", rows, (t) => t.row.level ?? 0, after, to);
     }
 
     async handedOver(...[generators, after, to]: Parameters<CupLedgerSource["handedOver"]>) {
@@ -376,7 +323,6 @@ async function run() {
         for (const code of [
             "own-generator",
             "self",
-            "linked-wallet",
             "sold-back",
             "blocklisted",
             "ineligible",
@@ -396,7 +342,7 @@ async function run() {
             const source = new SeasonSource(season);
             for (let turn = 0; turn < 10; turn++) {
                 for (let i = 0; i < 9; i++) season.step();
-                source.failAfter = Math.floor(season.random() * 14);
+                source.failAfter = Math.floor(season.random() * 9);
                 await countFromLedger(source, season.field()).catch(() => {
                     failed += 1;
                 });
@@ -417,7 +363,7 @@ async function run() {
             for (let i = 0; i < 40; i++) season.step();
             await countFromLedger(source, season.field());
             for (let i = 0; i < 40; i++) season.step();
-            const kind = (["mints", "sales", "transfers"] as const)[s % 3];
+            const kind = (["mints", "sales"] as const)[s % 2];
             const stopping: CupLedgerSource = Object.create(source, {
                 [kind]: {
                     value: async (...args: never[]) => {
@@ -465,18 +411,6 @@ async function run() {
         }
     });
 
-    await test("more wallets than one query names are read in parts", async () => {
-        for (let s = 0; s < 20; s++) {
-            resetGenuaryStoreForTesting();
-            const season = new Season(50_000 + s, CROWD);
-            const source = new SeasonSource(season);
-            for (let turn = 0; turn < 6; turn++) {
-                for (let i = 0; i < 60; i++) season.step();
-                assertSame(season, await countFromLedger(source, season.field()));
-            }
-        }
-    });
-
     await test("a refresh with nothing new reads each kind once and saves no rows again", async () => {
         const season = new Season(7);
         const source = new SeasonSource(season);
@@ -487,10 +421,23 @@ async function run() {
         source.reads = [];
         season.level += 20;
         await countFromLedger(source, season.field());
-        assert.deepEqual(source.reads.sort(), ["calls", "mints", "sales", "transfers"]);
+        assert.deepEqual(source.reads.sort(), ["calls", "mints", "sales"]);
         source.reads = [];
         await countFromLedger(source, season.field());
         assert.deepEqual(source.reads, []);
+    });
+
+    await test("a ledger that still holds saved transfers and their mark is read as it is", async () => {
+        const season = new Season(9);
+        const source = new SeasonSource(season);
+        for (let i = 0; i < 100; i++) season.step();
+        await countFromLedger(source, season.field());
+        const [from, to] = WALLETS;
+        const ledger = `${getGenuaryStorePrefix()}cup-ledger:v2:${START.slice(0, 10)}:`;
+        await hsetFields(`${ledger}transfers`, { 1: { from, to, amountMutez: 1, level: 1001 } });
+        await hsetFields(`${ledger}marks`, { transfers: { to: season.level, wallets: WALLETS } });
+        for (let i = 0; i < 100; i++) season.step();
+        assertSame(season, await countFromLedger(source, season.field()));
     });
 
     await test("the queries sent to TzKT find the same rows", async () => {
@@ -520,10 +467,8 @@ const FILTERS = new Set([
     "tag",
     "payload.offer_id",
     "id.in",
-    "sender.in",
     "target.in",
     "status",
-    "amount.gt",
     "timestamp.ge",
     "timestamp.lt",
     "level.gt",
@@ -621,29 +566,6 @@ function fakeTzkt(season: Season): typeof fetch {
         }
 
         if (path === "/v1/operations/transactions") {
-            const senders = list(q.get("sender.in"));
-            if (senders) {
-                const targets = list(q.get("target.in"));
-                return page(
-                    season.transfers
-                        .filter(
-                            ({ row }) =>
-                                senders.includes(row.from) &&
-                                (!targets || targets.includes(row.to)) &&
-                                inRange(row.level ?? 0),
-                        )
-                        .map(({ id, row }) => ({
-                            id,
-                            hash: row.opHash,
-                            level: row.level,
-                            timestamp: row.timestamp,
-                            status: "applied",
-                            sender: { address: row.from },
-                            target: { address: row.to },
-                            amount: row.amountMutez,
-                        })),
-                );
-            }
             const called = list(q.get("target.in"));
             if (q.get("entrypoint") === "accept_admin") {
                 return page(

@@ -21,7 +21,6 @@ export const CUP_ANNOUNCE_DATE_ISO = "2027-02-08T00:00:00.000Z";
 export const CUP_EXCLUSION_CODES = [
     "own-generator",
     "self",
-    "linked-wallet",
     "sold-back",
     "blocklisted",
     "ineligible",
@@ -29,13 +28,6 @@ export const CUP_EXCLUSION_CODES = [
     "excluded",
     "contract-sender",
 ];
-
-/** Returns canonical alphabetical pair key `"addrA|addrB"` for two wallets. */
-export function canonicalWalletPairKey(a, b) {
-    const left = String(a ?? "").trim();
-    const right = String(b ?? "").trim();
-    return compareAddresses(left, right) <= 0 ? `${left}|${right}` : `${right}|${left}`;
-}
 
 /**
  * Canonical key for a transaction exclusion. When `contentIndex` is a non-negative
@@ -90,8 +82,8 @@ export function isEntryActiveDuringWindow(entry, windowStartMs, windowEndMs) {
 }
 
 /**
- * Returns true when a console entry (disqualification, exclusion, or link)
- * is currently active (not removed/reinstated/restored/unlinked).
+ * Returns true when a console entry (disqualification or exclusion) is
+ * currently active (not removed/reinstated/restored).
  */
 function isCurrentlyActive(entry) {
     if (!entry || typeof entry !== "object") return false;
@@ -155,23 +147,6 @@ export function canonicalCupInputsPayload(consoleInputs = {}) {
         }))
         .sort((a, b) => canonicalSortString(a.address, b.address));
 
-    const links = [...(consoleInputs.links ?? [])]
-        .filter((e) => e && typeof e.walletA === "string" && typeof e.walletB === "string")
-        .map((e) => {
-            const pairKey = canonicalWalletPairKey(e.walletA, e.walletB);
-            const [walletA, walletB] = pairKey.split("|");
-            return {
-                walletA,
-                walletB,
-                reason: e.reason ?? "",
-                addedAt: e.addedAt ?? null,
-                removedAt: e.removedAt ?? null,
-            };
-        })
-        .sort((a, b) =>
-            canonicalSortString(`${a.walletA}|${a.walletB}`, `${b.walletA}|${b.walletB}`),
-        );
-
     const disqualified = [...(consoleInputs.disqualified ?? [])]
         .filter((e) => e && typeof e.address === "string")
         .map((e) => ({
@@ -198,7 +173,6 @@ export function canonicalCupInputsPayload(consoleInputs = {}) {
         blocklist,
         genuaryIneligible,
         cupIneligible,
-        links,
         disqualified,
         excluded,
     };
@@ -223,17 +197,16 @@ function txOrderCompare(a, b) {
 /**
  * Pure Collector's Cup computation.
  *
- * Takes chain rows (Genuary generators with cutoff creators + window admins,
- * mint/buy/accepted-offer transactions, and pairwise plain tez transfers inside
- * the window) plus console exclusion inputs, and returns deterministic standings,
- * counted transactions, and excluded transactions with reason codes and evidence.
+ * Takes chain rows (Genuary generators with cutoff creators + window admins, and
+ * mint/buy/accepted-offer transactions inside the window) plus console exclusion
+ * inputs, and returns deterministic standings, counted transactions, and excluded
+ * transactions with reason codes and evidence.
  */
 export function computeCollectorsCup({
     windowStartIso = GENUARY_START_ISO,
     stateLevel = null,
     generators = [],
     transactions = [],
-    chainTransfers = [],
     consoleInputs = {},
 }) {
     const normStartIso = normalizeWindowStartIso(windowStartIso);
@@ -359,163 +332,7 @@ export function computeCollectorsCup({
 
     normalized.sort(txOrderCompare);
 
-    // 6. Linked wallets. The field is every buyer, seller and creator in the
-    //    transactions above. A direct tez transfer between two field wallets, or an
-    //    active console link, links them, and links chain: wallets joined through
-    //    any run of links form one group and are treated as one participant.
-    const fieldWallets = new Set();
-    for (const tx of normalized) {
-        const gen = generatorMap.get(tx.generator);
-        if (tx.wallet) fieldWallets.add(tx.wallet);
-        if (tx.kind === "mint" && gen) {
-            for (const creator of gen.ownWallets) fieldWallets.add(creator);
-        } else if (tx.seller) {
-            fieldWallets.add(tx.seller);
-        }
-    }
-
-    const linkMap = new Map();
-    const chainLinks = [];
-    const seenChainLinkPairs = new Set();
-
-    const sortedTransfers = [...chainTransfers]
-        .filter((t) => {
-            if (!t || typeof t.from !== "string" || typeof t.to !== "string") return false;
-            if (t.from === t.to) return false;
-            if (t.status && t.status !== "applied") return false;
-            if (t.entrypoint && t.entrypoint !== "default") return false;
-            const amt = toBigIntMutez(t.amountMutez);
-            if (amt <= 0n) return false;
-            const ms = Date.parse(t.timestamp);
-            if (!Number.isFinite(ms) || ms < windowStartMs || ms >= windowEndMs) return false;
-            if (stateLevel !== null && typeof t.level === "number" && t.level > stateLevel) {
-                return false;
-            }
-            return fieldWallets.has(t.from) && fieldWallets.has(t.to);
-        })
-        .sort((a, b) => {
-            const ta = Date.parse(a.timestamp);
-            const tb = Date.parse(b.timestamp);
-            if (ta !== tb) return ta - tb;
-            return canonicalSortString(String(a.opHash ?? ""), String(b.opHash ?? ""));
-        });
-
-    for (const t of sortedTransfers) {
-        const pairKey = canonicalWalletPairKey(t.from, t.to);
-        const [walletA, walletB] = pairKey.split("|");
-        if (!seenChainLinkPairs.has(pairKey)) {
-            seenChainLinkPairs.add(pairKey);
-            const evidence = {
-                source: "chain",
-                walletA,
-                walletB,
-                from: t.from,
-                to: t.to,
-                opHash: t.opHash,
-                timestamp: t.timestamp,
-                amountMutez: toBigIntMutez(t.amountMutez).toString(),
-            };
-            chainLinks.push(evidence);
-            linkMap.set(pairKey, evidence);
-        }
-    }
-
-    for (const entry of consoleInputs.links ?? []) {
-        if (!entry || typeof entry.walletA !== "string" || typeof entry.walletB !== "string") {
-            continue;
-        }
-        if (entry.walletA === entry.walletB) continue;
-        if (!isCurrentlyActive(entry)) continue;
-        const pairKey = canonicalWalletPairKey(entry.walletA, entry.walletB);
-        if (!linkMap.has(pairKey)) {
-            const [walletA, walletB] = pairKey.split("|");
-            linkMap.set(pairKey, {
-                source: "console",
-                walletA,
-                walletB,
-                reason: entry.reason || "Linked by Aleatory",
-            });
-        }
-    }
-
-    // Group linked wallets (union-find over every link above).
-    const groupParent = new Map();
-    const findGroup = (w) => {
-        let root = w;
-        while (groupParent.has(root) && groupParent.get(root) !== root) root = groupParent.get(root);
-        let cur = w;
-        while (groupParent.has(cur) && groupParent.get(cur) !== root) {
-            const next = groupParent.get(cur);
-            groupParent.set(cur, root);
-            cur = next;
-        }
-        return root;
-    };
-    const linkAdjacency = new Map();
-    for (const pairKey of [...linkMap.keys()].sort(canonicalSortString)) {
-        const [a, b] = pairKey.split("|");
-        const ra = findGroup(a);
-        const rb = findGroup(b);
-        if (ra !== rb) {
-            // Deterministic root: the smaller address.
-            if (compareAddresses(ra, rb) <= 0) groupParent.set(rb, ra);
-            else groupParent.set(ra, rb);
-        }
-        for (const [x, y] of [
-            [a, b],
-            [b, a],
-        ]) {
-            const list = linkAdjacency.get(x) ?? [];
-            list.push(y);
-            linkAdjacency.set(x, list);
-        }
-    }
-    for (const list of linkAdjacency.values()) list.sort(compareAddresses);
-
-    /** The run of links joining two wallets in one group, shortest first. */
-    const linkPath = (from, to) => {
-        const prev = new Map([[from, null]]);
-        const queue = [from];
-        while (queue.length > 0) {
-            const cur = queue.shift();
-            if (cur === to) break;
-            for (const next of linkAdjacency.get(cur) ?? []) {
-                if (!prev.has(next)) {
-                    prev.set(next, cur);
-                    queue.push(next);
-                }
-            }
-        }
-        if (!prev.has(to)) return [];
-        const hops = [];
-        for (let cur = to; prev.get(cur) !== null; cur = prev.get(cur)) {
-            hops.unshift(linkMap.get(canonicalWalletPairKey(prev.get(cur), cur)));
-        }
-        return hops;
-    };
-
-    /** Link evidence when two wallets sit in one group, or null. */
-    const linkEvidenceFor = (wallet, other) => {
-        if (wallet === other || findGroup(wallet) !== findGroup(other)) return null;
-        const direct = linkMap.get(canonicalWalletPairKey(wallet, other));
-        if (direct) return { linkedTo: other, ...direct };
-        const path = linkPath(wallet, other);
-        if (path.length === 0) return null;
-        return { linkedTo: other, source: "group", path };
-    };
-
-    // A juror's linked wallets are one participant with the juror, so the whole
-    // group sits the Cup out. Keyed by group, with the juror who puts it there.
-    const juryGroups = new Map();
-    for (const [juror, { source }] of ineligibleMap) {
-        const group = findGroup(juror);
-        const known = juryGroups.get(group);
-        if (source === "juror" && (known === undefined || compareAddresses(juror, known) < 0)) {
-            juryGroups.set(group, juror);
-        }
-    }
-
-    // 7. Detect sold-back pairs of the same token. A sale is a marketplace
+    // 6. Detect sold-back pairs of the same token. A sale is a marketplace
     //    `buy` or `offer` from its seller, or a `mint`, which counts as a sale
     //    from the generator's creators. If wallet A got (generator, tokenId) from
     //    wallet B and later in the window sold the same token back to B, BOTH
@@ -568,7 +385,7 @@ export function computeCollectorsCup({
         }
     }
 
-    // 8. Classify every transaction into `counted` or `excluded`.
+    // 7. Classify every transaction into `counted` or `excluded`.
     const counted = [];
     const excluded = [];
 
@@ -599,15 +416,6 @@ export function computeCollectorsCup({
                 code: "ineligible",
                 reason: "Wallet not eligible for the Cup",
                 evidence: { source: info.source, detail: info.reason },
-            };
-        } else if (juryGroups.has(findGroup(tx.wallet))) {
-            exclusion = {
-                code: "ineligible",
-                reason: "Wallet not eligible for the Cup",
-                evidence: {
-                    ...linkEvidenceFor(tx.wallet, juryGroups.get(findGroup(tx.wallet))),
-                    detail: "Linked to a jury member's wallet",
-                },
             };
         } else if (disqualifiedMap.has(tx.wallet)) {
             const dqReason = disqualifiedMap.get(tx.wallet);
@@ -643,26 +451,6 @@ export function computeCollectorsCup({
                     reason: "Sold back to its previous seller",
                     evidence: soldBackEvidence.get(i),
                 };
-            } else {
-                // Check pairwise links between buyer and seller (for buy/offer)
-                // or buyer and any creator/window-admin (for mint).
-                let linkEvidence = null;
-                if (tx.kind === "mint" && gen) {
-                    const creatorsSorted = [...gen.ownWallets].sort(compareAddresses);
-                    for (const creator of creatorsSorted) {
-                        linkEvidence = linkEvidenceFor(tx.wallet, creator);
-                        if (linkEvidence) break;
-                    }
-                } else if (tx.seller) {
-                    linkEvidence = linkEvidenceFor(tx.wallet, tx.seller);
-                }
-                if (linkEvidence) {
-                    exclusion = {
-                        code: "linked-wallet",
-                        reason: "Bought from a linked wallet",
-                        evidence: linkEvidence,
-                    };
-                }
             }
         }
 
@@ -678,8 +466,7 @@ export function computeCollectorsCup({
         }
     }
 
-    // 9. Aggregate totals per wallet, then per participant (a group of linked
-    //    wallets counts as one), and rank.
+    // 8. Aggregate totals per wallet and rank.
     const byWallet = new Map();
     for (const tx of counted) {
         const cur = byWallet.get(tx.wallet) ?? {
@@ -711,28 +498,7 @@ export function computeCollectorsCup({
         return compareAddresses(a.wallet, b.wallet);
     };
 
-    // The participant stands under its member with the highest own total, and
-    // that wallet receives the prize.
-    const byGroup = new Map();
-    for (const row of [...byWallet.values()].sort(rankRows)) {
-        const key = findGroup(row.wallet);
-        const cur = byGroup.get(key);
-        if (!cur) {
-            byGroup.set(key, { ...row, linkedWallets: [] });
-            continue;
-        }
-        cur.totalMutez += row.totalMutez;
-        cur.countedCount += row.countedCount;
-        cur.linkedWallets.push(row.wallet);
-        const curMs = Date.parse(cur.reachedAt);
-        const rowMs = Date.parse(row.reachedAt);
-        if (rowMs > curMs || (rowMs === curMs && row.reachedOpId > cur.reachedOpId)) {
-            cur.reachedAt = row.reachedAt;
-            cur.reachedOpId = row.reachedOpId;
-        }
-    }
-
-    const sorted = [...byGroup.values()].sort(rankRows);
+    const sorted = [...byWallet.values()].sort(rankRows);
 
     const standings = sorted.map((row, idx) => ({
         rank: idx + 1,
@@ -741,9 +507,6 @@ export function computeCollectorsCup({
         countedCount: row.countedCount,
         reachedAt: row.reachedAt,
         reachedOpId: row.reachedOpId,
-        ...(row.linkedWallets.length > 0
-            ? { linkedWallets: [...row.linkedWallets].sort(compareAddresses) }
-            : {}),
     }));
 
     return {
@@ -754,7 +517,6 @@ export function computeCollectorsCup({
         standings,
         counted,
         excluded,
-        chainLinks,
     };
 }
 

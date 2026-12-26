@@ -1,9 +1,9 @@
 /**
  * Server-side TzKT chain reader for the Genuary 2027 Collector's Cup.
  * Reads Genuary generators (including window admin history), marketplace lineage,
- * mint/buy/accepted-offer events with exact per-content fees, and plain tez
- * transfers between wallets inside the window. `genuary-cup-ledger.ts` keeps what
- * is read, and `src/lib/genuary-cup-core.mjs` does all counting.
+ * and mint/buy/accepted-offer events with exact per-content fees.
+ * `genuary-cup-ledger.ts` keeps what is read, and `src/lib/genuary-cup-core.mjs`
+ * does all counting.
  */
 import { finishAfterResponse } from "./after-response";
 import { cacheWrap } from "./cache";
@@ -20,7 +20,6 @@ import {
 import {
     computeCollectorsCup,
     computeCupInputsHash,
-    type CupChainTransfer,
     type CupConsoleInputs,
     type CupCountResult,
     type CupFinalResult,
@@ -63,7 +62,6 @@ interface TzktTxRow {
     sender?: { address?: string };
     target?: { address?: string };
     entrypoint?: string;
-    parameter?: { entrypoint?: string } | null;
     amount?: number;
     bakerFee?: number;
     storageFee?: number;
@@ -144,67 +142,8 @@ async function fetchOfferEvent(marketplace: string, offerId: string): Promise<Tz
     return events[0] ?? null;
 }
 
-/** Plain transfers from `senders` to `targets`, or to anybody when null, in block order. */
-async function fetchPlainTransfers(
-    senders: readonly string[],
-    targets: readonly string[] | null,
-    rangeQ: string,
-): Promise<LedgerRow<CupChainTransfer>[]> {
-    const targetQ = targets ? `&target.in=${targets.join(",")}` : "";
-    const out: LedgerRow<CupChainTransfer>[] = [];
-    for (let offset = 0; ; offset += PAGE_SIZE) {
-        const page = await cupRead<TzktTxRow[]>(
-            `/v1/operations/transactions?sender.in=${senders.join(",")}${targetQ}&status=applied&amount.gt=0&${rangeQ}&limit=${PAGE_SIZE}&offset=${offset}&select=id,hash,level,timestamp,status,sender,target,amount,parameter`,
-        );
-        for (const tx of page) {
-            const ep = tx.parameter?.entrypoint ?? null;
-            if (ep && ep !== "default") continue;
-            const from = tx.sender?.address ?? "";
-            const to = tx.target?.address ?? "";
-            if (!from || !to || from === to) continue;
-            out.push({
-                id: tx.id,
-                row: {
-                    from,
-                    to,
-                    amountMutez: tx.amount ?? 0,
-                    opHash: tx.hash,
-                    timestamp: tx.timestamp,
-                    level: tx.level,
-                    status: tx.status,
-                    entrypoint: ep,
-                },
-            });
-        }
-        if (page.length < PAGE_SIZE) return out;
-    }
-}
-
 function windowQuery(windowStartIso: string, windowEndIso: string): string {
     return `timestamp.ge=${encodeURIComponent(windowStartIso)}&timestamp.lt=${encodeURIComponent(windowEndIso)}`;
-}
-
-export async function fetchCandidateChainTransfers(
-    candidatePairs: ReadonlySet<string>,
-    windowStartIso: string,
-    windowEndIso: string,
-    stateLevel: number | null,
-): Promise<CupChainTransfer[]> {
-    const wallets = [...new Set([...candidatePairs].flatMap((pair) => pair.split("|")))].filter(
-        Boolean,
-    );
-    const chunks = chunkArray(wallets, CHUNK_SIZE);
-    const levelQ = stateLevel !== null ? `&level.le=${stateLevel}` : "";
-    const rangeQ = `${windowQuery(windowStartIso, windowEndIso)}${levelQ}`;
-    const out: CupChainTransfer[] = [];
-    for (const senders of chunks) {
-        for (const targets of chunks) {
-            // Every transfer between two field wallets is evidence; the core groups them.
-            const found = await fetchPlainTransfers(senders, targets, rangeQ);
-            out.push(...found.map((f) => f.row));
-        }
-    }
-    return out;
 }
 
 const networkFees = (tx: TzktTxRow | undefined) =>
@@ -328,9 +267,6 @@ export function cupChain(windowStartIso: string): CupLedgerSource {
             return saleTransactions(events.filter((ev) => !saved.has(ev.id)));
         },
 
-        transfers: (senders, targets, afterLevel, toLevel) =>
-            fetchPlainTransfers(senders, targets, range(afterLevel, toLevel)),
-
         async handedOver(generators, afterLevel, toLevel) {
             const accepted = await readHandovers(cupRead, generators, afterLevel);
             return accepted.flatMap((h) =>
@@ -440,7 +376,6 @@ export async function resolveCachedCupStandings(deps: CupStandingsDeps = {}): Pr
         stateLevel: null,
         generators: [],
         transactions: [],
-        chainTransfers: [],
         consoleInputs: {},
     });
 

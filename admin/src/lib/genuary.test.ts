@@ -1529,7 +1529,6 @@ async function run() {
                 ],
                 counted: [],
                 excluded: [],
-                chainLinks: [],
             };
             await finalizeCollectorsCup(W1, {
                 checkFinality: async () => ({
@@ -1578,7 +1577,6 @@ async function run() {
         const { readFileSync } = await import("node:fs");
         const cupRoutes = [
             "src/app/api/genuary/cup/ineligible/route.ts",
-            "src/app/api/genuary/cup/links/route.ts",
             "src/app/api/genuary/cup/disqualified/route.ts",
             "src/app/api/genuary/cup/excluded/route.ts",
             "src/app/api/genuary/cup/finalize/route.ts",
