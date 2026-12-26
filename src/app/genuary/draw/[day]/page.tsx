@@ -53,6 +53,7 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
 
     const prompt = day <= maxRevealed ? revealedPrompts[day] : undefined;
     const cutoff = dayCutoffIso(day, windowStartIso);
+    const starts = new Date(Date.parse(cutoff) - 86_400_000).toISOString();
 
     return (
         <div className="mx-auto max-w-4xl px-4 py-10 sm:py-12">
@@ -98,7 +99,10 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                 <div className="mt-8 rounded-xl border border-border bg-card-background p-6 text-sm text-muted-foreground">
                     {now.getTime() < Date.parse(cutoff) ? (
                         <p>
-                            This day is still open. The draw closes after the UTC cutoff ({cutoff}).
+                            {now.getTime() < Date.parse(starts)
+                                ? `This day starts at ${starts}.`
+                                : "This day is still open."}{" "}
+                            The draw closes after the UTC cutoff ({cutoff}).
                         </p>
                     ) : (
                         <p>

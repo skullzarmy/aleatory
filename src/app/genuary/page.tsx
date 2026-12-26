@@ -107,6 +107,7 @@ export default async function GenuaryPage({
     // Before Day 1 UTC: show the pre-event signage page with early prompts section.
     if (clock.phase === "before") {
         const themesPublished = getThemesPublished();
+        const opens = genuaryDayDate(1, windowStartIso);
         const [promptsRead, cupState] = await Promise.all([
             safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
             showCup ? getCachedCupStandings() : Promise.resolve(null),
@@ -147,7 +148,7 @@ export default async function GenuaryPage({
                         prompts={promptsRead.data}
                         themesPublished={themesPublished}
                     />
-                    <HowToEnter dayTag={dayTag} />
+                    <HowToEnter dayTag={dayTag} opens={`${opens.month} ${opens.date}`} />
                     <WhoItsForSection />
                     <StampCardBand opens={claimOpens} ended={false} />
                 </Chapter>

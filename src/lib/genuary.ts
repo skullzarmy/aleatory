@@ -812,6 +812,34 @@ export function genuaryDayDate(
     };
 }
 
+/**
+ * What Studio says about entering, by the event's own clock: beside the checkbox,
+ * and in the check before a publish. A day is named only while the event runs.
+ */
+export function genuaryPublishNotes(
+    nowMs: number,
+    windowStartIso: string = GENUARY.startsAtIso,
+): { readonly checkbox: string; readonly publishCheck: string } {
+    const clock = getGenuaryClockState(nowMs, windowStartIso);
+    if (clock.phase === "after") {
+        const ended = `Genuary ${GENUARY.year} has ended. New pieces are welcome any day.`;
+        return { checkbox: ended, publishCheck: ended };
+    }
+    if (clock.phase === "before") {
+        const opens = genuaryDayDate(1, windowStartIso);
+        const date = `${opens.month} ${opens.date}`;
+        return {
+            checkbox: `Genuary starts ${date} at 00:00 UTC. Publish from then on to enter.`,
+            publishCheck: `Genuary entry: publish on or after ${date}, 00:00 UTC to enter. Pieces published earlier are outside the event.`,
+        };
+    }
+    const time = new Date(nowMs).toISOString().slice(11, 16);
+    return {
+        checkbox: `Your piece counts for the UTC day you publish it. It's Day ${clock.day} in UTC right now (${time} UTC).`,
+        publishCheck: `Genuary entry: this piece counts for Day ${clock.day}, the UTC day you publish it.`,
+    };
+}
+
 /** True while the Globe section should appear on `/genuary` (through the last talk). */
 export function isGlobeSectionVisible(nowMs: number = Date.now()): boolean {
     return nowMs < Date.parse(GENUARY.globe.showUntilIso);

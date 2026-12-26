@@ -7,7 +7,14 @@ import { BRAND } from "@/lib/config";
 import { GENUARY, GENUARY_TAG } from "@/lib/genuary";
 import { PROFILE_HOME } from "@/lib/identity";
 
-export function HowToEnter({ dayTag = "day-01" }: { dayTag?: string }) {
+export function HowToEnter({
+    dayTag = "day-01",
+    opens = null,
+}: {
+    dayTag?: string;
+    /** The date entries open, as `January 1`, until they do. */
+    opens?: string | null;
+}) {
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
     async function copyValue(key: string, value: string) {
@@ -105,7 +112,9 @@ export function HowToEnter({ dayTag = "day-01" }: { dayTag?: string }) {
                             {GENUARY.howToEnter.steps[2].number}
                         </span>
                         <p className="mt-3 text-base font-medium leading-snug text-foreground">
-                            {GENUARY.howToEnter.steps[2].title}
+                            {opens
+                                ? `Publish from ${opens} at 00:00 UTC. You're in.`
+                                : GENUARY.howToEnter.steps[2].title}
                         </p>
                     </div>
                 </li>
