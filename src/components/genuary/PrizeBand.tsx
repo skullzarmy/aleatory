@@ -92,7 +92,7 @@ export function PrizeBand({
                         stakes={CUP_STAKES}
                         under={
                             leader
-                                ? `${cup.nameMap.get(leader.wallet) || shortAddress(leader.wallet)} is winning with ${formatTezFixed(Number(leader.totalMutez))} XTZ.`
+                                ? `${cup.nameMap.get(leader.wallet) || shortAddress(leader.wallet)} is winning with ${formatTezFixed(Number(leader.totalMutez))}\u00a0XTZ.`
                                 : cup.unread
                                   ? "Biggest collector takes it all!"
                                   : "The lead is wide open. Take it!"

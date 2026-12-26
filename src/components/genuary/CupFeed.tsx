@@ -24,7 +24,7 @@ function moveText(item: CupFeedItem): string {
     const place = ordinal(item.rankAfter);
     if (item.rankBefore === null) return `joined the race at ${place}`;
     if (item.rankAfter < item.rankBefore) return `stole ${place} place`;
-    return `spent ${formatTezFixed(item.totalMutez)} XTZ`;
+    return `spent ${formatTezFixed(item.totalMutez)}\u00a0XTZ`;
 }
 
 /** The place at a glance. The sentence beside it says the same in words. */
@@ -75,7 +75,7 @@ function FeedRow({ item }: { item: CupFeedItem }) {
                     </Link>
                     {/* A row that led with the amount has said it. */}
                     {(lead || item.rankBefore === null || item.rankAfter < item.rankBefore) &&
-                        ` for ${formatTezFixed(item.totalMutez)} XTZ`}
+                        ` for ${formatTezFixed(item.totalMutez)}\u00a0XTZ`}
                 </p>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-0.5">

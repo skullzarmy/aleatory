@@ -1413,14 +1413,14 @@ async function run() {
                 },
             }),
         );
-        assert.ok(liveNamed.includes("alice.tez is winning with 42.15 XTZ."));
+        assert.ok(liveNamed.includes("alice.tez is winning with 42.15\u00a0XTZ."));
 
         const liveShort = renderToStaticMarkup(
             createElement(PrizeBand, {
                 cup: { count: liveCount, nameMap: new Map(), unread: false },
             }),
         );
-        assert.ok(liveShort.includes(`${shortAddress(W_ALICE)} is winning with 42.15 XTZ.`));
+        assert.ok(liveShort.includes(`${shortAddress(W_ALICE)} is winning with 42.15\u00a0XTZ.`));
 
         // 3. Closing phase with finalized winner
         const finalRec: CupFinalResult = {

@@ -35,7 +35,7 @@ export function CupPrize({ note }: { note: string | null }) {
         <p className="font-bold tracking-tight">
             <span className="flex flex-wrap items-center gap-x-5 gap-y-2">
                 <span
-                    className={`pb-1 text-[clamp(4rem,11vw,8rem)] leading-[0.9] tracking-[-0.04em] ${GOLD}`}
+                    className={`pb-1 text-[clamp(3.5rem,11vw,8rem)] leading-[0.9] tracking-[-0.04em] ${GOLD}`}
                 >
                     {CUP_PRIZE}.
                 </span>{" "}
