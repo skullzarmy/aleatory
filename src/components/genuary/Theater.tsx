@@ -264,6 +264,7 @@ export function Theater({
 }) {
     const [mode, setMode] = useState<"order" | "shuffle" | null>(null);
     const stageRef = useRef<HTMLDivElement>(null);
+    const opener = useRef<HTMLButtonElement>(null);
     const covers = entries.filter((e) => e.coverUrl).slice(0, 8);
 
     return (
@@ -294,7 +295,10 @@ export function Theater({
                     <div className="flex flex-col gap-3 sm:flex-row">
                         <button
                             type="button"
-                            onClick={() => setMode("order")}
+                            onClick={(e) => {
+                                opener.current = e.currentTarget;
+                                setMode("order");
+                            }}
                             className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-md bg-genuary px-6 py-3 text-base font-semibold text-genuary-foreground transition-opacity hover:opacity-90 ${FOCUS}`}
                         >
                             <Play className="h-5 w-5 fill-current" aria-hidden />
@@ -302,7 +306,10 @@ export function Theater({
                         </button>
                         <button
                             type="button"
-                            onClick={() => setMode("shuffle")}
+                            onClick={(e) => {
+                                opener.current = e.currentTarget;
+                                setMode("shuffle");
+                            }}
                             className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-md border border-border bg-card-background px-6 py-3 text-base font-medium text-foreground transition-colors hover:bg-accent ${FOCUS}`}
                         >
                             <Shuffle className="h-5 w-5" aria-hidden />
@@ -320,6 +327,10 @@ export function Theater({
                     onOpenAutoFocus={(e) => {
                         e.preventDefault();
                         stageRef.current?.focus();
+                    }}
+                    onCloseAutoFocus={(e) => {
+                        e.preventDefault();
+                        opener.current?.focus();
                     }}
                     // Escape leaves full screen first, and the theater on the next press.
                     onEscapeKeyDown={(e) => {
