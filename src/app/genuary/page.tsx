@@ -38,7 +38,12 @@ import { fetchGenuaryEntries, type GenuaryChainEntry } from "@/lib/genuary-chain
 import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
 import { activeCupWinner } from "@/lib/genuary-cup-core.mjs";
 import { pickedGenerators } from "@/lib/genuary-jury-core";
-import { cupRace, getCupWindowDates, isCupVisible } from "@/lib/genuary-cup-visibility";
+import {
+    cupRace,
+    getCupWindowDates,
+    isCupUnread,
+    isCupVisible,
+} from "@/lib/genuary-cup-visibility";
 import {
     getAllDrawResults,
     getAllPayouts,
@@ -87,10 +92,17 @@ function parseRequestedDay(raw: string | undefined, fallbackDay: number, maxDay:
     return n;
 }
 
+/** Entries a day shows at first, and how many more each press brings. */
+const ENTRIES_SHOWN = 60;
+
+function parseShow(raw: string | undefined): number {
+    return raw && /^\d{1,4}$/.test(raw) ? Math.max(ENTRIES_SHOWN, Number(raw)) : ENTRIES_SHOWN;
+}
+
 export default async function GenuaryPage({
     searchParams,
 }: {
-    searchParams: Promise<{ day?: string }>;
+    searchParams: Promise<{ day?: string; show?: string }>;
 }) {
     const now = getGenuaryNow();
     const windowStartIso = getGenuaryWindowStartIso();
@@ -107,7 +119,6 @@ export default async function GenuaryPage({
     // Before Day 1 UTC: show the pre-event signage page with early prompts section.
     if (clock.phase === "before") {
         const themesPublished = getThemesPublished();
-        const opens = genuaryDayDate(1, windowStartIso);
         const [promptsRead, cupState] = await Promise.all([
             safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
             showCup ? getCachedCupStandings() : Promise.resolve(null),
@@ -134,6 +145,7 @@ export default async function GenuaryPage({
                                     count={cupState.data}
                                     nameMap={cupNameMap}
                                     race={race}
+                                    unread={isCupUnread(cupState)}
                                 />
                             ) : null
                         }
@@ -148,7 +160,7 @@ export default async function GenuaryPage({
                         prompts={promptsRead.data}
                         themesPublished={themesPublished}
                     />
-                    <HowToEnter dayTag={dayTag} opens={`${opens.month} ${opens.date}`} />
+                    <HowToEnter dayTag={dayTag} month={genuaryDayDate(1, windowStartIso).month} />
                     <WhoItsForSection />
                     <StampCardBand opens={claimOpens} ended={false} />
                 </Chapter>
@@ -161,20 +173,28 @@ export default async function GenuaryPage({
     }
 
     const promptsPublished = getThemesPublished();
-    const [{ day: rawDay }, promptsRead, snapshot, resultsRead, picksRead, payoutsRead, cupState] =
-        await Promise.all([
-            searchParams,
-            safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
-            fetchGenuaryEntries({ noted: true }).catch(() => ({
-                factories: [],
-                entries: [],
-                excluded: [],
-            })),
-            safePublicRead("hub:results", () => getAllDrawResults(), {}),
-            safePublicRead("hub:picks", () => getAllPicks(), {}),
-            safePublicRead("hub:payouts", () => getAllPayouts(), {}),
-            showCup ? getCachedCupStandings() : Promise.resolve(null),
-        ]);
+    const [
+        { day: rawDay, show: rawShow },
+        promptsRead,
+        snapshot,
+        resultsRead,
+        picksRead,
+        payoutsRead,
+        cupState,
+    ] = await Promise.all([
+        searchParams,
+        safePublicRead("hub:prompts", () => getRevealedPrompts(now), {}),
+        fetchGenuaryEntries({ noted: true }).catch(() => ({
+            factories: [],
+            entries: [],
+            excluded: [],
+            partial: true,
+        })),
+        safePublicRead("hub:results", () => getAllDrawResults(), {}),
+        safePublicRead("hub:picks", () => getAllPicks(), {}),
+        safePublicRead("hub:payouts", () => getAllPayouts(), {}),
+        showCup ? getCachedCupStandings() : Promise.resolve(null),
+    ]);
     const cupNameMap = cupState
         ? await resolveNames(
               [
@@ -192,6 +212,8 @@ export default async function GenuaryPage({
     const picks = picksRead.data;
     const payouts = payoutsRead.data;
 
+    // Some of the entries, or none, is not a count of them.
+    const entriesUnread = Boolean(snapshot.partial);
     const maxRevealed = revealedThroughDay(now, windowStartIso);
     const todayDay = clock.phase === "live" ? clock.day : null;
     const defaultDay = todayDay ?? GENUARY_DAYS;
@@ -243,7 +265,7 @@ export default async function GenuaryPage({
                 revealed || promptsPublished ? revealedPrompts[d]?.inMemoryOf : undefined,
             promptAlsoAccepted:
                 revealed || promptsPublished ? revealedPrompts[d]?.alsoAccepted : undefined,
-            entryCount: dayEntries.length,
+            entryCount: entriesUnread ? null : dayEntries.length,
             artistCount: uniqueArtists.size,
             drawWon: Boolean(results[d]?.winner),
             weekPickAward: revealed ? weekPickByDay.get(d) : undefined,
@@ -252,6 +274,7 @@ export default async function GenuaryPage({
     });
 
     const selectedEntries = entriesByDay.get(selectedDay) ?? [];
+    const showing = parseShow(rawShow);
     const selectedPrompt = revealedPrompts[selectedDay];
     const selectedResult = results[selectedDay] ?? null;
     const selectedCutoffMs = Date.parse(dayCutoffIso(selectedDay, windowStartIso));
@@ -413,7 +436,7 @@ export default async function GenuaryPage({
                 {selectedEntries.length > 0 ? (
                     <div className="mt-6">
                         <AutoList className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-                            {selectedEntries.map((entry) => {
+                            {selectedEntries.slice(0, showing).map((entry) => {
                                 const summary = entry.generatorSummary ?? {
                                     address: entry.address,
                                     name: entry.name,
@@ -436,10 +459,27 @@ export default async function GenuaryPage({
                                 );
                             })}
                         </AutoList>
+                        {selectedEntries.length > showing && (
+                            <Link
+                                href={`/genuary?day=${String(selectedDay).padStart(2, "0")}&show=${showing + ENTRIES_SHOWN}`}
+                                scroll={false}
+                                className="mt-6 inline-flex min-h-[44px] items-center rounded-md border border-border bg-card-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                            >
+                                Show more
+                                <span className="sr-only">
+                                    {" "}
+                                    of Day {selectedDay}&apos;s {selectedEntries.length} entries
+                                </span>
+                            </Link>
+                        )}
                     </div>
                 ) : selectedResult?.rolledTo ? null : (
                     <div className="mt-6 rounded-xl border border-dashed border-border bg-card-background/60 p-8 text-center">
-                        {isSelectedToday ? (
+                        {entriesUnread ? (
+                            <p className="text-sm text-muted-foreground">
+                                Tezos is running slow. This day&apos;s entries will be back soon.
+                            </p>
+                        ) : isSelectedToday ? (
                             <p className="text-sm text-muted-foreground">
                                 No entries yet.{" "}
                                 <Link
@@ -470,6 +510,7 @@ export default async function GenuaryPage({
         <JurySection>
             <JuryPicks
                 awards={awards}
+                nowMs={now.getTime()}
                 picks={picks}
                 payouts={payouts}
                 entryByAddress={entryByAddress}
@@ -495,6 +536,7 @@ export default async function GenuaryPage({
                             count={cupState.data}
                             finalResult={cupState.finalResult}
                             nameMap={cupNameMap}
+                            finalCount={getCupWindowDates(windowStartIso).publishDate.split(",")[0]}
                         />
                     )}
                 </Chapter>
@@ -523,10 +565,18 @@ export default async function GenuaryPage({
                 promptInMemoryOf={revealedPrompts[clock.day]?.inMemoryOf}
                 nextPromptIso={dayCutoffIso(clock.day, windowStartIso)}
                 initialNowIso={now.toISOString()}
-                entryCount={(entriesByDay.get(clock.day) ?? []).length}
+                entryCount={entriesUnread ? 0 : (entriesByDay.get(clock.day) ?? []).length}
             />
             <PrizeBand
-                cup={showCup && cupState ? { count: cupState.data, nameMap: cupNameMap } : null}
+                cup={
+                    showCup && cupState
+                        ? {
+                              count: cupState.data,
+                              nameMap: cupNameMap,
+                              unread: isCupUnread(cupState),
+                          }
+                        : null
+                }
             />
             {days}
             <Chapter>
@@ -542,6 +592,7 @@ export default async function GenuaryPage({
                                 count={cupState.data}
                                 nameMap={cupNameMap}
                                 race={race}
+                                unread={isCupUnread(cupState)}
                             />
                         ) : null
                     }

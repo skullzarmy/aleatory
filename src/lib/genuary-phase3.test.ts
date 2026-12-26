@@ -1835,7 +1835,7 @@ async function run() {
             assert.match(fullHtml, /Sorted eligible list \(2\)/);
             assert.match(fullHtml, /Matching entries \(1\)/);
             assert.match(fullHtml, /Factories \(1\)/);
-            assert.match(fullHtml, /Recorded: 2027-01-04T02:00:00Z/);
+            assert.match(fullHtml, /Recorded January 4, 2027, 02:00 UTC/);
             assert.doesNotMatch(
                 fullHtml,
                 /Seed and computation|genuary-draw\.mjs|free-entries\.json/,

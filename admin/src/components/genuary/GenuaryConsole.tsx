@@ -5,7 +5,7 @@ import { useWallet } from "@/context/WalletContext";
 import {
     AuditLogScreen,
     BlocklistScreen,
-    DrawAuditScreen,
+    DrawScreen,
     IneligibleScreen,
     JurorsScreen,
     PromptsScreen,
@@ -203,7 +203,7 @@ export function GenuaryConsole() {
                 {tab === "free-entries" && (
                     <FreeEntriesScreen state={state} onRefresh={loadState} />
                 )}
-                {tab === "draw" && <DrawAuditScreen state={state} onRefresh={loadState} />}
+                {tab === "draw" && <DrawScreen state={state} onRefresh={loadState} />}
                 {tab === "tally" && <TallyScreen state={state} onRefresh={loadState} />}
                 {tab === "payouts" && <PayoutsScreen state={state} onRefresh={loadState} />}
                 {tab === "cup" && (

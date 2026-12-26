@@ -19,7 +19,6 @@ import {
     normalizeWindowStartIso,
     type DrawForfeitRecord,
     type FrozenDrawResult,
-    type PayoutTransfer,
 } from "@/lib/genuary-draw-core.mjs";
 import {
     GENUARY_AWARD_IDS,
@@ -36,7 +35,6 @@ import {
     parsePick,
     type StoredBallot,
     type StoredDayFreeEntries,
-    type StoredFreeEntry,
     type StoredPayout,
     type StoredPick,
 } from "./genuary-store-records.mjs";
@@ -880,14 +878,6 @@ export async function getAllFreeEntries(): Promise<Record<number, StoredDayFreeE
     return out;
 }
 
-export async function saveDayFreeEntries(
-    day: number,
-    data: StoredDayFreeEntries,
-): Promise<Record<number, StoredDayFreeEntries>> {
-    await hsetField(GENUARY_STORE_KEYS.freeEntries, String(day), data);
-    return getAllFreeEntries();
-}
-
 /**
  * Atomic compare-and-set update for one day's free entries field, retrying on
  * concurrent conflicts so two simultaneous edits both land.
@@ -942,10 +932,6 @@ export async function saveDrawResultIfAbsent(
     result: FrozenDrawResult,
 ): Promise<boolean> {
     return hsetFieldNx(GENUARY_STORE_KEYS.results, String(day), result);
-}
-
-export async function deleteDrawResult(day: number): Promise<void> {
-    await hdelField(GENUARY_STORE_KEYS.results, String(day));
 }
 
 export async function getAwardBallots(
@@ -1106,13 +1092,6 @@ export async function markBlocklistRemoved(
     };
     await hsetField(GENUARY_STORE_KEYS.blocklist, address, updated);
     return updated;
-}
-
-export async function deleteBlocklistAddition(
-    address: string,
-    removedReason = "Removed",
-): Promise<void> {
-    await markBlocklistRemoved(address, removedReason);
 }
 
 export async function getEffectiveBlocklistEntries(): Promise<EffectiveBlocklistEntry[]> {
@@ -1276,13 +1255,6 @@ export async function markIneligibleRemoved(
     return updated;
 }
 
-export async function deleteIneligibleAddition(
-    address: string,
-    removedReason = "Removed",
-): Promise<void> {
-    await markIneligibleRemoved(address, removedReason);
-}
-
 /**
  * Full history of exclusion periods across both jurors and console ineligible
  * wallets. Both sources are kept when a wallet appears in both, and every
@@ -1442,20 +1414,6 @@ export async function removeJuror(
         removedReason: latest?.removedReason ?? cleanReason,
         periods: prior,
     });
-}
-
-export async function saveJurors(jurors: readonly string[]): Promise<string[]> {
-    const clean = [...new Set(jurors.map((j) => j.trim()).filter(isTezosWalletAddress))].sort(
-        compareAddresses,
-    );
-    const current = await getJurors();
-    for (const addr of current) {
-        if (!clean.includes(addr)) await removeJuror(addr);
-    }
-    for (const addr of clean) {
-        if (!current.includes(addr)) await addJuror(addr);
-    }
-    return clean;
 }
 
 export async function getAuditLog(): Promise<AuditLogEntry[]> {
@@ -1787,10 +1745,6 @@ export async function getCupFinalResult(): Promise<StoredCupFinalResult | null> 
         return null;
     }
     return parsed as unknown as StoredCupFinalResult;
-}
-
-export async function saveCupFinalResult(result: StoredCupFinalResult): Promise<void> {
-    await hsetField(GENUARY_STORE_KEYS.cupResult, "final", result);
 }
 
 /** Atomic HSETNX freeze for the finalized Collector's Cup result. */

@@ -6,26 +6,17 @@
  */
 import { ADDRESSES, NETWORK, SITE_URL, tzktApi } from "./config";
 import {
-    computeDayDraw,
     dayCutoffIso,
     eventWindowEndIso,
     genuaryEntryDayCore,
     hasGenuaryTagCore,
     stateLevelForCutoff,
     type DrawSeedBlock,
-    type FrozenDrawResult,
     type PayoutTransfer,
     type PublishedEntryInput,
 } from "@/lib/genuary-draw-core.mjs";
 import { paced, readSealed } from "@/lib/genuary-entry-read.mjs";
-import {
-    getAllDrawResults,
-    getAllForfeits,
-    getAllFreeEntries,
-    getEffectiveBlocklistSet,
-    getEffectiveIneligibleSet,
-    getGenuaryWindowStartIso,
-} from "./genuary-store";
+import { getEffectiveBlocklistSet, getGenuaryWindowStartIso } from "./genuary-store";
 
 const CACHE_TTL_MS = 60_000;
 
@@ -238,49 +229,6 @@ export async function scanChainEntries(force = false): Promise<ChainScanSnapshot
         });
     inflightScan = p;
     return p;
-}
-
-export async function recomputeDayDrawAdmin(
-    day: number,
-    closedAt: string | null = null,
-    preScanned?: ChainScanSnapshot,
-    seedBlockOverride?: DrawSeedBlock,
-    lockedFreeEntriesOverride?: readonly {
-        address: string;
-        workUrl?: string;
-        receivedAt?: string;
-    }[],
-): Promise<{ result: FrozenDrawResult | null; error?: string }> {
-    const windowStartIso = getGenuaryWindowStartIso();
-    const seedBlock = seedBlockOverride ?? (await fetchCutoffBlock(day));
-    if (!seedBlock) {
-        return { result: null, error: `Cutoff block for Day ${day} does not exist yet.` };
-    }
-    const freeAll = lockedFreeEntriesOverride ? null : await getAllFreeEntries();
-    const effectiveClosedAt = closedAt ?? freeAll?.[day]?.closedAt ?? null;
-    const [{ factories, publishedEntries }, resultsAll, forfeitsAll, blocked, ineligible] =
-        await Promise.all([
-            preScanned ? Promise.resolve(preScanned) : scanChainEntries(),
-            getAllDrawResults(),
-            getAllForfeits(),
-            getEffectiveBlocklistSet(effectiveClosedAt),
-            getEffectiveIneligibleSet(effectiveClosedAt),
-        ]);
-
-    const result = computeDayDraw({
-        day,
-        seedBlock,
-        factories,
-        publishedEntries,
-        freeEntries: lockedFreeEntriesOverride ?? freeAll?.[day]?.entries ?? [],
-        blockedAddresses: blocked,
-        ineligibleAddresses: ineligible,
-        priorResults: Object.values(resultsAll).filter((r) => r.day < day),
-        forfeits: Object.values(forfeitsAll),
-        closedAt: effectiveClosedAt,
-        windowStartIso,
-    });
-    return { result };
 }
 
 interface TzktTransactionOp {

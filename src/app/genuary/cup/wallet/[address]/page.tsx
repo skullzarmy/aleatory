@@ -117,7 +117,7 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
                 <p className="text-base font-medium text-foreground">{summaryLine}</p>
                 {degraded && (
                     <p role="status" className="text-xs text-muted-foreground">
-                        Live data is temporarily degraded; showing the last available snapshot.
+                        Tezos is running slow. Standings will be back soon.
                     </p>
                 )}
             </header>
@@ -186,7 +186,7 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
                                                     href={`/generator/${encodeURIComponent(tx.generator)}`}
                                                     className="underline underline-offset-4 hover:text-genuary"
                                                 >
-                                                    {tx.generatorName} #{tx.tokenId}
+                                                    {tx.generatorName} #{Number(tx.tokenId) + 1}
                                                 </Link>
                                             </td>
                                             <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs tabular-nums text-foreground">
@@ -229,7 +229,7 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
                                             href={`/generator/${encodeURIComponent(tx.generator)}`}
                                             className="underline underline-offset-4 hover:text-genuary"
                                         >
-                                            {tx.generatorName} #{tx.tokenId}
+                                            {tx.generatorName} #{Number(tx.tokenId) + 1}
                                         </Link>
                                     </p>
                                     <p className="font-mono text-foreground">
@@ -307,7 +307,7 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
                                                     href={`/generator/${encodeURIComponent(ex.generator)}`}
                                                     className="underline underline-offset-4 hover:text-genuary"
                                                 >
-                                                    {ex.generatorName} #{ex.tokenId}
+                                                    {ex.generatorName} #{Number(ex.tokenId) + 1}
                                                 </Link>
                                             </td>
                                             <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs tabular-nums text-foreground">
@@ -350,7 +350,7 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
                                             href={`/generator/${encodeURIComponent(ex.generator)}`}
                                             className="underline underline-offset-4 hover:text-genuary"
                                         >
-                                            {ex.generatorName} #{ex.tokenId}
+                                            {ex.generatorName} #{Number(ex.tokenId) + 1}
                                         </Link>
                                     </p>
                                     <p className="font-mono text-muted-foreground">

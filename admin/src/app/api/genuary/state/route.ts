@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withStoreGuard } from "@/lib/api-errors";
 import { getSessionFromCookies, verifyStoredBallotSignature } from "@/lib/auth";
-import { checkCutoffFinality, recomputeDayDrawAdmin, scanChainEntries } from "@/lib/genuary-chain";
+import { checkCutoffFinality, scanChainEntries } from "@/lib/genuary-chain";
 import { computeAdminCollectorsCup } from "@/lib/genuary-cup-chain";
 import {
     checkAwardPayoutReadiness,
@@ -51,11 +51,9 @@ import {
     type StoredBallot,
 } from "@/lib/genuary-store";
 import {
-    compareDrawResults,
     computeJuryTally,
     dayCutoffIso,
     eventWindowEndIso,
-    type FrozenDrawResult,
     type JuryTallyResult,
     type PayoutTransfer,
 } from "@/lib/genuary-draw-core.mjs";
@@ -183,45 +181,6 @@ export async function GET() {
                   }),
         ]);
 
-        // Compare each closed day's frozen result against a live recomputation.
-        const drawComparisons: Record<
-            number,
-            {
-                frozen: FrozenDrawResult;
-                live: FrozenDrawResult | null;
-                matches: boolean;
-                diffs: string[];
-            }
-        > = {};
-
-        const closedDays = Object.keys(results)
-            .map((k) => Number.parseInt(k, 10))
-            .sort((a, b) => a - b);
-
-        for (const day of closedDays) {
-            const frozen = results[day];
-            const recomputed = await recomputeDayDrawAdmin(
-                day,
-                frozen.closedAt ?? null,
-                chain,
-            ).catch(() => ({
-                result: null,
-            }));
-            const live = recomputed.result;
-            const cmp = live
-                ? compareDrawResults(live, frozen)
-                : {
-                      matches: false,
-                      diffs: ["Live recomputation could not read the cutoff block."],
-                  };
-            drawComparisons[day] = {
-                frozen,
-                live,
-                matches: cmp.matches,
-                diffs: cmp.diffs,
-            };
-        }
-
         // Re-verify every stored ballot signature and compute tallies & payout readiness per award.
         const tallies: Partial<Record<GenuaryAwardId, JuryTallyResult>> = {};
         const ballotVerifications: Partial<Record<GenuaryAwardId, Record<string, boolean>>> = {};
@@ -345,7 +304,6 @@ export async function GET() {
             freeEntries,
             results,
             forfeits,
-            drawComparisons,
             ballots: shownBallots,
             voted,
             sealed,

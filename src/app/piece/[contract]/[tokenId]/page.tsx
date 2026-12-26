@@ -215,7 +215,9 @@ export default async function PiecePage({ params }: { params: Params }) {
                         <h1 className="break-words text-xl font-semibold tracking-tight">
                             {piece.name}
                         </h1>
-                        {genuaryDay !== undefined && <GenuaryEntryNote day={genuaryDay} />}
+                        {genuaryDay !== undefined && (
+                            <GenuaryEntryNote day={genuaryDay} cupOpen={isCupOpen()} />
+                        )}
                         {piece.description && (
                             <p className="mt-2 break-words text-sm text-muted-foreground">
                                 {piece.description}

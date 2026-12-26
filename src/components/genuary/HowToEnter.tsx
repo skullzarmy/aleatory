@@ -9,11 +9,11 @@ import { PROFILE_HOME } from "@/lib/identity";
 
 export function HowToEnter({
     dayTag = "day-01",
-    opens = null,
+    month = null,
 }: {
     dayTag?: string;
-    /** The date entries open, as `January 1`, until they do. */
-    opens?: string | null;
+    /** The month entries open in, until they do. */
+    month?: string | null;
 }) {
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -112,8 +112,8 @@ export function HowToEnter({
                             {GENUARY.howToEnter.steps[2].number}
                         </span>
                         <p className="mt-3 text-base font-medium leading-snug text-foreground">
-                            {opens
-                                ? `Publish from ${opens} at 00:00 UTC. You're in.`
+                            {month
+                                ? `Publish in ${month}. You're in.`
                                 : GENUARY.howToEnter.steps[2].title}
                         </p>
                     </div>

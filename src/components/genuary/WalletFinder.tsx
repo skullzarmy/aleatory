@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useWallet } from "@/context/WalletContext";
 
 const FOCUS =
@@ -20,7 +20,7 @@ export function WalletFinder({
 }: {
     /** The page a wallet's own page sits under, as `/genuary/stamps`. */
     path: string;
-    own: string;
+    own: ReactNode;
     connectLabel: string;
     open: string;
 }) {

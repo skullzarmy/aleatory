@@ -1,19 +1,20 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { GENUARY } from "@/lib/genuary";
+import { getGenuaryNow, getGenuaryWindowStartIso } from "@/lib/genuary-store";
 import { getGenuaryStrip } from "@/lib/home";
 
 /**
- * Seasonal Genuary vermilion strip rendered above the home hero from Dec 1 through Jan 31 (UTC).
+ * Seasonal Genuary vermilion strip rendered above the home hero until the event ends.
  */
 export function GenuaryStrip({
-    now,
+    now = getGenuaryNow(),
     showRules = GENUARY.showRules,
 }: {
     now?: Date;
     showRules?: boolean;
 }) {
-    const strip = getGenuaryStrip(now);
+    const strip = getGenuaryStrip(now, undefined, undefined, getGenuaryWindowStartIso());
     if (!strip) return null;
 
     return (

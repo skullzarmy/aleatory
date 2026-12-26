@@ -8,7 +8,7 @@ import { Avatar } from "@/components/account/Avatar";
 import { AutoList } from "@/components/feed/AutoGrid";
 import { useLive } from "@/components/LiveRefresh";
 import { TimeAgo } from "@/components/TimeAgo";
-import { CUP_PRIZE, ordinal } from "@/lib/genuary-cup-copy";
+import { CUP_PRIZE, CUP_SLOW, ordinal } from "@/lib/genuary-cup-copy";
 import type { CupFeedItem } from "@/lib/genuary-cup-feed";
 import { formatTezFixed, shortAddress } from "@/lib/utils";
 
@@ -91,7 +91,16 @@ function FeedRow({ item }: { item: CupFeedItem }) {
  * refreshes the leaderboard beside it when something new lands. Anything that
  * updates on its own needs a way to hold it still (WCAG 2.2.2).
  */
-export function CupFeed({ initial, live }: { initial: readonly CupFeedItem[]; live: boolean }) {
+export function CupFeed({
+    initial,
+    live,
+    unread,
+}: {
+    initial: readonly CupFeedItem[];
+    live: boolean;
+    /** Nothing to show, because it could not be read. */
+    unread: boolean;
+}) {
     const router = useRouter();
     const [items, setItems] = useState(initial);
     const [paused, setPaused] = useState(false);
@@ -144,7 +153,9 @@ export function CupFeed({ initial, live }: { initial: readonly CupFeedItem[]; li
 
             {items.length === 0 ? (
                 <p className="mt-4 rounded-xl border border-dashed border-border bg-card-background p-6 text-sm text-muted-foreground">
-                    The race starts with the first Genuary piece collected. It could be yours.
+                    {unread
+                        ? CUP_SLOW
+                        : "The race starts with the first Genuary piece collected. It could be yours."}
                 </p>
             ) : (
                 <AutoList className="mt-4 space-y-2.5">

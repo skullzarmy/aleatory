@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ArrowUpRight } from "lucide-react";
 import { tzktLink } from "@/lib/config";
+import { formatUtcLongDate, formatUtcMinute } from "@/lib/genuary-cup-visibility";
 import { getPublicChangesLog, safePublicRead } from "@/lib/genuary-store";
 
 export const dynamic = "force-dynamic";
@@ -48,6 +49,20 @@ interface StaticChangeEntry {
 }
 
 const STATIC_RULES_CHANGES: readonly StaticChangeEntry[] = [
+    {
+        at: "2026-12-26",
+        action: "rules.update",
+        target: "rules",
+        summary:
+            "Official Rules 6.3 and 8.1 updated: each daily draw is published on the Genuary 2027 page once it is recorded.",
+    },
+    {
+        at: "2026-12-26",
+        action: "rules.update",
+        target: "rules",
+        summary:
+            "Official Rules 7.7 updated: the Administrator announces each jury pick with a short note.",
+    },
     {
         at: "2026-12-26",
         action: "rules.update",
@@ -118,7 +133,9 @@ export default async function GenuaryChangesPage() {
                                     dateTime={item.at}
                                     className="font-mono text-xs text-muted-foreground"
                                 >
-                                    {item.at}
+                                    {item.at.length > 10
+                                        ? formatUtcMinute(item.at)
+                                        : formatUtcLongDate(item.at)}
                                 </time>
                             </div>
                             <p className="mt-2 text-sm font-medium text-foreground">

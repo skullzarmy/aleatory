@@ -53,7 +53,6 @@ export function JustMinted({
     return (
         <div className="mb-6">
             <aside
-                role="status"
                 aria-label="Mint confirmation"
                 className="w-full rounded-xl border border-alea-600/40 bg-alea-600/5 p-4 animate-in fade-in-0 slide-in-from-top-2 duration-200"
             >
@@ -76,7 +75,11 @@ export function JustMinted({
                     </button>
                 </div>
                 {/* What the mint won comes first. The stamp holds its place while both load. */}
-                <div className="grid lg:auto-cols-fr lg:grid-flow-col lg:gap-4">
+                <div
+                    role="status"
+                    aria-atomic="false"
+                    className="grid lg:auto-cols-fr lg:grid-flow-col lg:gap-4"
+                >
                     {stamp && (
                         <StampMintedLine stamp={stamp} generator={contract} tokenId={tokenId} />
                     )}

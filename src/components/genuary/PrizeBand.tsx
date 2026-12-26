@@ -60,7 +60,12 @@ export function PrizeBand({
     cup,
 }: {
     /** Null while the Collector's Cup is hidden. */
-    cup: { count: CupCountResult; nameMap: ReadonlyMap<string, string> } | null;
+    cup: {
+        count: CupCountResult;
+        nameMap: ReadonlyMap<string, string>;
+        /** Nobody on the board, because it could not be read. */
+        unread: boolean;
+    } | null;
 }) {
     const leader = cup?.count.standings[0];
     return (
@@ -88,7 +93,9 @@ export function PrizeBand({
                         under={
                             leader
                                 ? `${cup.nameMap.get(leader.wallet) || shortAddress(leader.wallet)} is winning with ${formatTezFixed(Number(leader.totalMutez))} tez.`
-                                : "The lead is wide open. Take it!"
+                                : cup.unread
+                                  ? "Biggest collector takes it all!"
+                                  : "The lead is wide open. Take it!"
                         }
                     >
                         <Link href="/genuary/cup" className={BUTTON}>

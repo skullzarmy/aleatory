@@ -34,7 +34,7 @@ export function JurySection({ children }: { children?: ReactNode }) {
                             width={88}
                             height={88}
                             loading="lazy"
-                            className="h-[88px] w-[88px] shrink-0 rounded-full object-cover lg:h-16 lg:w-16 xl:h-[88px] xl:w-[88px]"
+                            className="h-[88px] w-[88px] shrink-0 rounded-full object-cover max-[359px]:h-16 max-[359px]:w-16 lg:h-16 lg:w-16 xl:h-[88px] xl:w-[88px]"
                         />
                         <div className="min-w-0">
                             <h3 className="break-words text-lg font-bold leading-tight text-foreground xl:text-xl">

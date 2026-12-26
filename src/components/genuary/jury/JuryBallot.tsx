@@ -284,11 +284,16 @@ export function JuryBallot({
                           : `Voting closed ${utcDay(award.votingEndIso)}`}
                 </p>
                 <h1 className="mt-1.5 text-3xl font-bold tracking-tight text-foreground sm:text-5xl">
-                    {grand ? "Pick the grand prize" : "Pick your top three"}
+                    {phase === "closed"
+                        ? "Voting is closed"
+                        : grand
+                          ? "Pick the grand prize"
+                          : "Pick your top three"}
                 </h1>
                 <p className="mt-3 max-w-5xl text-pretty text-base text-foreground sm:text-lg">
-                    Tap a piece to watch it run. Judge the theme, the originality, the craft and the
-                    impact, all equally.
+                    Tap a piece to watch it run.
+                    {phase !== "closed" &&
+                        " Judge the theme, the originality, the craft and the impact, all equally."}
                 </p>
             </header>
 
@@ -341,6 +346,11 @@ export function JuryBallot({
                                     ? `Pick your ${places === 3 ? "top three" : empty.join(" and ")} to sign`
                                     : "Change it until voting closes"}
                             </p>
+                            {signed && (
+                                <p className="mt-1 text-sm font-medium text-foreground">
+                                    Your earlier vote counts until you sign this one.
+                                </p>
+                            )}
                         </>
                     ) : (
                         <p className="text-lg font-bold text-foreground">
@@ -472,7 +482,7 @@ function AwardTabs({
                             className={`inline-flex min-h-[36px] items-center gap-2 rounded-full border px-3.5 text-sm font-medium transition-colors ${FOCUS} ${
                                 a.id === chosen
                                     ? "border-foreground bg-foreground text-background"
-                                    : "border-muted-foreground/60 text-foreground hover:border-foreground"
+                                    : "border-muted-foreground text-foreground hover:border-foreground"
                             }`}
                         >
                             {a.label}
@@ -505,7 +515,7 @@ function Slot({
     const place = `text-lg font-bold leading-tight sm:text-xl ${GOLD_TEXT}`;
     if (!piece) {
         return (
-            <li className="flex min-h-[104px] items-center justify-center rounded-xl border-2 border-dashed border-muted-foreground/60 p-3 text-center text-sm font-medium text-muted-foreground sm:text-base">
+            <li className="flex min-h-[104px] items-center justify-center rounded-xl border-2 border-dashed border-muted-foreground p-3 text-center text-sm font-medium text-muted-foreground sm:text-base">
                 Pick your {label}
             </li>
         );

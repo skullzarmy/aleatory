@@ -1,6 +1,6 @@
-import Link from "next/link";
-import { ALBUM, ALBUM_BUTTON, STAMP_GAME } from "./album";
+import { ALBUM, STAMP_GAME } from "./album";
 import { ClaimLine } from "./ClaimLine";
+import { ClaimOrSee } from "./ClaimOrSee";
 import { OwnPageLink } from "./OwnPageLink";
 import { StampTrio } from "./StampTrio";
 
@@ -30,7 +30,7 @@ export function StampCardBand({
                         className="text-balance text-3xl font-bold tracking-tight sm:text-4xl lg:text-5xl"
                     >
                         {claiming
-                            ? "Your stamp card is ready"
+                            ? "See your stamp card"
                             : ended
                               ? "Your card is almost ready"
                               : "Collect stamps all month"}
@@ -39,18 +39,12 @@ export function StampCardBand({
                     <p className="text-pretty text-lg font-bold text-[#ffd9a0] sm:text-xl">
                         <ClaimLine opens={opens} ended={ended} claiming={claiming} />
                     </p>
-                    {ended ? (
-                        <Link href="/genuary/stamps" className={ALBUM_BUTTON}>
-                            {claiming ? "Claim my card" : "See my card"}
-                        </Link>
-                    ) : (
-                        <OwnPageLink
-                            path="/genuary/stamps"
-                            own="See my card"
-                            start="Start my card"
-                            button
-                        />
-                    )}
+                    <OwnPageLink
+                        path="/genuary/stamps"
+                        own={claiming ? <ClaimOrSee /> : "See my card"}
+                        start={ended ? "See my card" : "Start my card"}
+                        button
+                    />
                 </div>
                 <div className="order-first mx-auto w-full max-w-sm lg:order-last lg:max-w-none">
                     <StampTrio />

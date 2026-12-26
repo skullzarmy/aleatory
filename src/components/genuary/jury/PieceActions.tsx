@@ -56,7 +56,7 @@ export function PieceActions({
                                 className={`min-h-[40px] rounded-md border text-sm font-semibold transition-colors ${FOCUS} ${
                                     on
                                         ? GOLD_FILL
-                                        : "border-muted-foreground/60 text-foreground hover:border-foreground hover:bg-accent"
+                                        : "border-muted-foreground text-foreground hover:border-foreground hover:bg-accent"
                                 }`}
                             >
                                 {label}

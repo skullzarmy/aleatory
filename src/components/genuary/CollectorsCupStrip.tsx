@@ -17,10 +17,13 @@ export function CollectorsCupStrip({
     count,
     finalResult,
     nameMap,
+    finalCount,
 }: {
     count: CupCountResult;
     finalResult: CupFinalResult | null;
     nameMap: ReadonlyMap<string, string>;
+    /** The UTC date the final count is out, as `February 8`. */
+    finalCount: string;
 }) {
     const winner = finalResult ? activeCupWinner(finalResult) : null;
     const leader = count.standings[0] ?? null;
@@ -31,7 +34,7 @@ export function CollectorsCupStrip({
         statusText = `${winnerLabel} won the Collector's Cup.`;
     } else if (leader) {
         const leaderLabel = nameMap.get(leader.wallet) || shortAddress(leader.wallet);
-        statusText = `${leaderLabel} is in the lead with ${formatTezFixed(Number(leader.totalMutez))} tez.`;
+        statusText = `${leaderLabel} finished on top with ${formatTezFixed(Number(leader.totalMutez))} tez. Final count ${finalCount}.`;
     } else {
         return null;
     }

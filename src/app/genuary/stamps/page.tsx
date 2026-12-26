@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ALBUM, STAMP_GAME } from "@/components/genuary/album";
 import { ClaimLine } from "@/components/genuary/ClaimLine";
+import { ClaimOrSee } from "@/components/genuary/ClaimOrSee";
 import { StampSheet } from "@/components/genuary/StampSheet";
 import { StampTrio } from "@/components/genuary/StampTrio";
 import { WalletFinder } from "@/components/genuary/WalletFinder";
@@ -42,7 +43,7 @@ export default function GenuaryStampsPage() {
                         </p>
                         <h1 className="text-balance text-4xl font-bold tracking-tight text-foreground sm:text-6xl">
                             {claiming
-                                ? "Your stamp card is ready"
+                                ? "See your stamp card"
                                 : ended
                                   ? "Your card is almost ready"
                                   : "Fill your stamp card"}
@@ -58,7 +59,7 @@ export default function GenuaryStampsPage() {
                     </header>
                     <WalletFinder
                         path="/genuary/stamps"
-                        own={claiming ? "Claim my card" : "See my card"}
+                        own={claiming ? <ClaimOrSee /> : "See my card"}
                         connectLabel={ended ? "Connect to see my card" : "Start my card"}
                         open="Open card"
                     />

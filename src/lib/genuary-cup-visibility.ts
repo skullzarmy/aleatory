@@ -30,6 +30,17 @@ export function cupRace(nowMs: number, windowStartIso: string): CupRace {
     return { live: true, note: days <= 1 ? "Ends today!" : `${days} days left` };
 }
 
+/** True when nobody is on the board because it could not be read, and not because nobody is. */
+export function isCupUnread({
+    data,
+    degraded,
+}: {
+    readonly data: { readonly standings: readonly unknown[] };
+    readonly degraded: boolean;
+}): boolean {
+    return degraded && data.standings.length === 0;
+}
+
 /** A Genuary entry while its mints count, for the lines beside a Mint button. */
 export interface OpenEntry {
     readonly day: number;
@@ -59,6 +70,13 @@ export function formatUtcLongDate(iso: string): string {
     if (!Number.isFinite(ms)) return iso;
     const d = new Date(ms);
     return `${UTC_MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+}
+
+/** Formats an ISO timestamp to the minute, like `January 9, 2027, 00:10 UTC`. */
+export function formatUtcMinute(iso: string): string {
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return iso;
+    return `${formatUtcLongDate(iso)}, ${new Date(ms).toISOString().slice(11, 16)} UTC`;
 }
 
 /** Returns key human-readable UTC dates for the Collector's Cup window. */

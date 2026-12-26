@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { CupCountResult } from "@/lib/genuary-cup-core.mjs";
-import { CUP_PRIZE, ordinal } from "@/lib/genuary-cup-copy";
+import { CUP_PRIZE, CUP_SLOW, ordinal } from "@/lib/genuary-cup-copy";
 import type { CupRace } from "@/lib/genuary-cup-visibility";
 import { formatTezFixed, shortAddress } from "@/lib/utils";
 import { ALBUM_BUTTON, ALBUM_FOCUS } from "./album";
@@ -12,10 +12,13 @@ export function CollectorsCupBand({
     count,
     nameMap,
     race,
+    unread,
 }: {
     count: CupCountResult;
     nameMap: ReadonlyMap<string, string>;
     race: CupRace;
+    /** Nobody on the board, because it could not be read. */
+    unread: boolean;
 }) {
     const top = count.standings.slice(0, 3);
 
@@ -70,9 +73,11 @@ export function CollectorsCupBand({
                         ))}
                     </ol>
                 ) : (
-                    <p className="mt-3 border-t border-white/15 py-3 text-base text-[#d5d9e2]">
-                        The lead is wide open. Take it!
-                    </p>
+                    race.live && (
+                        <p className="mt-3 border-t border-white/15 py-3 text-base text-[#d5d9e2]">
+                            {unread ? CUP_SLOW : "The lead is wide open. Take it!"}
+                        </p>
+                    )
                 )}
             </div>
             {race.live && (

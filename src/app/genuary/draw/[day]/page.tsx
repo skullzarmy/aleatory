@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { AccountLink } from "@/components/account/AccountLink";
 import { GenuaryInMemoryBadge } from "@/components/genuary/GenuaryTribute";
-import { GENUARY, GENUARY_DAYS, dayCutoffIso } from "@/lib/genuary";
+import { GENUARY, GENUARY_DAYS, dayCutoffIso, genuaryDayDate } from "@/lib/genuary";
+import { formatUtcLongDate, formatUtcMinute } from "@/lib/genuary-cup-visibility";
 import {
     getDrawResult,
     getGenuaryNow,
@@ -17,6 +18,9 @@ import {
 export const dynamic = "force-dynamic";
 
 type Params = Promise<{ day: string }>;
+
+/** What the draw's own codes come to in words. */
+const EXCLUDED: Record<string, string> = { "max-wins": "Already won twice" };
 
 function parseDayParam(raw: string): number | null {
     if (!/^\d{1,2}$/.test(raw)) return null;
@@ -53,7 +57,9 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
 
     const prompt = day <= maxRevealed ? revealedPrompts[day] : undefined;
     const cutoff = dayCutoffIso(day, windowStartIso);
-    const starts = new Date(Date.parse(cutoff) - 86_400_000).toISOString();
+    const cutoffDay = formatUtcLongDate(cutoff);
+    const opens = genuaryDayDate(day, windowStartIso);
+    const opensMs = Date.parse(cutoff) - 86_400_000;
 
     return (
         <div className="mx-auto max-w-4xl px-4 py-10 sm:py-12">
@@ -83,7 +89,9 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                         </p>
                     </>
                 )}
-                <p className="mt-2 font-mono text-xs text-muted-foreground">Cutoff: {cutoff}</p>
+                <p className="mt-2 text-sm text-muted-foreground">
+                    Closes {cutoffDay} at 00:00 UTC
+                </p>
             </header>
 
             {storeUnavailable && (
@@ -99,10 +107,9 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                 <div className="mt-8 rounded-xl border border-border bg-card-background p-6 text-sm text-muted-foreground">
                     {now.getTime() < Date.parse(cutoff) ? (
                         <p>
-                            {now.getTime() < Date.parse(starts)
-                                ? `This day starts at ${starts}.`
-                                : "This day is still open."}{" "}
-                            The draw closes after the UTC cutoff ({cutoff}).
+                            {now.getTime() < opensMs
+                                ? `Opens ${opens.month} ${opens.date} at 00:00 UTC.`
+                                : `This day is open. The draw comes after it closes, ${cutoffDay} at 00:00 UTC.`}
                         </p>
                     ) : (
                         <p>
@@ -134,6 +141,11 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                                         </span>
                                     )}
                                 </div>
+                                {result.prizeTez !== undefined && (
+                                    <p className="text-sm font-semibold text-foreground">
+                                        Prize: {result.prizeTez} tez
+                                    </p>
+                                )}
                                 {result.winnerGenerator && (
                                     <p className="text-sm text-muted-foreground">
                                         Generator:{" "}
@@ -146,8 +158,8 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                                     </p>
                                 )}
                                 {result.recordedAt && (
-                                    <p className="font-mono text-xs text-muted-foreground">
-                                        Recorded: {result.recordedAt}
+                                    <p className="text-xs text-muted-foreground">
+                                        Recorded {formatUtcMinute(result.recordedAt)}
                                     </p>
                                 )}
                                 {result.forfeit && (
@@ -182,8 +194,8 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                                     .
                                 </p>
                                 {result.recordedAt && (
-                                    <p className="font-mono text-xs text-muted-foreground">
-                                        Recorded: {result.recordedAt}
+                                    <p className="text-xs text-muted-foreground">
+                                        Recorded {formatUtcMinute(result.recordedAt)}
                                     </p>
                                 )}
                             </div>
@@ -249,7 +261,7 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                                                 {ex.address}
                                             </span>
                                             <span className="rounded border border-border bg-muted/50 px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                                                {ex.reason}
+                                                {EXCLUDED[ex.reason] ?? ex.reason}
                                             </span>
                                         </li>
                                     ))}
@@ -289,7 +301,7 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                                                 }`}
                                             >
                                                 <span>
-                                                    {idx}. {addr}
+                                                    {idx + 1}. {addr}
                                                 </span>
                                                 {isWinner && <span>Winner</span>}
                                             </li>
@@ -329,7 +341,8 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
                                                     : entry.address}
                                             </Link>
                                             <p className="font-mono text-[11px] text-muted-foreground">
-                                                Sealed {entry.sealedAt} · {entry.creators.length}{" "}
+                                                Published {formatUtcMinute(entry.sealedAt)} ·{" "}
+                                                {entry.creators.length}{" "}
                                                 {entry.creators.length === 1
                                                     ? "creator"
                                                     : "creators"}

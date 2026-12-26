@@ -3,7 +3,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowUpRight, Handshake, ShoppingBag, Sparkles } from "lucide-react";
 import { ALBUM, ALBUM_BUTTON, ALBUM_LINK } from "@/components/genuary/album";
-import { CopyCommandButton } from "@/components/genuary/CopyCommandButton";
 import { CupAddressDisplay } from "@/components/genuary/CupAddressDisplay";
 import { CupFeed } from "@/components/genuary/CupFeed";
 import {
@@ -11,7 +10,7 @@ import {
     type CupLeaderboardRowView,
 } from "@/components/genuary/CupLeaderboardClient";
 import { CupPrize } from "@/components/genuary/CupStakes";
-import { BRAND, NETWORK, tzktLink } from "@/lib/config";
+import { BRAND, tzktLink } from "@/lib/config";
 import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
 import { activeCupWinner } from "@/lib/genuary-cup-core.mjs";
 import { latestCupFeed } from "@/lib/genuary-cup-feed";
@@ -20,6 +19,7 @@ import {
     formatUtcLongDate,
     getCupWindowDates,
     isCupOpen,
+    isCupUnread,
     isCupVisible,
 } from "@/lib/genuary-cup-visibility";
 import {
@@ -62,6 +62,7 @@ export default async function GenuaryCupPage() {
     ]);
 
     const { data, finalResult, degraded } = cupState;
+    const unread = isCupUnread(cupState);
     const cupPayout = payoutsRead.data.cup;
     const winner = finalResult ? activeCupWinner(finalResult) : null;
 
@@ -190,8 +191,7 @@ export default async function GenuaryCupPage() {
                         role="status"
                         className="rounded-xl border border-border bg-card-background px-4 py-3 text-sm text-muted-foreground"
                     >
-                        Live Collector&apos;s Cup data is temporarily degraded. Showing the last
-                        available snapshot.
+                        Tezos is running slow. Standings will be back soon.
                     </p>
                 )}
             </header>
@@ -240,41 +240,15 @@ export default async function GenuaryCupPage() {
                 </p>
             </section>
 
-            <CupFeed initial={feed} live={!finalResult && isCupOpen()} />
+            <CupFeed initial={feed} live={!finalResult && isCupOpen()} unread={unread} />
 
             {/* Leaderboard + Check a wallet */}
             <CupLeaderboardClient
                 rows={leaderboardRows}
                 winnerWallet={winner?.wallet ?? null}
                 finalized={Boolean(finalResult)}
+                unread={unread}
             />
-
-            {/* Check it yourself */}
-            <section
-                aria-labelledby="cup-verify-heading"
-                className="space-y-3 rounded-xl border border-border bg-card-background p-6"
-            >
-                <h2 id="cup-verify-heading" className="text-lg font-semibold text-foreground">
-                    Check it yourself
-                </h2>
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                    The final count comes from a script anyone can run against the chain. It reads
-                    the same rules and should match this page to the mutez.
-                </p>
-                <CopyCommandButton
-                    command={`node scripts/genuary-cup.mjs${NETWORK === "mainnet" ? "" : ` --network ${NETWORK}`}`}
-                />
-                <p className="text-xs text-muted-foreground">
-                    The full counting method is in the{" "}
-                    <Link
-                        href="/docs/genuary-cup"
-                        className="font-medium text-foreground underline underline-offset-4 hover:text-genuary"
-                    >
-                        Collector&apos;s Cup counting method
-                    </Link>
-                    .
-                </p>
-            </section>
 
             {/* Payout and safety */}
             <section

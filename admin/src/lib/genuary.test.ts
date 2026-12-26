@@ -59,7 +59,6 @@ import {
     getAllForfeits,
     getAllFreeEntries,
     getAllPayouts,
-    getAllPicks,
     getAllPrompts,
     getEffectiveIneligibleEntries,
     getEffectiveIneligibleSet,

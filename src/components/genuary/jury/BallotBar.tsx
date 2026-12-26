@@ -12,7 +12,7 @@ import { SORTS, type View } from "@/lib/genuary-jury-list";
 import { FOCUS } from "./style";
 import type { Filter } from "./useBallotView";
 
-const CONTROL = `inline-flex min-h-[44px] items-center gap-2 rounded-md border border-muted-foreground/60 bg-background px-3 text-sm font-medium text-foreground transition-colors hover:border-foreground ${FOCUS}`;
+const CONTROL = `inline-flex min-h-[44px] items-center gap-2 rounded-md border border-muted-foreground bg-background px-3 text-sm font-medium text-foreground transition-colors hover:border-foreground ${FOCUS}`;
 
 /** Search, filters and sort, the same on every ballot. On a phone all but the search folds away. */
 export function BallotBar({
@@ -46,10 +46,10 @@ export function BallotBar({
                         value={view.query}
                         onChange={(e) => onChange({ query: e.target.value })}
                         aria-label="Search by title, artist or theme"
-                        placeholder="Search by title, artist or theme"
+                        placeholder="Title, artist or theme"
                         autoComplete="off"
                         spellCheck={false}
-                        className={`min-h-[44px] w-full rounded-md border border-muted-foreground/60 bg-background pl-9 pr-11 text-base text-foreground placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden ${FOCUS}`}
+                        className={`min-h-[44px] w-full rounded-md border border-muted-foreground bg-background pl-9 pr-11 text-base text-foreground placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden ${FOCUS}`}
                     />
                     {view.query && (
                         <button
@@ -118,7 +118,7 @@ export function BallotBar({
                         className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors ${FOCUS} ${
                             view.filter === f.id
                                 ? "border-foreground bg-foreground text-background"
-                                : "border-muted-foreground/60 text-foreground hover:border-foreground"
+                                : "border-muted-foreground text-foreground hover:border-foreground"
                         }`}
                     >
                         {f.label} <span className="tabular-nums opacity-80">{f.count}</span>

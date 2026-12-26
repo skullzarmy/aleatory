@@ -14,11 +14,13 @@ type Payouts = Awaited<ReturnType<typeof getAllPayouts>>;
 /** What the jury chose, and when it says so for the awards still to come. */
 export function JuryPicks({
     awards,
+    nowMs,
     picks,
     payouts,
     entryByAddress,
 }: {
     awards: readonly GenuaryAwardSchedule[];
+    nowMs: number;
     picks: Picks;
     payouts: Payouts;
     entryByAddress: ReadonlyMap<string, GenuaryChainEntry>;
@@ -50,14 +52,17 @@ export function JuryPicks({
             )}
             {waiting.length > 0 && (
                 <ul className="mt-4 md:grid md:grid-cols-5 md:gap-4">
-                    {waiting.map(({ id, label, announceDateLabel }) => (
+                    {waiting.map(({ id, label, announceDateLabel, votingEndIso }) => (
                         <li
                             key={id}
                             className="flex items-baseline justify-between gap-4 border-t border-border py-3 last:border-b md:block md:rounded-xl md:border md:bg-card-background md:px-4"
                         >
                             <h4 className="text-sm font-semibold text-genuary">{label}</h4>
                             <p className="text-sm text-muted-foreground md:mt-0.5">
-                                Announced {announceDateLabel}
+                                {/* Voting closes at 00:00 UTC on the day the pick is announced. */}
+                                {nowMs < Date.parse(votingEndIso)
+                                    ? `Pick announced ${announceDateLabel}`
+                                    : "Pick coming soon"}
                             </p>
                         </li>
                     ))}
@@ -109,6 +114,11 @@ function Pick({
             </div>
 
             <div className="mt-4 space-y-3">
+                {winners.length > 1 && (
+                    <p className="text-base font-semibold text-foreground">
+                        It&apos;s a tie! They split the prize.
+                    </p>
+                )}
                 {winners.length > 0 && (
                     <ul className={`grid gap-3 ${winners.length > 1 ? "grid-cols-2" : ""}`}>
                         {winners.map(({ generator, wallet }) => {
@@ -128,8 +138,16 @@ function Pick({
                                             {entry?.name ?? shortAddress(generator)}
                                         </Link>
                                     )}
-                                    <div className="text-sm text-muted-foreground">
-                                        <AccountLink address={wallet} withAvatar />
+                                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                                        {(entry?.creators.length ? entry.creators : [wallet]).map(
+                                            (artist) => (
+                                                <AccountLink
+                                                    key={artist}
+                                                    address={artist}
+                                                    withAvatar
+                                                />
+                                            ),
+                                        )}
                                     </div>
                                 </li>
                             );

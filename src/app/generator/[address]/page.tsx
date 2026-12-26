@@ -19,7 +19,7 @@ import { unconfirmedCount } from "@/lib/collab";
 import { CollektGalleryModal } from "@/components/gallery/CollektGalleryModal";
 import { GenuaryEntryNote } from "@/components/genuary/GenuaryEntryBadge";
 import { getCachedGenuaryEntriesNonBlocking } from "@/lib/genuary-chain";
-import { openEntry } from "@/lib/genuary-cup-visibility";
+import { isCupOpen, openEntry } from "@/lib/genuary-cup-visibility";
 import {
     getGenuaryNow,
     getRevealedPrompts,
@@ -195,7 +195,9 @@ export default async function GeneratorPage({ params }: { params: Params }) {
                             {shortAddress(generator.address)}
                         </a>
                     </div>
-                    {genuaryEntry && <GenuaryEntryNote day={genuaryEntry.day} />}
+                    {genuaryEntry && (
+                        <GenuaryEntryNote day={genuaryEntry.day} cupOpen={isCupOpen()} />
+                    )}
                 </header>
 
                 <MintView
