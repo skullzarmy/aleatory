@@ -1,8 +1,8 @@
 import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
+import { callerTurn } from "@/lib/caller-turn";
 import { checkCard, isNews, readStampCard, stampMint } from "@/lib/genuary-stamp-card";
 import { stampCardTag, stampProgress } from "@/lib/genuary-stamp-progress";
-import { claimTurn, getGenuaryStorePrefix } from "@/lib/genuary-store";
 import { isAddress } from "@/lib/tzkt";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +33,9 @@ export async function GET(request: Request) {
 /** Seconds between two checks from one address. */
 const CHECK_GAP = 3;
 
+const wait = (headers: HeadersInit) =>
+    NextResponse.json({ error: "One check at a time." }, { status: 429, headers });
+
 const drawAgain = (tag: string) => revalidateTag(tag, { expire: 0 });
 
 /**
@@ -40,12 +43,7 @@ const drawAgain = (tag: string) => revalidateTag(tag, { expire: 0 });
  * or collected something, and clears the pages the CDN drew without them.
  */
 async function check(request: Request, wallet: string, headers: HeadersInit) {
-    // Netlify sets this one itself, so a caller cannot pick its own.
-    const caller = request.headers.get("x-nf-client-connection-ip");
-    const turn = `${getGenuaryStorePrefix()}stamps:check:${caller}`;
-    if (caller && !(await claimTurn(turn, CHECK_GAP))) {
-        return NextResponse.json({ error: "One check at a time." }, { status: 429, headers });
-    }
+    if (!(await callerTurn(request, "stamps:check", CHECK_GAP))) return wait(headers);
     const news = await checkCard(wallet);
     for (const { generator, day } of news.published) {
         if (day !== null && (await isNews(generator))) drawAgain("genuary");
@@ -91,6 +89,7 @@ export async function POST(request: Request) {
         );
     }
     try {
+        if (!(await callerTurn(request, "stamps:mint", CHECK_GAP))) return wait(headers);
         const minted = await stampMint(generator, token);
         if (minted?.earned && (await isNews(`${minted.wallet}:${generator}`))) {
             drawAgain(stampCardTag(minted.wallet));

@@ -26,6 +26,7 @@ import {
     claimTurn,
     getGenuaryStorePrefix,
     getGenuaryWindowStartIso,
+    hashExists,
     hgetAll,
     hsetFields,
     hsetMissing,
@@ -159,6 +160,13 @@ export async function foldCollects(
             await hsetFields(marksKey, Object.fromEntries(chunk.map((g) => [g, toLevel])));
         }
     }
+}
+
+/** Whether the record has read any generator yet. */
+export async function recordStarted(
+    windowStartIso: string = getGenuaryWindowStartIso(),
+): Promise<boolean> {
+    return hashExists(keyOf(windowStartIso, "read-to"));
 }
 
 /** The block every one of `generators` has been read up to, or null when one has not been read. */

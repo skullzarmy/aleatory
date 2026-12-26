@@ -1,9 +1,16 @@
 import { NextResponse } from "next/server";
+import { callerTurn } from "@/lib/caller-turn";
 import { previewCupMint, settledCupMint } from "@/lib/genuary-cup-mint";
 import { isCupVisible } from "@/lib/genuary-cup-visibility";
 import { isAddress } from "@/lib/tzkt";
 
 export const dynamic = "force-dynamic";
+
+/** Seconds between two looks from one address: at a mint to come, and at one that landed. */
+const PREVIEW_GAP = 1;
+const SETTLED_GAP = 3;
+
+const NO_STORE = { "Cache-Control": "no-store" };
 
 /**
  * What a mint does to a collector's place in the Collector's Cup:
@@ -25,9 +32,22 @@ export async function GET(request: Request) {
     ) {
         return NextResponse.json({ error: "Invalid request" }, { status: 400 });
     }
-    const effect = await (token === null
-        ? previewCupMint(generator, wallet)
-        : settledCupMint(generator, token)
+    const mayLook = await (token === null
+        ? callerTurn(request, "cup:preview", PREVIEW_GAP)
+        : callerTurn(request, "cup:mint", SETTLED_GAP)
     ).catch(() => null);
-    return NextResponse.json({ effect }, { headers: { "Cache-Control": "no-store" } });
+    if (mayLook === false) {
+        return NextResponse.json(
+            { error: "One look at a time." },
+            { status: 429, headers: NO_STORE },
+        );
+    }
+    // Null when the store is out of reach, and the count with it.
+    const effect = !mayLook
+        ? null
+        : await (token === null
+              ? previewCupMint(generator, wallet)
+              : settledCupMint(generator, token)
+          ).catch(() => null);
+    return NextResponse.json({ effect }, { headers: NO_STORE });
 }

@@ -5,12 +5,14 @@ import { fetchCutoffBlock, fetchGenuaryEntries, fetchPublished, noteEntry } from
 import { fetchMintTransaction, FINALITY } from "./genuary-cup-chain";
 import { genuaryEntryDayCore } from "./genuary-draw-core.mjs";
 import {
+    type Collect,
     foldCollects,
     foldIsDue,
     latestCollects,
     newestCollects,
     noteCollect,
     recordedThrough,
+    recordStarted,
     walletCollects,
 } from "./genuary-stamp-ledger";
 import { type CardNews, type MintedStamp, stampProgress } from "./genuary-stamp-progress";
@@ -51,11 +53,18 @@ export async function readStampCard(wallet: string): Promise<{
 }> {
     foldAfterResponse();
     const windowStartIso = getGenuaryWindowStartIso();
-    const [snapshot, results, collects] = await Promise.all([
+    const [snapshot, results, collects, started] = await Promise.all([
         fetchGenuaryEntries({ noted: true }),
         safePublicRead("stamps:results", () => getAllDrawResults(), {}),
-        safePublicRead(`stamps:${wallet}`, () => latestCollects(wallet, windowStartIso), {}),
+        safePublicRead<Record<string, Collect> | null>(
+            `stamps:${wallet}`,
+            () => latestCollects(wallet, windowStartIso),
+            null,
+        ),
+        safePublicRead("stamps:started", () => recordStarted(windowStartIso), false),
     ]);
+    // A card with none of its collects on it reads as a card nobody filled.
+    if (!collects.data) throw new Error("the record of collects is out of reach");
     const maxDay = revealedThroughDay(getGenuaryNow());
     return {
         card: stampCard({
@@ -65,7 +74,12 @@ export async function readStampCard(wallet: string): Promise<{
             emailedDays: drawEntrantDays(wallet, results.data),
             collects: collects.data,
         }),
-        degraded: Boolean(snapshot.partial) || results.degraded || collects.degraded,
+        // Before its first read the record is empty, which says nothing of the wallet.
+        degraded:
+            Boolean(snapshot.partial) ||
+            results.degraded ||
+            collects.degraded ||
+            (!started.data && snapshot.entries.length > 0),
     };
 }
 

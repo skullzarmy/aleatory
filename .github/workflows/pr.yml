@@ -32,6 +32,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            admin/package-lock.json
 
       - run: npm ci
 
@@ -66,6 +69,19 @@ jobs:
 
       - name: Bundle budget
         run: npm run check:bundle
+
+      # The console is an app of its own, with its own lockfile. Its suite reads
+      # the shadownet contracts' types through this router.
+      - name: Admin console
+        working-directory: admin
+        env:
+          NEXT_PUBLIC_TEZOS_NETWORK: shadownet
+          NEXT_PUBLIC_ROUTER_ADDRESS: KT1LWD8kiuyVzkSUAHKVovw6ymsjHcKykADc
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm test
+          npm run build
 
   bridge-a11y:
     runs-on: ubuntu-latest

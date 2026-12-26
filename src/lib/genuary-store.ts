@@ -566,6 +566,20 @@ export async function hgetAll(key: string): Promise<Record<string, unknown>> {
     return out;
 }
 
+/** Whether anything has been saved under `key`. */
+export async function hashExists(key: string): Promise<boolean> {
+    await ensureMigrated();
+    const redis = getActiveRedis();
+    if (redis) {
+        try {
+            return (await redis.exists(key)) === 1;
+        } catch (err) {
+            wrapRedisError("EXISTS", key, err);
+        }
+    }
+    return (memHashes.get(key)?.size ?? 0) > 0;
+}
+
 export async function hgetField(key: string, field: string): Promise<unknown> {
     await ensureMigrated();
     const redis = getActiveRedis();
@@ -1062,17 +1076,6 @@ export async function mutateSaves(
         }
     }
     throw new StoreUnavailableError(STORE_UNAVAILABLE_MESSAGE);
-}
-
-export async function getAllForfeits(): Promise<Record<number, StoredForfeit>> {
-    const raw = await hgetAll(GENUARY_STORE_KEYS.forfeits);
-    const out: Record<number, StoredForfeit> = {};
-    for (const [k, v] of Object.entries(raw)) {
-        const day = parseDayKey(k);
-        const parsed = day ? parseForfeit(day, v) : null;
-        if (day && parsed) out[day] = parsed;
-    }
-    return out;
 }
 
 export async function getAllPicks(): Promise<Partial<Record<GenuaryAwardId, StoredPick>>> {
@@ -1858,74 +1861,6 @@ export async function getCupIneligibleAdditions(): Promise<Record<string, Stored
     return out;
 }
 
-export async function addCupIneligibleWallet(
-    address: string,
-    reason: string,
-    addedAtIso?: string,
-): Promise<void> {
-    if (!isTezosWalletAddress(address)) throw new Error("Invalid Tezos wallet address");
-    const cleanReason = reason.trim();
-    const ts = addedAtIso ?? getGenuaryNow().toISOString();
-    const existing = (await getCupIneligibleAdditions())[address];
-    const prior = existing?.periods ? [...existing.periods] : [];
-    const last = prior[prior.length - 1];
-    let periods: ExclusionPeriod[];
-    if (last && !last.removedAt) {
-        periods = [...prior.slice(0, -1), { ...last, reason: cleanReason }];
-    } else {
-        periods = [...prior, { addedAt: ts, reason: cleanReason }];
-    }
-    const latest = periods[periods.length - 1];
-    await hsetField(GENUARY_STORE_KEYS.cupIneligible, address, {
-        reason: latest.reason ?? cleanReason,
-        addedAt: latest.addedAt,
-        periods,
-    });
-}
-
-export async function removeCupIneligibleWallet(
-    address: string,
-    removedReason = "Removed",
-    removedAtIso?: string,
-): Promise<void> {
-    const existing = (await getCupIneligibleAdditions())[address];
-    if (!existing) return;
-    const ts = removedAtIso ?? getGenuaryNow().toISOString();
-    const cleanRemovedReason = removedReason.trim() || "Removed";
-    const prior = existing.periods
-        ? [...existing.periods]
-        : [
-              {
-                  addedAt: existing.addedAt,
-                  reason: existing.reason,
-                  ...(existing.removedAt ? { removedAt: existing.removedAt } : {}),
-                  ...(existing.removedReason ? { removedReason: existing.removedReason } : {}),
-              },
-          ];
-    let closedIdx = -1;
-    for (let i = prior.length - 1; i >= 0; i--) {
-        if (!prior[i].removedAt) {
-            closedIdx = i;
-            break;
-        }
-    }
-    if (closedIdx >= 0) {
-        prior[closedIdx] = {
-            ...prior[closedIdx],
-            removedAt: ts,
-            removedReason: cleanRemovedReason,
-        };
-    }
-    const latest = prior[prior.length - 1];
-    await hsetField(GENUARY_STORE_KEYS.cupIneligible, address, {
-        reason: latest?.reason ?? existing.reason,
-        addedAt: latest?.addedAt ?? existing.addedAt,
-        removedAt: latest?.removedAt ?? ts,
-        removedReason: latest?.removedReason ?? cleanRemovedReason,
-        periods: prior,
-    });
-}
-
 export async function getCupLinks(): Promise<Record<string, StoredCupLink>> {
     const raw = await hgetAll(GENUARY_STORE_KEYS.cupLinks);
     const out: Record<string, StoredCupLink> = {};
@@ -1949,24 +1884,6 @@ export async function getCupLinks(): Promise<Record<string, StoredCupLink>> {
         };
     }
     return out;
-}
-
-export async function addCupLink(
-    walletA: string,
-    walletB: string,
-    reason: string,
-    addedAtIso?: string,
-): Promise<StoredCupLink> {
-    const pairKey = canonicalWalletPairKey(walletA, walletB);
-    const [a, b] = pairKey.split("|");
-    const entry: StoredCupLink = {
-        walletA: a,
-        walletB: b,
-        reason: reason.trim(),
-        addedAt: addedAtIso ?? getGenuaryNow().toISOString(),
-    };
-    await hsetField(GENUARY_STORE_KEYS.cupLinks, pairKey, entry);
-    return entry;
 }
 
 export async function getCupDisqualifications(): Promise<
@@ -2027,10 +1944,6 @@ export async function getCupFinalResult(): Promise<StoredCupFinalResult | null> 
     const raw = await hgetField(GENUARY_STORE_KEYS.cupResult, "final");
     if (!isRecord(raw) || raw.finalized !== true || !Array.isArray(raw.standings)) return null;
     return raw as unknown as StoredCupFinalResult;
-}
-
-export async function deleteCupFinalResult(): Promise<void> {
-    await hdelField(GENUARY_STORE_KEYS.cupResult, "final");
 }
 
 /**

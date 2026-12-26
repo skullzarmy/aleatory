@@ -426,6 +426,58 @@ async function main() {
         assert.equal((await post({}, "3.3.3.3")).status, 400);
     });
 
+    await test("a look at a mint takes turns by caller too", async () => {
+        fresh();
+        const [stamps, cup] = await Promise.all([
+            import("../app/api/genuary/stamps/route"),
+            import("../app/api/genuary/cup/mint/route"),
+        ]);
+        const generator = generatorOf(1);
+        const from = (ip: string) => ({ "x-nf-client-connection-ip": ip });
+        const stamp = (token: string, ip: string) =>
+            stamps.POST(
+                new Request("https://aleatory.art/api/genuary/stamps", {
+                    method: "POST",
+                    headers: from(ip),
+                    body: JSON.stringify({ generator, token }),
+                }),
+            );
+        const look = (query: string, ip: string) =>
+            cup.GET(
+                new Request(
+                    `https://aleatory.art/api/genuary/cup/mint?generator=${generator}&${query}`,
+                    { headers: from(ip) },
+                ),
+            );
+        const statuses = async (asks: Promise<Response>[]) =>
+            (await Promise.all(asks)).map((r) => r.status);
+        assert.deepEqual(
+            await statuses([
+                stamp("901", "1.1.1.1"),
+                stamp("902", "1.1.1.1"),
+                stamp("903", "2.2.2.2"),
+            ]),
+            [200, 429, 200],
+        );
+        assert.deepEqual(
+            await statuses([
+                look("token=901", "1.1.1.1"),
+                look("token=902", "1.1.1.1"),
+                look(`wallet=${BOB}`, "1.1.1.1"),
+                look(`wallet=${ALICE}`, "1.1.1.1"),
+                look("token=901", "2.2.2.2"),
+            ]),
+            [200, 429, 200, 429, 200],
+        );
+    });
+
+    await test("a card says it is behind until the record has been read once", async () => {
+        fresh();
+        assert.equal((await site.readStampCard(ALICE)).degraded, true);
+        await site.foldCollects();
+        assert.equal((await site.readStampCard(ALICE)).degraded, false);
+    });
+
     await test("claiming opens as the event ends, and only with a contract", async () => {
         fresh();
         assert.deepEqual(await site.pressClaim(ALICE), { state: "closed" });
