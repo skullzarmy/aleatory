@@ -11,7 +11,6 @@ import type {
     StoredCupDisqualification,
     StoredCupExclusion,
     StoredCupFinalResult,
-    StoredCupLink,
     StoredDayFreeEntries,
     StoredForfeit,
     StoredIneligibleEntry,
@@ -35,13 +34,6 @@ export interface AwardWithStatus extends GenuaryAwardSchedule {
     readonly votingClosed: boolean;
 }
 
-export interface DrawComparison {
-    readonly frozen: FrozenDrawResult;
-    readonly live: FrozenDrawResult | null;
-    readonly matches: boolean;
-    readonly diffs: string[];
-}
-
 export interface CupConsoleState {
     readonly live: CupCountResult | null;
     readonly finalResult: StoredCupFinalResult | null;
@@ -49,7 +41,6 @@ export interface CupConsoleState {
         | { readonly settled: true; readonly seedBlock: DrawSeedBlock; readonly headLevel: number }
         | { readonly settled: false; readonly reason: string };
     readonly ineligible: Record<string, StoredIneligibleEntry>;
-    readonly links: Record<string, StoredCupLink>;
     readonly disqualified: Record<string, StoredCupDisqualification>;
     readonly excluded: Record<string, StoredCupExclusion>;
     readonly payoutReadiness: CupPayoutReadiness;
@@ -58,7 +49,7 @@ export interface CupConsoleState {
 export interface GenuaryConsoleState {
     readonly session: {
         readonly address: string;
-        readonly role: "admin" | "juror";
+        readonly role: "admin";
         readonly exp: number;
     };
     readonly nowIso: string;
@@ -73,14 +64,16 @@ export interface GenuaryConsoleState {
     readonly nextAction?: string;
     readonly awards: AwardWithStatus[];
     readonly entries: AdminGenuaryEntry[];
-    readonly myBallots?: Partial<Record<GenuaryAwardId, StoredBallot>>;
     readonly prompts?: Record<number, StoredPrompt>;
     readonly themesPublished?: boolean;
     readonly freeEntries?: Record<number, StoredDayFreeEntries>;
     readonly results?: Record<number, FrozenDrawResult>;
     readonly forfeits?: Record<number, StoredForfeit>;
-    readonly drawComparisons?: Record<number, DrawComparison>;
     readonly ballots?: Partial<Record<GenuaryAwardId, Record<string, StoredBallot>>>;
+    /** Who has voted, for every award. What they said is in `ballots`, once it is not sealed. */
+    readonly voted?: Partial<Record<GenuaryAwardId, string[]>>;
+    /** Awards whose votes wait for the console's own juror, or for voting to close. */
+    readonly sealed?: GenuaryAwardId[];
     readonly ballotVerifications?: Partial<Record<GenuaryAwardId, Record<string, boolean>>>;
     readonly tallies?: Partial<Record<GenuaryAwardId, JuryTallyResult>>;
     readonly picks?: Partial<Record<GenuaryAwardId, StoredPick>>;

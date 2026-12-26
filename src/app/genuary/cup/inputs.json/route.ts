@@ -18,7 +18,6 @@ export async function GET() {
             blocklist: [],
             genuaryIneligible: [],
             cupIneligible: [],
-            links: [],
             disqualified: [],
             excluded: [],
         },

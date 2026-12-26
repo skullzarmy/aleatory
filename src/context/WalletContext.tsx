@@ -11,6 +11,7 @@ import {
 } from "react";
 import type { DAppClient } from "@tezos-x/octez.connect-sdk";
 import { BRAND, NETWORK, rpcUrl } from "@/lib/config";
+import { messageBytes } from "@/lib/signed-message";
 
 /**
  * Wallet connection, on Tezos X Connect. The SDK is around two megabytes, so it
@@ -178,6 +179,42 @@ async function resetClient(c: DAppClient): Promise<void> {
     clientPromise = null;
 }
 
+/** Asks the wallet for what the site uses: sending operations, and signing a message. */
+async function askPermissions(c: DAppClient) {
+    const { PermissionScope } = await loadSDK();
+    allowAccountChange = true;
+    try {
+        await c.requestPermissions({
+            scopes: [PermissionScope.OPERATION_REQUEST, PermissionScope.SIGN],
+        });
+        return await c.getActiveAccount();
+    } finally {
+        allowAccountChange = false;
+    }
+}
+
+/** A message, signed. It costs nothing and sends nothing to the chain. */
+export interface SignedMessage {
+    readonly address: string;
+    readonly publicKey: string;
+    readonly signature: string;
+}
+
+async function signMessage(message: string): Promise<SignedMessage> {
+    const [{ PermissionScope, SigningType }, c] = await Promise.all([loadSDK(), getClient()]);
+    let account = await c.getActiveAccount();
+    // A session from before the site asked to sign messages has to be asked once.
+    if (!account?.scopes.includes(PermissionScope.SIGN)) account = await askPermissions(c);
+    if (!account?.publicKey) throw new Error("This wallet did not share its public key.");
+    const { address, publicKey } = account;
+    const { signature } = await c.requestSignPayload({
+        signingType: SigningType.MICHELINE,
+        payload: messageBytes(message),
+        sourceAddress: address,
+    });
+    return { address, publicKey, signature };
+}
+
 interface WalletState {
     address: string | null;
     connecting: boolean;
@@ -188,6 +225,7 @@ interface WalletState {
     disconnect: () => Promise<void>;
     /** The connected client, for sending operations. */
     getClient: () => Promise<DAppClient>;
+    signMessage: (message: string) => Promise<SignedMessage>;
 }
 
 /**
@@ -310,19 +348,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
                 await resetClient(c);
                 active = await getClient();
             }
-            allowAccountChange = true;
-            try {
-                const sdk = await loadSDK();
-                await active.requestPermissions({
-                    scopes: [sdk.PermissionScope.OPERATION_REQUEST],
-                });
-                const account = await active.getActiveAccount();
-                const next = account && matchesNetwork(account) ? account.address : null;
-                pinnedAddress = next;
-                setAddress(next);
-            } finally {
-                allowAccountChange = false;
-            }
+            const account = await askPermissions(active);
+            const next = account && matchesNetwork(account) ? account.address : null;
+            pinnedAddress = next;
+            setAddress(next);
         } catch (e) {
             setError(e instanceof Error ? e.message : "Could not connect");
         } finally {
@@ -346,7 +375,16 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     }, []);
 
     const value = useMemo<WalletState>(
-        () => ({ address, connecting, restoring, error, connect, disconnect, getClient }),
+        () => ({
+            address,
+            connecting,
+            restoring,
+            error,
+            connect,
+            disconnect,
+            getClient,
+            signMessage,
+        }),
         [address, connecting, restoring, error, connect, disconnect],
     );
 

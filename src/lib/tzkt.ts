@@ -1,6 +1,12 @@
 /** TzKT client. Everything the site shows comes through here. */
 import RateKeeper from "rate-keeper";
 import { tzktApi } from "./config";
+import {
+    creatorsOf,
+    DOCUMENTS_AT_ONCE,
+    readDocuments,
+    type TzktGet,
+} from "./genuary-entry-read.mjs";
 import { bytesToString } from "@/utils/ipfs";
 import { cleanTags } from "@provider/metadata";
 
@@ -141,6 +147,17 @@ export async function indexerFetch(url: string, init: RequestInit = {}): Promise
 }
 
 /**
+ * One path's answer. Null when TzKT answers that there is nothing there, and
+ * throws when it does not answer.
+ */
+export const indexerJson: TzktGet = async <T>(path: string) => {
+    const res = await indexerFetch(`${tzktApi()}${path}`, { cache: "no-store" });
+    if (res.status === 204 || res.status === 404) return null;
+    if (!res.ok) throw new Error(`TzKT ${res.status} on ${path.split("?")[0]}`);
+    return (await res.json()) as T;
+};
+
+/**
  * In-memory fallback cache for indexer responses.
  *
  * When an indexer query fails or times out after all retries, the last successful
@@ -185,6 +202,18 @@ async function get<T>(path: string, params: Record<string, string | number> = {}
             return cached.data as T;
         }
         throw err;
+    }
+}
+
+const ROWS_PAGE_SIZE = 1000;
+
+/** Every row a query has, a page at a time. */
+async function getAll<T>(path: string, params: Record<string, string | number>): Promise<T[]> {
+    const out: T[] = [];
+    for (;;) {
+        const page = await get<T[]>(path, { ...params, limit: ROWS_PAGE_SIZE, offset: out.length });
+        out.push(...page);
+        if (page.length < ROWS_PAGE_SIZE) return out;
     }
 }
 
@@ -234,24 +263,66 @@ export async function fetchGeneratorsWithStorage(
     }
 }
 
-/** A known set of generators, by address, batched to stay under TzKT's row limit. */
+/**
+ * Addresses one request names. A request line has room for about two hundred,
+ * and past that the indexer refuses the whole request.
+ */
 const CONTRACTS_IN_BATCH = 100;
-export async function fetchContractsByAddress(addresses: string[]): Promise<TzktContract[]> {
-    if (addresses.length === 0) return [];
+
+/** `read` over a list of addresses of any length, as many to a request as one takes. */
+async function inBatches<T>(
+    addresses: readonly string[],
+    read: (batch: string[]) => Promise<T>,
+    size = CONTRACTS_IN_BATCH,
+): Promise<T[]> {
     const batches: string[][] = [];
-    for (let i = 0; i < addresses.length; i += CONTRACTS_IN_BATCH) {
-        batches.push(addresses.slice(i, i + CONTRACTS_IN_BATCH));
-    }
-    const pages = await Promise.all(
-        batches.map((batch) =>
-            get<TzktContract[]>("/v1/contracts", {
-                "address.in": batch.join(","),
-                limit: CONTRACTS_IN_BATCH,
-                select: "address,alias,firstActivityTime,lastActivityTime,tokensCount",
-            }).catch(() => []),
-        ),
+    for (let i = 0; i < addresses.length; i += size) batches.push(addresses.slice(i, i + size));
+    return Promise.all(batches.map(read));
+}
+
+/** A known set of generators, by address. */
+export async function fetchContractsByAddress(addresses: string[]): Promise<TzktContract[]> {
+    const pages = await inBatches(addresses, (batch) =>
+        get<TzktContract[]>("/v1/contracts", {
+            "address.in": batch.join(","),
+            limit: CONTRACTS_IN_BATCH,
+            select: "address,alias,firstActivityTime,lastActivityTime,tokensCount",
+        }).catch(() => []),
     );
     return pages.flat();
+}
+
+/**
+ * The fields of storage at `paths` for many generators, a hundred to a request.
+ * TzKT reads a path in bulk only with `includeStorage`, and answers null for one
+ * a contract does not have. A generator it did not answer for is left out, and
+ * the caller asks for that one by itself.
+ */
+async function storageFields(
+    addresses: readonly string[],
+    ...paths: string[]
+): Promise<Map<string, unknown[]>> {
+    const out = new Map<string, unknown[]>();
+    if (addresses.length < 2) return out;
+    const names = paths.map((_, i) => `f${i}`);
+    const pages = await inBatches(addresses, (batch) =>
+        getLive<Record<string, unknown>[]>("/v1/contracts", {
+            "address.in": batch.join(","),
+            includeStorage: "true",
+            limit: CONTRACTS_IN_BATCH,
+            select: ["address", ...paths.map((path, i) => `storage.${path} as ${names[i]}`)].join(
+                ",",
+            ),
+        }).catch(() => []),
+    );
+    for (const row of pages.flat()) {
+        if (typeof row.address === "string")
+            out.set(
+                row.address,
+                names.map((n) => row[n] ?? null),
+            );
+    }
+    return out;
 }
 
 /**
@@ -273,28 +344,26 @@ export async function fetchEditionSizes(
     if (factories.length === 0) return sizes;
 
     const [deployed, reduced] = await Promise.all([
-        get<{ "payload.address"?: string; "payload.edition_size"?: string }[]>(
+        getAll<{ "payload.address"?: string; "payload.edition_size"?: string }>(
             "/v1/contracts/events",
             {
                 "contract.in": factories.join(","),
                 tag: "deploy",
                 "sort.asc": "id",
-                limit: 1000,
                 select: "payload.address,payload.edition_size",
             },
         ).catch(() => []),
-        generators.length === 0
-            ? Promise.resolve([])
-            : get<{ contract?: { address?: string }; "payload.edition_size"?: string }[]>(
-                  "/v1/contracts/events",
-                  {
-                      "contract.in": generators.join(","),
-                      tag: "set_edition_size",
-                      "sort.asc": "id",
-                      limit: 1000,
-                      select: "contract,payload.edition_size",
-                  },
-              ).catch(() => []),
+        inBatches(generators, (batch) =>
+            getAll<{ contract?: { address?: string }; "payload.edition_size"?: string }>(
+                "/v1/contracts/events",
+                {
+                    "contract.in": batch.join(","),
+                    tag: "set_edition_size",
+                    "sort.asc": "id",
+                    select: "contract,payload.edition_size",
+                },
+            ).catch(() => []),
+        ),
     ]);
 
     for (const row of deployed) {
@@ -302,7 +371,7 @@ export async function fetchEditionSizes(
         if (address) sizes.set(address, Number(row["payload.edition_size"] ?? 0));
     }
     // Ascending, so a later reduction overwrites an earlier one.
-    for (const row of reduced) {
+    for (const row of reduced.flat()) {
         const address = row.contract?.address;
         if (address) sizes.set(address, Number(row["payload.edition_size"] ?? 0));
     }
@@ -315,12 +384,8 @@ export async function fetchEditionSizes(
  * Not an events read like `fetchEditionSizes` above: `deploy`'s payload never
  * carried `start_paused`, so there is no event bulk-listing the initial state,
  * and a generator that has never been toggled has no `set_paused` event to
- * read either. Confirmed live: `/v1/contracts?select=storage.sale.paused`
- * answers every row with `null` instead of erroring. TzKT cannot project a
- * nested storage path in bulk, the same limitation already noted above for
- * `creator`-side filtering. One narrow request per generator instead, same
- * shape as `fetchProviderGas`, bounded concurrency and short-lived caching so
- * a large collection does not fan out unbounded on every page render.
+ * read either. Read from storage, a hundred generators at a time, then one
+ * narrow request each for any that answer missed.
  */
 const PAUSED_CONCURRENCY = 8;
 const pausedCache = new Map<string, { paused: boolean; at: number }>();
@@ -339,6 +404,12 @@ export async function fetchPausedStates(generators: string[]): Promise<Map<strin
         }
     }
     if (queue.length === 0) return paused;
+    for (const [address, [p]] of await storageFields(queue, "sale.paused")) {
+        if (typeof p !== "boolean") continue;
+        pausedCache.set(address, { paused: p, at: now });
+        paused.set(address, p);
+        queue.splice(queue.indexOf(address), 1);
+    }
 
     async function worker() {
         for (;;) {
@@ -360,8 +431,7 @@ export async function fetchPausedStates(generators: string[]): Promise<Map<strin
 
 /**
  * Whether each generator has finished walking its code on chain. Same shape
- * as `fetchPausedStates`, same reason: `art.code_sealed` is a nested storage
- * path TzKT cannot project in bulk.
+ * as `fetchPausedStates`.
  */
 const sealedCache = new Map<string, { sealed: boolean; at: number }>();
 const SEALED_TTL_MS = 60_000;
@@ -382,6 +452,12 @@ export async function fetchSealedStates(generators: string[]): Promise<Map<strin
         }
     }
     if (queue.length === 0) return sealed;
+    for (const [address, [s]] of await storageFields(queue, "art.code_sealed")) {
+        if (typeof s !== "boolean") continue;
+        sealedCache.set(address, { sealed: s, at: now });
+        sealed.set(address, s);
+        queue.splice(queue.indexOf(address), 1);
+    }
 
     async function worker() {
         for (;;) {
@@ -421,6 +497,12 @@ export async function fetchPrices(generators: string[]): Promise<Map<string, str
         }
     }
     if (queue.length === 0) return prices;
+    for (const [address, [p]] of await storageFields(queue, "sale.price")) {
+        if (typeof p !== "string" && typeof p !== "number") continue;
+        priceCache.set(address, { price: String(p), at: now });
+        prices.set(address, String(p));
+        queue.splice(queue.indexOf(address), 1);
+    }
 
     async function worker() {
         for (;;) {
@@ -445,13 +527,8 @@ export async function fetchPrices(generators: string[]): Promise<Map<string, str
  * Who each generator credits: the collaborators who confirmed, or the one
  * administrator for a generator deployed before collaborations existed.
  *
- * Same shape as `fetchPausedStates` and the same reason: TzKT cannot project
- * a storage path in bulk, so this is one narrow request per generator. Cached
- * longer than paused, because confirming a collaboration is rare and toggling
- * sales isn't.
- *
- * `collab` is asked for first and `administrator` only when it is missing, so
- * a current generator costs one request and an older one costs two.
+ * Same shape as `fetchPausedStates`. A narrow request here is cached longer than
+ * paused, because confirming a collaboration is rare and toggling sales isn't.
  */
 /**
  * One small read, retried, with the answers that mean "nothing there" kept
@@ -498,39 +575,25 @@ async function narrow<T>(path: string, revalidate: number): Promise<T | null> {
     });
 }
 
-/**
- * Whoever holds the generator first, then everyone else alphabetically.
- *
- * Stable, so one generator reads the same way every time, and the head is
- * the person the work is attributed to rather than whichever address sorts
- * lowest. Anywhere with room for one name shows that one.
- *
- * The administrator is in `confirmed` from origination and cannot leave it,
- * so the only way they are missing here is a handover to somebody who has
- * not accepted; plain alphabetical is the honest answer then.
- */
-function orderCreators(confirmed: string[], admin: unknown): string[] {
-    const rest = [...confirmed].sort();
-    if (typeof admin !== "string" || !rest.includes(admin)) return rest;
-    return [admin, ...rest.filter((a) => a !== admin)];
-}
-
+/** A generator's creators from its raw storage, or undefined when it has neither field. */
 export function creatorsFromStorage(
     collab: { confirmed?: unknown } | null | undefined,
     admin: unknown,
 ): string[] | undefined {
-    const confirmed = Array.isArray(collab?.confirmed)
-        ? collab.confirmed.filter((a): a is string => typeof a === "string")
-        : [];
-    if (confirmed.length > 0) return orderCreators(confirmed, admin);
-    if (typeof admin === "string") return [admin];
-    return undefined;
+    const creators = creatorsOf({ confirmed: collab?.confirmed, administrator: admin });
+    return creators.length > 0 ? creators : undefined;
 }
 
 const ARTIST_CONCURRENCY = 8;
 export async function fetchCreators(generators: string[]): Promise<Map<string, string[]>> {
     const creators = new Map<string, string[]>();
-    const queue = [...generators];
+    const fields = await storageFields(generators, "collab.confirmed", "administrator");
+    for (const [address, [confirmed, admin]] of fields) {
+        // Every generator has an administrator, so without one the storage was not read.
+        const ordered = admin ? creatorsFromStorage({ confirmed }, admin) : undefined;
+        if (ordered) creators.set(address, ordered);
+    }
+    const queue = generators.filter((address) => !creators.has(address));
     // A path the contract does not have answers 204 with an empty body, and
     // `res.ok` is true for a 204, so `json()` on it throws. That is the normal
     // case here, not an error: every generator deployed before collaborations
@@ -633,13 +696,49 @@ export async function fetchRecentTokens(
     limit = 48,
     offset = 0,
 ): Promise<TzktToken[]> {
+    return pageOf(generators, { limit, offset }, byNewest, (batch, page) =>
+        get<TzktToken[]>("/v1/tokens", {
+            "contract.in": batch.join(","),
+            "sort.desc": "firstTime",
+            ...page,
+        }),
+    );
+}
+
+/** Every token of a set of generators, newest first. */
+export async function fetchAllTokens(generators: string[]): Promise<TzktToken[]> {
+    const pages = await inBatches(generators, (batch) =>
+        getAll<TzktToken>("/v1/tokens", {
+            "contract.in": batch.join(","),
+            "sort.desc": "firstTime",
+        }),
+    );
+    return pages.length > 1 ? pages.flat().sort(byNewest) : pages.flat();
+}
+
+const byNewest = (a: TzktToken, b: TzktToken) =>
+    (b.firstTime ?? "").localeCompare(a.firstTime ?? "");
+
+/**
+ * One page of rows in `order` across any number of generators. Past one batch,
+ * each is asked for everything up to the page's end and the page is cut from
+ * the lot, since a row's place in its batch says nothing of its place in all.
+ */
+async function pageOf<T>(
+    generators: string[],
+    { limit, offset }: { limit: number; offset: number },
+    order: (a: T, b: T) => number,
+    read: (batch: string[], page: { limit: number; offset: number }) => Promise<T[]>,
+): Promise<T[]> {
     if (generators.length === 0) return [];
-    return get<TzktToken[]>("/v1/tokens", {
-        "contract.in": generators.join(","),
-        "sort.desc": "firstTime",
-        limit,
-        offset,
-    });
+    if (generators.length <= CONTRACTS_IN_BATCH) return read(generators, { limit, offset });
+    const pages = await inBatches(generators, (batch) =>
+        read(batch, { limit: offset + limit, offset: 0 }),
+    );
+    return pages
+        .flat()
+        .sort(order)
+        .slice(offset, offset + limit);
 }
 
 /**
@@ -654,11 +753,14 @@ export async function fetchTokensIn(
     tokenIds: string[],
 ): Promise<TzktToken[]> {
     if (generators.length === 0 || tokenIds.length === 0) return [];
-    return get<TzktToken[]>("/v1/tokens", {
-        "contract.in": generators.join(","),
-        "tokenId.in": tokenIds.join(","),
-        limit: Math.min(generators.length * tokenIds.length, 1000),
-    });
+    const pages = await inBatches(generators, (batch) =>
+        get<TzktToken[]>("/v1/tokens", {
+            "contract.in": batch.join(","),
+            "tokenId.in": tokenIds.join(","),
+            limit: Math.min(batch.length * tokenIds.length, 1000),
+        }),
+    );
+    return pages.flat();
 }
 
 /**
@@ -673,26 +775,34 @@ export async function fetchTokensHeldBy(
     limit = 48,
     offset = 0,
 ): Promise<TzktToken[]> {
-    if (generators.length === 0 || !isAddress(account)) return [];
-    const rows = await get<{ token: TzktToken }[]>("/v1/tokens/balances", {
-        account: requireAddress(account),
-        "token.contract.in": generators.join(","),
-        "balance.gt": 0,
-        "sort.desc": "lastLevel",
-        limit,
-        offset,
-    });
+    if (!isAddress(account)) return [];
+    const rows = await pageOf<{ token: TzktToken; lastLevel?: number }>(
+        generators,
+        { limit, offset },
+        (a, b) => (b.lastLevel ?? 0) - (a.lastLevel ?? 0),
+        (batch, page) =>
+            get("/v1/tokens/balances", {
+                account: requireAddress(account),
+                "token.contract.in": batch.join(","),
+                "balance.gt": 0,
+                "sort.desc": "lastLevel",
+                ...page,
+            }),
+    );
     return rows.map((r) => r.token).filter(Boolean);
 }
 
 /** How many tokens an account holds, same filter as `fetchTokensHeldBy`, without the page cap. */
 export async function fetchHeldCount(account: string, generators: string[]): Promise<number> {
-    if (generators.length === 0 || !isAddress(account)) return 0;
-    return get<number>("/v1/tokens/balances/count", {
-        account: requireAddress(account),
-        "token.contract.in": generators.join(","),
-        "balance.gt": 0,
-    });
+    if (!isAddress(account)) return 0;
+    const counts = await inBatches(generators, (batch) =>
+        get<number>("/v1/tokens/balances/count", {
+            account: requireAddress(account),
+            "token.contract.in": batch.join(","),
+            "balance.gt": 0,
+        }),
+    );
+    return counts.reduce((sum, n) => sum + n, 0);
 }
 
 /**
@@ -714,16 +824,18 @@ export async function fetchHeldAmong(
     const generators = [...new Set(pairs.map((p) => p.generator))];
     const tokenIds = [...new Set(pairs.map((p) => p.tokenId))];
 
-    const rows = await get<{ token: TzktToken }[]>("/v1/tokens/balances", {
-        account: requireAddress(account),
-        "token.contract.in": generators.join(","),
-        "token.tokenId.in": tokenIds.join(","),
-        "balance.gt": 0,
-        limit: Math.min(generators.length * tokenIds.length, 1000),
-    });
+    const pages = await inBatches(generators, (batch) =>
+        get<{ token: TzktToken }[]>("/v1/tokens/balances", {
+            account: requireAddress(account),
+            "token.contract.in": batch.join(","),
+            "token.tokenId.in": tokenIds.join(","),
+            "balance.gt": 0,
+            limit: Math.min(batch.length * tokenIds.length, 1000),
+        }),
+    );
 
     const held = new Set<string>();
-    for (const r of rows) {
+    for (const r of pages.flat()) {
         const key = `${r.token?.contract?.address}:${r.token?.tokenId}`;
         if (wanted.has(key)) held.add(key);
     }
@@ -872,12 +984,8 @@ export interface GeneratorMeta {
 }
 
 /**
- * `fetchGeneratorMeta` across many generators, a few at a time.
- *
- * It is one request per generator, so a catalog of eighty sent eighty at once
- * through `Promise.all` and collected the throttled answers as generators
- * with no name. Bounded here so every caller gets the same ceiling rather
- * than each deciding for itself.
+ * One generator's document, for `fetchGeneratorMetas` when a batch left it out.
+ * Throws when the indexer did not answer.
  */
 async function readGeneratorMetaStrict(address: string): Promise<GeneratorMeta> {
     const res = await withNarrowSlot(() =>
@@ -888,10 +996,12 @@ async function readGeneratorMetaStrict(address: string): Promise<GeneratorMeta> 
     if (res.status === 204 || res.status === 404) return {};
     if (!res.ok) throw new Error(`TzKT meta ${res.status} for ${address}`);
     const row = (await res.json()) as { value?: string } | null;
-    const raw = row?.value;
-    if (!raw) return {};
+    return row?.value ? metaFrom(row.value) : {};
+}
+
+function metaFrom(hex: string): GeneratorMeta {
     try {
-        const doc = JSON.parse(bytesToString(raw)) as Record<string, unknown>;
+        const doc = JSON.parse(bytesToString(hex)) as Record<string, unknown>;
         return {
             name: doc.name as string | undefined,
             description: doc.description as string | undefined,
@@ -904,17 +1014,45 @@ async function readGeneratorMetaStrict(address: string): Promise<GeneratorMeta> 
     }
 }
 
+const metaCache = new Map<string, { meta: GeneratorMeta; at: number }>();
+const META_TTL_MS = 300_000;
+
+/**
+ * `fetchGeneratorMeta` across many generators, many to a request, then one at a
+ * time for any that answer missed. One nobody could read is left out.
+ */
 export async function fetchGeneratorMetas(
     addresses: string[],
 ): Promise<Map<string, GeneratorMeta>> {
     const out = new Map<string, GeneratorMeta>();
-    const queue = [...addresses];
+    const now = Date.now();
+    const missing = addresses.filter((address) => {
+        const cached = metaCache.get(address);
+        if (!cached || now - cached.at >= META_TTL_MS) return true;
+        out.set(address, cached.meta);
+        return false;
+    });
+    const keep = (address: string, meta: GeneratorMeta) => {
+        metaCache.set(address, { meta, at: now });
+        out.set(address, meta);
+    };
+    if (missing.length > 1) {
+        await inBatches(
+            missing,
+            async (batch) => {
+                const found = await readDocuments(indexerJson, batch).catch(() => []);
+                for (const [address, hex] of found) keep(address, metaFrom(hex));
+            },
+            DOCUMENTS_AT_ONCE,
+        );
+    }
+    const queue = missing.filter((address) => !out.has(address));
     async function worker() {
         for (;;) {
             const address = queue.shift();
             if (address === undefined) return;
             try {
-                out.set(address, await readGeneratorMetaStrict(address));
+                keep(address, await readGeneratorMetaStrict(address));
             } catch {
                 // Leave failed addresses absent so callers can fall back or
                 // avoid caching an incomplete catalog over a good one.

@@ -12,6 +12,9 @@ import { getRehearsalNotice } from "@/components/layout/RehearsalBanner";
 import { GenuaryBanner } from "@/components/layout/GenuaryBanner";
 import { LineSync } from "@/components/layout/LineSync";
 import { BRAND } from "@/lib/config";
+import { eventWindowEndIso } from "@/lib/genuary-draw-core.mjs";
+import { isWrappedOpen } from "@/lib/genuary-cup-visibility";
+import { getGenuaryWindowStartIso } from "@/lib/genuary-store";
 
 const anybody = Anybody({
     subsets: ["latin"],
@@ -74,9 +77,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                         <OffersProvider>
                             <LineSync />
                             <div className="flex min-h-screen flex-col bg-background">
-                                <MaintenanceBanner />
-                                <GenuaryBanner rehearsalNotice={getRehearsalNotice()} />
-                                <Header />
                                 {/* WCAG 2.4.1 Bypass Blocks. Visible only when focused. */}
                                 <a
                                     href="#main"
@@ -84,6 +84,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                                 >
                                     Skip to content
                                 </a>
+                                <MaintenanceBanner />
+                                <GenuaryBanner
+                                    rehearsalNotice={getRehearsalNotice()}
+                                    endsAtMs={Date.parse(
+                                        eventWindowEndIso(getGenuaryWindowStartIso()),
+                                    )}
+                                    ended={isWrappedOpen()}
+                                />
+                                <Header />
                                 <main id="main" tabIndex={-1} className="flex-grow">
                                     {children}
                                 </main>

@@ -1,11 +1,12 @@
 /**
  * Server-side TzKT chain reader for Genuary 2027 entries, seal times,
  * cutoff-block historical metadata/collaborators, and cutoff blocks.
- * Wrapped in `cacheWrap` so public pages stay fast and resilient.
+ * Wrapped in `cacheWrap` so public pages stay fast and resilient. What a day's
+ * entries were at its cutoff is kept in the event store once the day has settled.
  */
+import { finishAfterResponse } from "./after-response";
 import { BLOCKED_GENERATORS } from "./blocklist";
 import { cacheWrap, peekCache } from "./cache";
-import { tzktApi } from "./config";
 import { fetchLiveCatalog, type GeneratorSummary } from "./generator";
 import { dayCutoffIso, evaluateGenuaryEntry } from "./genuary";
 import {
@@ -15,15 +16,33 @@ import {
     type DrawSeedBlock,
 } from "./genuary-draw-core.mjs";
 import {
+    creatorsOf,
+    inWindow,
+    listGenerators,
+    readDocument,
+    readSealTimes,
+    readStates,
+    whole,
+    type GeneratorState,
+    type ListedGenerator,
+    type TzktGet,
+} from "./genuary-entry-read.mjs";
+import {
     getEffectiveBlocklist,
     getGenuaryNow,
+    getGenuaryStorePrefix,
     getGenuaryWindowStartIso,
+    hdelField,
+    hgetAll,
+    hsetFields,
+    hsetMissing,
     revealedThroughDay,
     safePublicRead,
+    StoreUnavailableError,
 } from "./genuary-store";
-import { allFactories } from "./router";
-import { creatorsFromStorage, fetchGenerators, indexerFetch, type TzktContract } from "./tzkt";
-import { bytesToString, ipfsImageUrl } from "@/utils/ipfs";
+import { allFactories, readAddresses } from "./router";
+import { indexerJson, type TzktContract } from "./tzkt";
+import { ipfsImageUrl } from "@/utils/ipfs";
 
 export interface GenuaryChainEntry {
     readonly address: string;
@@ -47,34 +66,33 @@ export interface GenuaryCatalogSnapshot {
     readonly factories: string[];
     readonly entries: GenuaryChainEntry[];
     readonly excluded: GenuaryExcludedEntry[];
+    /** True when the scan could not finish, so entries may be missing. */
+    readonly partial?: boolean;
+    /** The chain's head when the scan began: everything up to it is in here. */
+    readonly headLevel?: number;
+    /** True when any read of the scan went unanswered, so one entry may be missing or misread. */
+    readonly unsure?: boolean;
 }
 
-const CONCURRENCY = 6;
+/** Addresses named in one TzKT query. */
+export const CHUNK_SIZE = 40;
 
-export async function runPool<T, R>(
-    items: readonly T[],
-    worker: (item: T) => Promise<R>,
-): Promise<R[]> {
-    const results = new Array<R>(items.length);
-    let cursor = 0;
-    async function next() {
-        for (;;) {
-            const idx = cursor++;
-            if (idx >= items.length) return;
-            results[idx] = await worker(items[idx]);
-        }
-    }
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, () => next()));
-    return results;
-}
+export class OutOfTime extends Error {}
 
-export async function tzktJson<T>(path: string): Promise<T | null> {
+/** `work`, or `OutOfTime` once `deadline` has passed. */
+export async function within<T>(deadline: number, work: () => Promise<T>): Promise<T> {
+    const left = deadline - Date.now();
+    if (left <= 0) throw new OutOfTime();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-        const res = await indexerFetch(`${tzktApi()}${path}`, { cache: "no-store" });
-        if (!res.ok || res.status === 204) return null;
-        return (await res.json()) as T;
-    } catch {
-        return null;
+        return await Promise.race([
+            work(),
+            new Promise<never>((_, reject) => {
+                timer = setTimeout(() => reject(new OutOfTime()), left);
+            }),
+        ]);
+    } finally {
+        clearTimeout(timer);
     }
 }
 
@@ -94,7 +112,7 @@ export async function fetchCutoffBlock(day: number): Promise<DrawSeedBlock | nul
                 limit: "1",
                 select: "level,hash,timestamp",
             });
-            const rows = await tzktJson<DrawSeedBlock[]>(`/v1/blocks?${qs}`);
+            const rows = await indexerJson<DrawSeedBlock[]>(`/v1/blocks?${qs}`).catch(() => null);
             const block = rows?.[0];
             if (!block || typeof block.hash !== "string" || typeof block.level !== "number") {
                 return null;
@@ -110,137 +128,57 @@ export async function fetchCutoffBlock(day: number): Promise<DrawSeedBlock | nul
     );
 }
 
-interface SealInfo {
-    readonly sealedAt: string | null;
-}
-
-/**
- * Determines when a generator's code was sealed:
- * 1. Applied `seal_code` transaction timestamp (when sealed after origination).
- * 2. Otherwise origination `firstActivityTime` when `art.code_sealed` is true
- *    or absent (v1 contracts were sealed at origination).
- */
-async function fetchSealInfo(contract: TzktContract): Promise<SealInfo> {
-    const txs = await tzktJson<Array<{ timestamp?: string }>>(
-        `/v1/operations/transactions?target=${contract.address}&entrypoint=seal_code&status=applied&sort.asc=level&limit=1&select=timestamp`,
-    );
-    if (txs?.[0]?.timestamp) {
-        return { sealedAt: txs[0].timestamp };
-    }
-    const sealedFlag = await tzktJson<unknown>(
-        `/v1/contracts/${contract.address}/storage?path=art.code_sealed`,
-    );
-    if (sealedFlag === false) {
-        return { sealedAt: null };
-    }
-    return { sealedAt: contract.firstActivityTime ?? null };
-}
-
-interface HistoricalMetadata {
-    readonly name?: string;
-    readonly tags?: unknown;
-    readonly coverUrl?: string;
-}
-
-function decodeContentDoc(hexValue: unknown): HistoricalMetadata {
-    if (typeof hexValue !== "string" || !hexValue) return {};
-    try {
-        const doc = JSON.parse(bytesToString(hexValue)) as {
-            name?: unknown;
-            tags?: unknown;
-            displayUri?: unknown;
-            thumbnailUri?: unknown;
-        };
-        const display =
-            typeof doc.displayUri === "string"
-                ? doc.displayUri
-                : typeof doc.thumbnailUri === "string"
-                  ? doc.thumbnailUri
-                  : undefined;
-        return {
-            name: typeof doc.name === "string" ? doc.name : undefined,
-            tags: doc.tags,
-            coverUrl: display ? ipfsImageUrl(display) : undefined,
-        };
-    } catch {
-        return {};
-    }
-}
-
-export type TzktJsonFetcher = <T>(path: string) => Promise<T | null>;
-
-/**
- * Reads a generator's metadata (`tags`, `name`, `coverUrl`) and confirmed
- * creators as of `cutoffLevel - 1` (the last block before 00:00:00 UTC).
- * When `cutoffLevel` is null (day still open), reads live chain state.
- */
-export async function readMetadataAtCutoff(
-    address: string,
-    cutoffLevel: number | null,
-    fetcher: TzktJsonFetcher = tzktJson,
-): Promise<HistoricalMetadata> {
-    if (cutoffLevel !== null) {
-        const stateLevel = stateLevelForCutoff(cutoffLevel);
-        const updates = await fetcher<Array<{ value?: unknown }>>(
-            `/v1/contracts/${address}/bigmaps/metadata/keys/content/updates?level.le=${stateLevel}&sort.desc=id&limit=1&select=value`,
-        );
-        if (updates && updates.length > 0) {
-            return decodeContentDoc(updates[0]?.value);
-        }
-        return {};
-    }
-    const current = await fetcher<{ value?: unknown }>(
-        `/v1/contracts/${address}/bigmaps/metadata/keys/content`,
-    );
-    return decodeContentDoc(current?.value);
-}
-
-export async function readCreatorsAtCutoff(
-    address: string,
-    cutoffLevel: number | null,
-    fetcher: TzktJsonFetcher = tzktJson,
-): Promise<string[]> {
-    const levelParam = cutoffLevel !== null ? `level=${stateLevelForCutoff(cutoffLevel)}&` : "";
-    const [collab, admin] = await Promise.all([
-        fetcher<{ confirmed?: unknown }>(
-            `/v1/contracts/${address}/storage?${levelParam}path=collab`,
-        ),
-        fetcher<unknown>(`/v1/contracts/${address}/storage?${levelParam}path=administrator`),
-    ]);
-    return creatorsFromStorage(collab, admin) ?? [];
-}
-
-async function fetchMetadataAtLevel(
-    address: string,
-    cutoffLevel: number | null,
-): Promise<HistoricalMetadata> {
-    return readMetadataAtCutoff(address, cutoffLevel, tzktJson);
-}
-
-async function fetchCreatorsAtLevel(
-    address: string,
-    cutoffLevel: number | null,
-): Promise<string[]> {
-    return readCreatorsAtCutoff(address, cutoffLevel, tzktJson);
+/** A generator sealed in the window, as its day's cutoff found it. */
+interface GenuaryCandidate {
+    address: string;
+    name: string;
+    sealedAt: string;
+    day: number;
+    tagsAtCutoff: unknown;
+    creators: string[];
+    coverUrl?: string;
 }
 
 interface RawGenuaryCandidates {
     factories: string[];
-    /** True when a factory's generator list failed to load; never cached. */
+    /** True when the scan could not finish; never cached. */
     partial?: boolean;
-    candidates: Array<{
-        address: string;
-        name: string;
-        sealedAt: string;
-        day: number;
-        tagsAtCutoff: unknown;
-        creators: string[];
-        coverUrl?: string;
-    }>;
+    headLevel?: number;
+    unsure?: boolean;
+    candidates: GenuaryCandidate[];
+}
+
+/** A generator sealed in the window, before what it held at its day's cutoff is read. */
+interface SealedInWindow {
+    readonly generator: ListedGenerator;
+    readonly sealedAt: string;
+    readonly day: number;
+}
+
+function toCandidate(
+    { generator, sealedAt, day }: SealedInWindow,
+    state: GeneratorState,
+): GenuaryCandidate {
+    const { name, tags, cover } = readDocument(state.content);
+    return {
+        address: generator.address,
+        name: name || generator.alias || generator.address,
+        sealedAt,
+        day,
+        tagsAtCutoff: tags,
+        creators: creatorsOf(state),
+        coverUrl: cover ? ipfsImageUrl(cover) : undefined,
+    };
+}
+
+/** The last block before `day`'s cutoff, or null while the day has yet to close. */
+async function fetchStateLevel(day: number): Promise<number | null> {
+    const cutoff = await fetchCutoffBlock(day);
+    return cutoff === null ? null : stateLevelForCutoff(cutoff.level);
 }
 
 function entriesCacheKey(windowStartIso: string): string {
-    return `genuary:entries:v2:${windowStartIso}`;
+    return `genuary:entries:v3:${windowStartIso}`;
 }
 
 function buildSnapshotFromCandidates(
@@ -283,7 +221,14 @@ function buildSnapshotFromCandidates(
     }
 
     entries.sort((a, b) => b.sealedAt.localeCompare(a.sealedAt));
-    return { factories: raw.factories, entries, excluded };
+    return {
+        factories: raw.factories,
+        entries,
+        excluded,
+        partial: raw.partial,
+        headLevel: raw.headLevel,
+        unsure: raw.unsure,
+    };
 }
 
 /**
@@ -328,110 +273,283 @@ export async function getGenuaryEntryDays(): Promise<ReadonlyMap<string, number>
     return days;
 }
 
-/**
- * Scans all deduplicated router factories (offset-paginated, without storage)
- * and evaluates every generator sealed during the 31-day event window against its
- * day's cutoff block (`cutoffLevel - 1`) and the effective blocklist.
- */
-export async function fetchGenuaryEntries(): Promise<GenuaryCatalogSnapshot> {
-    const windowStartIso = getGenuaryWindowStartIso();
-    const windowStartMs = Date.parse(windowStartIso);
-    const windowEndMs = Date.parse(eventWindowEndIso(windowStartIso));
+/** How long one scan may read for. A page waits on it when nothing is cached. */
+const SCAN_MS = 30_000;
+/** How long a finished scan waits for the catalog, which only dresses its entries. */
+const CATALOG_MS = 10_000;
+/** Blocks past a day's cutoff, and past a generator's last call, before what was read is kept. */
+const SETTLED_AFTER = 150;
+/** Generators a scan may leave for its next run and still stand for the event. */
+const STRAGGLERS = 2;
 
-    const [{ data: blocked }, raw] = await Promise.all([
+/** Bump when what a candidate holds, or how it is read, changes. */
+const LEDGER_VERSION = 1;
+
+/** The entries of days that have closed, by generator, as their cutoffs found them. */
+function ledgerKey(windowStartIso: string): string {
+    return `${getGenuaryStorePrefix()}entries-ledger:v${LEDGER_VERSION}:${windowStartIso.slice(0, 10)}`;
+}
+
+/**
+ * Every generator sealed in the window, as its day's cutoff found it. Days that
+ * have settled come from the ledger, so a scan reads the factories' lists and
+ * whatever is still open. One that runs out of time keeps the days it finished.
+ */
+async function scanEntries(windowStartIso: string): Promise<RawGenuaryCandidates> {
+    const deadline = Date.now() + SCAN_MS;
+    const get: TzktGet = (path) => within(deadline, () => indexerJson(path));
+    let unsure = false;
+    let partial = false;
+    const missed = () => {
+        unsure = true;
+        return null;
+    };
+
+    const [head, kept] = await Promise.all([
+        get<{ level?: number }>("/v1/head").catch(missed),
+        hgetAll(ledgerKey(windowStartIso)).catch(() => null),
+        // `allFactories` names what it can of an unreadable router, which is not all of it.
+        within(deadline, () => readAddresses()).catch(() => {
+            partial = true;
+            missed();
+        }),
+    ]);
+    const headLevel = head?.level;
+    const factories = [...new Set(await allFactories())];
+    if (factories.length === 0) return { factories: [], candidates: [], partial, unsure: true };
+
+    const lists = await Promise.all(
+        factories.map((f) =>
+            listGenerators(get, f).catch(() => {
+                partial = true;
+                return [];
+            }),
+        ),
+    );
+    const generators = inWindow(lists, windowStartIso, eventWindowEndIso(windowStartIso));
+    const found = new Map<string, GenuaryCandidate>();
+    for (const { address } of generators) {
+        const settled = kept?.[address] as GenuaryCandidate | undefined;
+        if (settled) found.set(address, settled);
+    }
+
+    const toRead = generators.filter((g) => !found.has(g.address));
+    const sealTimes = await readSealTimes(get, toRead);
+    const lost = toRead.map((g) => g.address).filter((a) => !sealTimes.has(a));
+    const sealed = toRead
+        .flatMap((generator): SealedInWindow[] => {
+            const sealedAt = sealTimes.get(generator.address) ?? null;
+            const day = genuaryEntryDayCore(sealedAt, windowStartIso);
+            return sealedAt !== null && day !== null ? [{ generator, sealedAt, day }] : [];
+        })
+        // Closed days first: what is read of them is kept, whatever becomes of the rest.
+        .sort((a, b) => a.day - b.day);
+
+    // Resolve cutoff blocks once per distinct day present.
+    const levelOf = new Map<number, number | null>();
+    await Promise.all(
+        [...new Set(sealed.map((s) => s.day))].map(async (d) => {
+            const level = await within(deadline, () => fetchStateLevel(d)).catch(() => null);
+            levelOf.set(d, level);
+            const closed = Date.parse(dayCutoffIso(d, windowStartIso)) <= Date.now();
+            if (level === null && closed) unsure = true;
+        }),
+    );
+
+    const byAddress = new Map(sealed.map((s) => [s.generator.address, s]));
+    const settledBy = (headLevel ?? 0) - SETTLED_AFTER;
+    const read = await readStates(
+        get,
+        sealed.map(({ generator, day }) => ({ generator, level: levelOf.get(day) ?? null })),
+        headLevel ?? 0,
+        async (states) => {
+            const settled: Record<string, GenuaryCandidate> = {};
+            for (const [address, state] of states) {
+                const of = byAddress.get(address);
+                if (!of) continue;
+                const candidate = toCandidate(of, state);
+                found.set(address, candidate);
+                const quietSince = Math.max(
+                    levelOf.get(of.day) ?? Infinity,
+                    of.generator.lastActivity ?? Infinity,
+                );
+                if (quietSince <= settledBy) settled[address] = candidate;
+            }
+            if (kept) await hsetFields(ledgerKey(windowStartIso), settled).catch(() => {});
+        },
+    );
+    lost.push(...[...byAddress.keys()].filter((a) => !read.has(a)));
+
+    if (lost.length > 0) {
+        unsure = true;
+        const last = await peekCache<RawGenuaryCandidates>(entriesCacheKey(windowStartIso));
+        const before = new Map(last?.data.candidates.map((c) => [c.address, c]));
+        let unread = 0;
+        for (const address of lost) {
+            const candidate = before.get(address);
+            if (candidate) found.set(address, candidate);
+            else unread++;
+        }
+        if (unread > STRAGGLERS || Date.now() >= deadline) partial = true;
+    }
+
+    const candidates = generators.flatMap((g) => found.get(g.address) ?? []);
+    return { factories, candidates, partial, headLevel, unsure };
+}
+
+/**
+ * Evaluates every generator the scan found sealed during the 31-day event window
+ * against the effective blocklist, which is read each time.
+ *
+ * `noted` adds the entries `noteEntry` read ahead of the scan, for a page whose
+ * artist has just published. Draws, counts and claims go by the scan alone.
+ */
+export async function fetchGenuaryEntries({
+    noted = false,
+}: {
+    readonly noted?: boolean;
+} = {}): Promise<GenuaryCatalogSnapshot> {
+    const windowStartIso = getGenuaryWindowStartIso();
+
+    const [{ data: blocked }, notes, raw] = await Promise.all([
         safePublicRead("chain:blocklist", () => getEffectiveBlocklist(), BLOCKED_GENERATORS),
+        noted ? notedEntries(windowStartIso).catch(() => []) : [],
         cacheWrap<RawGenuaryCandidates>(
             entriesCacheKey(windowStartIso),
-            async () => {
-                const factories = [...new Set(await allFactories())];
-                if (factories.length === 0) return { factories: [], candidates: [] };
-
-                let partial = false;
-                const pages = await Promise.all(
-                    factories.map((f) =>
-                        fetchGenerators(f).catch(() => {
-                            partial = true;
-                            return [] as TzktContract[];
-                        }),
-                    ),
-                );
-                const byAddress = new Map<string, TzktContract>();
-                for (const c of pages.flat()) {
-                    if (!c.address || byAddress.has(c.address)) continue;
-                    const firstMs = c.firstActivityTime ? Date.parse(c.firstActivityTime) : 0;
-                    const lastMs = c.lastActivityTime ? Date.parse(c.lastActivityTime) : 0;
-                    if (firstMs >= windowEndMs) continue;
-                    if (lastMs > 0 && lastMs < windowStartMs) continue;
-                    byAddress.set(c.address, c);
-                }
-
-                const contracts = [...byAddress.values()];
-                const sealInfos = await runPool(contracts, async (c) => ({
-                    contract: c,
-                    ...(await fetchSealInfo(c)),
-                }));
-
-                const sealedInJan = sealInfos
-                    .map((item) => ({
-                        contract: item.contract,
-                        sealedAt: item.sealedAt,
-                        day: genuaryEntryDayCore(item.sealedAt, windowStartIso),
-                    }))
-                    .filter(
-                        (item): item is { contract: TzktContract; sealedAt: string; day: number } =>
-                            item.day !== null && item.sealedAt !== null,
-                    );
-
-                if (sealedInJan.length === 0) {
-                    return { factories, candidates: [], partial };
-                }
-
-                // Resolve cutoff blocks once per distinct day present.
-                const distinctDays = [...new Set(sealedInJan.map((s) => s.day))];
-                const cutoffByDay = new Map<number, number | null>();
-                await Promise.all(
-                    distinctDays.map(async (d) => {
-                        const block = await fetchCutoffBlock(d);
-                        cutoffByDay.set(d, block?.level ?? null);
-                    }),
-                );
-
-                const candidates = await runPool(
-                    sealedInJan,
-                    async ({ contract, sealedAt, day }) => {
-                        const cutoffLevel = cutoffByDay.get(day) ?? null;
-                        const [meta, creators] = await Promise.all([
-                            fetchMetadataAtLevel(contract.address, cutoffLevel),
-                            fetchCreatorsAtLevel(contract.address, cutoffLevel),
-                        ]);
-                        return {
-                            address: contract.address,
-                            name: meta.name || contract.alias || contract.address,
-                            sealedAt,
-                            day,
-                            tagsAtCutoff: meta.tags,
-                            creators,
-                            coverUrl: meta.coverUrl,
-                        };
-                    },
-                );
-
-                return { factories, candidates, partial };
-            },
+            () => scanEntries(windowStartIso),
             {
                 freshMs: 60_000,
                 l1Ms: 30_000,
-                redisTtlSec: 3_600,
-                // A scan that lost a factory's generator list must not be served as the event's entries.
+                redisTtlSec: 86_400,
+                // A scan that did not finish must not be served as the event's entries.
                 staleOk: (data) => !data.partial,
+                keepAlive: finishAfterResponse,
             },
         ),
     ]);
 
-    const liveCatalog = await fetchLiveCatalog().catch(() => ({
-        generators: [] as GeneratorSummary[],
-    }));
+    const liveCatalog = await within(Date.now() + CATALOG_MS, () => fetchLiveCatalog()).catch(
+        () => ({ generators: [] as GeneratorSummary[] }),
+    );
     const summaryByAddr = new Map(liveCatalog.generators.map((g) => [g.address, g]));
 
-    return buildSnapshotFromCandidates(raw, blocked, summaryByAddr, windowStartIso);
+    return buildSnapshotFromCandidates(
+        { ...raw, candidates: [...raw.candidates, ...notes.filter((n) => isAhead(n, raw))] },
+        blocked,
+        summaryByAddr,
+        windowStartIso,
+    );
+}
+
+/** An entry read on its own, moments after it was published, and the head it was read at. */
+interface NotedEntry extends GenuaryCandidate {
+    level: number;
+}
+
+/** How long an entry noted ahead of the scan is kept, which is long past the scan finding it. */
+const NOTED_SECONDS = 3_600;
+
+function notedKey(windowStartIso: string): string {
+    return `${getGenuaryStorePrefix()}entries:noted:${windowStartIso.slice(0, 10)}`;
+}
+
+async function notedEntries(windowStartIso: string): Promise<NotedEntry[]> {
+    return Object.values(await hgetAll(notedKey(windowStartIso))) as NotedEntry[];
+}
+
+/** A whole scan that has read a note's block has the last word on it. */
+function isAhead(
+    note: NotedEntry,
+    scan: Pick<RawGenuaryCandidates, "headLevel" | "partial" | "unsure"> & {
+        readonly candidates: readonly { readonly address: string }[];
+    },
+): boolean {
+    if (scan.candidates.some((c) => c.address === note.address)) return false;
+    return Boolean(scan.partial || scan.unsure) || (scan.headLevel ?? 0) < note.level;
+}
+
+/** A generator somebody published, and the operation that made it when that is what sealed it. */
+export interface Published {
+    readonly generator: string;
+    readonly operation: string | null;
+}
+
+/** What `wallet` deployed or sealed since `sinceIso`, whatever made the contract, newest first. */
+export async function fetchPublished(wallet: string, sinceIso: string): Promise<Published[]> {
+    const range = `status=applied&timestamp.ge=${encodeURIComponent(sinceIso)}&sort.desc=id&limit=10`;
+    const [deployed, sealed] = await Promise.all([
+        indexerJson<Array<{ hash: string; originatedContract?: { address?: string } }>>(
+            `/v1/operations/originations?initiator=${wallet}&${range}&select=hash,originatedContract`,
+        ),
+        indexerJson<Array<{ target?: { address?: string } }>>(
+            `/v1/operations/transactions?sender=${wallet}&entrypoint=seal_code&${range}&select=hash,target`,
+        ),
+    ]).catch(() => {
+        throw new StoreUnavailableError("TzKT did not say what was published");
+    });
+    const found = new Map<string, Published>();
+    for (const row of deployed ?? []) {
+        const generator = row.originatedContract?.address;
+        if (generator) found.set(generator, { generator, operation: row.hash });
+    }
+    for (const row of sealed ?? []) {
+        const generator = row.target?.address;
+        if (generator && !found.has(generator))
+            found.set(generator, { generator, operation: null });
+    }
+    return [...found.values()];
+}
+
+/** `generator` as an entry, or null when it cannot be one. Throws until TzKT has it whole. */
+async function readNote(generator: string, windowStartIso: string): Promise<NotedEntry | null> {
+    const [head, contract, { factories }] = await Promise.all([
+        indexerJson<{ level?: number }>("/v1/head"),
+        indexerJson<TzktContract & ListedGenerator>(`/v1/contracts/${generator}`),
+        readAddresses(),
+    ]);
+    if (!head?.level || !contract?.creator) throw new Error(`TzKT has yet to show ${generator}`);
+    if (!factories.includes(contract.creator.address)) return null;
+
+    const seals = whole(await readSealTimes(indexerJson, [contract]), [generator]);
+    const sealedAt = seals.get(generator) ?? null;
+    if (sealedAt === null) throw new Error(`${generator} is unsealed`);
+    const day = genuaryEntryDayCore(sealedAt, windowStartIso);
+    if (day === null) return null;
+    const wanted = [{ generator: contract, level: await fetchStateLevel(day) }];
+    const states = whole(await readStates(indexerJson, wanted, head.level), [generator]);
+    const [state] = states.values();
+    const entry = toCandidate({ generator: contract, sealedAt, day }, state);
+    return { ...entry, level: head.level };
+}
+
+/**
+ * Reads one generator from the chain the way the scan does and, if it is an
+ * entry the scan has yet to see, notes it for `fetchGenuaryEntries({ noted })`.
+ * Everything in the note comes from the chain, so all a caller can do is ask
+ * for what is true. False until the indexer has the sealed generator whole.
+ */
+export async function noteEntry(generator: string): Promise<boolean> {
+    const windowStartIso = getGenuaryWindowStartIso();
+    const scan = await fetchGenuaryEntries();
+    if ([...scan.entries, ...scan.excluded].some((e) => e.address === generator)) return true;
+
+    const note = await readNote(generator, windowStartIso).catch(() => undefined);
+    if (note === undefined) return false;
+    if (note === null) return true;
+    const { eligible } = evaluateGenuaryEntry({
+        address: generator,
+        sealedAtIso: note.sealedAt,
+        tagsAtCutoff: note.tagsAtCutoff,
+        blocked: BLOCKED_GENERATORS,
+        windowStartIso,
+    });
+    if (!eligible) return true;
+
+    const key = notedKey(windowStartIso);
+    const passed = (await notedEntries(windowStartIso)).filter(
+        (n) => !isAhead(n, { ...scan, candidates: scan.entries }),
+    );
+    await Promise.all(passed.map((n) => hdelField(key, n.address)));
+    await hsetMissing([{ key, field: generator, value: note }], NOTED_SECONDS);
+    return true;
 }

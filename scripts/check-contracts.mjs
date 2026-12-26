@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 
-const source = ["contract/aleatory.py", "contract/marketplace.py"]
+const source = ["contract/aleatory.py", "contract/marketplace.py", "contract/stamp_card.py"]
     .map((f) => readFileSync(f, "utf8"))
     .join("\n");
 

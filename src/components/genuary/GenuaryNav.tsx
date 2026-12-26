@@ -3,19 +3,21 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useWallet } from "@/context/WalletContext";
 import {
     type GenuaryNavFlags,
     type GenuaryNavLink,
+    type OwnCard,
     genuaryNavTabs,
     genuaryRulesLinks,
     isGenuaryRulesPath,
 } from "@/lib/genuary-nav";
+import { stampCount } from "@/lib/genuary-stamp-progress";
+import { FOCUS } from "./style";
+import { useStampProgress } from "./useStampProgress";
 
 const SCROLL_ROW =
     "flex min-w-0 snap-x items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
-
-const FOCUS =
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 /** Scrolls the active link of a sideways row into view, without moving the page. */
 function useCenterActive(pathname: string | null) {
@@ -44,10 +46,17 @@ function TabLink({ link }: { link: GenuaryNavLink }) {
             }`}
         >
             {link.label}
+            {link.stamps !== undefined && (
+                <span className="ml-2 rounded-full border border-genuary/50 bg-genuary-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none tabular-nums text-genuary-soft-foreground">
+                    {link.stamps}
+                    <span className="sr-only">{link.stamps === 1 ? " stamp" : " stamps"}</span>
+                </span>
+            )}
         </Link>
     );
 }
 
+/** Here until the event is over. */
 function HowToEnterLink({ className }: { className: string }) {
     return (
         <Link
@@ -64,9 +73,11 @@ export function GenuaryNavView({
     pathname,
     showCup,
     showRules,
-}: GenuaryNavFlags & { pathname: string | null }) {
-    const flags = { showCup, showRules };
-    const tabs = genuaryNavTabs(pathname, flags);
+    showWrapped,
+    ownCard = null,
+}: GenuaryNavFlags & { pathname: string | null; ownCard?: OwnCard | null }) {
+    const flags = { showCup, showRules, showWrapped };
+    const tabs = genuaryNavTabs(pathname, flags, ownCard);
     const rulesLinks = isGenuaryRulesPath(pathname) ? genuaryRulesLinks(pathname, flags) : null;
     const tabsRef = useCenterActive(pathname);
     const rulesRef = useCenterActive(pathname);
@@ -89,10 +100,12 @@ export function GenuaryNavView({
                             {tabs.map((tab) => (
                                 <TabLink key={tab.label} link={tab} />
                             ))}
-                            <HowToEnterLink className="ml-2 inline-flex sm:hidden" />
+                            {!showWrapped && (
+                                <HowToEnterLink className="ml-2 inline-flex sm:hidden" />
+                            )}
                         </div>
                     </nav>
-                    <HowToEnterLink className="hidden sm:inline-flex" />
+                    {!showWrapped && <HowToEnterLink className="hidden sm:inline-flex" />}
                 </div>
             </div>
             {rulesLinks && (
@@ -124,5 +137,10 @@ export function GenuaryNavView({
 /** One shared bar for every Genuary 2027 page, active state from the URL. */
 export function GenuaryNav(props: GenuaryNavFlags) {
     const pathname = usePathname();
-    return <GenuaryNavView pathname={pathname} {...props} />;
+    const { address } = useWallet();
+    const progress = useStampProgress(address);
+    const ownCard = address
+        ? { wallet: address, stamps: progress ? stampCount(progress) : null }
+        : null;
+    return <GenuaryNavView pathname={pathname} ownCard={ownCard} {...props} />;
 }

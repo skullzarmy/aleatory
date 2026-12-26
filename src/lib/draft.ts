@@ -6,6 +6,7 @@
  */
 import type { ParamSpec } from "./params";
 import { withParams } from "./detect";
+import { randomPreviewSeed } from "./preview-seed";
 import type { PackagedProject } from "./project";
 
 const DB = "aleatory-studio";
@@ -177,22 +178,10 @@ export function newDraft(
         kindId,
         // Declared into the document when a kind supplies defaults.
         html: params.length > 0 ? withParams(project.html, params) : project.html,
-        seed: randomSeed(),
+        seed: randomPreviewSeed(),
         createdAt: Date.now(),
         updatedAt: Date.now(),
     };
-}
-
-/** A seed to work against, shaped like the operation hash a real mint produces. */
-export function randomSeed(): string {
-    const bytes = crypto.getRandomValues(new Uint8Array(32));
-    return (
-        "oo" +
-        Array.from(bytes)
-            .map((b) => b.toString(16).padStart(2, "0"))
-            .join("")
-            .slice(0, 49)
-    );
 }
 
 /** Seeds for the grid: derived from one base so a grid is reproducible. */

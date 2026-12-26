@@ -52,10 +52,12 @@ export async function POST(request: Request) {
             );
         }
 
-        const role = await resolveRoleForAddress(address);
+        const role = resolveRoleForAddress(address);
         if (!role) {
             return NextResponse.json(
-                { error: "This wallet is not authorized as an Aleatory admin or juror." },
+                {
+                    error: "This wallet is not the Aleatory admin. Jurors vote at /genuary/jury on the site.",
+                },
                 { status: 403 },
             );
         }

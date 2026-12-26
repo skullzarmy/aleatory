@@ -75,6 +75,71 @@ export function royaltyPreview(split: RoyaltySplit): { address: string; percentO
     }));
 }
 
+/** What a stamp card's token says of itself, for wallets and marketplaces. */
+export interface CardDocInput {
+    days: number;
+    made: number;
+    collected: number;
+    gold: number;
+    /** The drawing, as SVG. */
+    artifactUri: string;
+    /** The same drawing as a PNG, for whatever shows no SVG. */
+    imageUri: string;
+    /** The wallet that administers the card contract, which stands for Aleatory. */
+    creator: string;
+    /** The card's own page. */
+    pageUrl: string;
+    /** When the card was claimed, as an ISO time. */
+    date: string;
+}
+
+/** Pixels along each side of the PNG. */
+export const CARD_IMAGE_SIZE = 1200;
+
+/** "8 days making art. 1 day collecting it. 1 gold stamp.", without the parts at zero. */
+function cardCounts({ made, collected, gold }: CardDocInput): string {
+    const daysOf = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
+    const parts = [
+        made > 0 && `${daysOf(made)} making art.`,
+        collected > 0 && `${daysOf(collected)} collecting ${made > 0 ? "it" : "art"}.`,
+        gold > 0 && `${gold} gold ${gold === 1 ? "stamp" : "stamps"}.`,
+    ];
+    return parts.filter(Boolean).join(" ");
+}
+
+export function buildCardDocument(input: CardDocInput) {
+    const { days, made, collected, gold, artifactUri, imageUri, creator, pageUrl, date } = input;
+    const image = {
+        uri: imageUri,
+        mimeType: "image/png",
+        dimensions: { value: `${CARD_IMAGE_SIZE}x${CARD_IMAGE_SIZE}`, unit: "px" },
+    };
+    return {
+        name: `Genuary 2027 Stamp Card · ${days} of 31 days`,
+        description: `${cardCounts(input)} That's one wallet's Genuary 2027 on Aleatory, with every stamp drawn from the piece that earned it. The stamps and the code that draws them live on Tezos.`,
+        decimals: 0,
+        isBooleanAmount: true,
+        symbol: "STAMPS",
+        shouldPreferSymbol: false,
+        creators: cleanCreators([creator]),
+        date,
+        language: "en",
+        externalUri: pageUrl,
+        artifactUri,
+        displayUri: imageUri,
+        thumbnailUri: imageUri,
+        formats: [{ uri: artifactUri, mimeType: "image/svg+xml" }, image],
+        royalties: { decimals: ROYALTY_DECIMALS, shares: {} },
+        tags: ["genuary", "genuary2027", "aleatory", "stamp card"],
+        attributes: [
+            { name: "Days", value: String(days) },
+            { name: "Made", value: String(made) },
+            { name: "Collected", value: String(collected) },
+            { name: "Gold", value: String(gold) },
+        ],
+    };
+}
+
 /** The generator's declared tags, bounded before any document ever sees them. */
 const MAX_TAGS = 10;
 const MAX_TAG_LENGTH = 32;

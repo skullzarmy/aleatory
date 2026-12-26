@@ -26,6 +26,9 @@ import { ReadFailed } from "@/components/ReadFailed";
 import { PieceJsonLd } from "@/components/JsonLd";
 import { isAddress } from "@/lib/tzkt";
 import { getGenuaryEntryDays } from "@/lib/genuary-chain";
+import { genuaryEntryDay } from "@/lib/genuary";
+import { getCupWindowDates, isCupOpen } from "@/lib/genuary-cup-visibility";
+import { getGenuaryWindowStartIso } from "@/lib/genuary-store";
 import { GenuaryEntryNote } from "@/components/genuary/GenuaryEntryBadge";
 import type { Piece } from "@/lib/piece";
 import type { Generator } from "@/lib/generator";
@@ -116,6 +119,19 @@ export default async function PiecePage({ params }: { params: Params }) {
         ],
     );
     const genuaryDay = genuaryDays.get(contract);
+    const mintDay = genuaryEntryDay(piece.mintedAt, getGenuaryWindowStartIso());
+    const mintStamp =
+        genuaryDay !== undefined && mintDay !== null
+            ? {
+                  day: genuaryDay,
+                  seed: piece.seed,
+                  gold: mintDay === genuaryDay,
+                  artists: piece.artists,
+                  opens: isCupOpen()
+                      ? getCupWindowDates(getGenuaryWindowStartIso()).windowEndDay
+                      : null,
+              }
+            : null;
     const royaltyTotal = piece.royalties.reduce((n, r) => n + r.bps, 0);
     // One entry per creator, so a share post tags everyone who made it.
     const artistHandles = piece.artists.map((a, i) => ({
@@ -163,6 +179,9 @@ export default async function PiecePage({ params }: { params: Params }) {
                 <Suspense fallback={null}>
                     <JustMinted
                         contract={contract}
+                        tokenId={tokenId}
+                        cupOpen={genuaryDay !== undefined && isCupOpen()}
+                        stamp={mintStamp}
                         remaining={remaining}
                         shareUrl={`${siteUrl()}/piece/${contract}/${tokenId}`}
                         shareText={`I minted ${piece.name} on ${BRAND.name}`}
@@ -196,7 +215,9 @@ export default async function PiecePage({ params }: { params: Params }) {
                         <h1 className="break-words text-xl font-semibold tracking-tight">
                             {piece.name}
                         </h1>
-                        {genuaryDay !== undefined && <GenuaryEntryNote day={genuaryDay} />}
+                        {genuaryDay !== undefined && (
+                            <GenuaryEntryNote day={genuaryDay} cupOpen={isCupOpen()} />
+                        )}
                         {piece.description && (
                             <p className="mt-2 break-words text-sm text-muted-foreground">
                                 {piece.description}

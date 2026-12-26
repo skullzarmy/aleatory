@@ -4,19 +4,23 @@
  *
  *   python3 contract/build.py
  *   npx tsx contract/deploy.ts [--dry-run] [--network shadownet|mainnet]
- *                              [--only resolver|provider|registry|factory|marketplace]
+ *                              [--only resolver|provider|registry|factory|marketplace|stampCard]
  *
  * Order matters: the factory needs the resolver's address, so the resolver
  * goes first. Everything else is independent. Addresses are written to
  * `contract/deployments/<network>.json` and reused on later runs, so a
  * partial deploy resumes where it stopped.
  *
+ * `stampCard`, the Genuary 2027 collectible, is not part of the platform and
+ * deploys only when it is named.
+ *
  * Env:
  *   TEZOS_WALLET_PRIV_KEY     deployer (signs + pays)
  *   ALEA_ADMIN_ADDRESS        administrator of resolver/factory/marketplace
  *                             (default: the deployer)
  *   ALEA_TREASURY_ADDRESS     where marketplace fees sweep to
- *   ALEA_AGENT_ADDRESS        our render daemon's signing key
+ *   ALEA_AGENT_ADDRESS        our render daemon's signing key, which also mints
+ *                             the stamp cards
  *   ALEA_MARKET_FEE_BPS       secondary fee, basis points (default 250 = 2.5%)
  *   ALEA_DEPLOY_PRICE_MUTEZ   factory deploy fee (default 0)
  *
@@ -51,6 +55,10 @@ const DEFAULT_RPC: Record<string, string> = {
     mainnet: "https://rpc.tzkt.io/mainnet",
 };
 const TZKT: Record<string, string> = { shadownet: "shadownet.tzkt.io", mainnet: "tzkt.io" };
+const SITE_URL: Record<string, string> = {
+    shadownet: "https://shadownet.aleatory.art",
+    mainnet: "https://aleatory.art",
+};
 const RPC_URL = process.env.TEZOS_RPC || DEFAULT_RPC[NETWORK];
 
 /** Tezos caps a single operation at 32,768 bytes, code included. */
@@ -102,7 +110,8 @@ function fallbackLimits(limits: ChainLimits) {
     };
 }
 
-type Name = "resolver" | "provider" | "registry" | "factory" | "marketplace" | "router";
+type Name =
+    "resolver" | "provider" | "registry" | "factory" | "marketplace" | "router" | "stampCard";
 
 const CONTRACT_DIR: Record<Name, string> = {
     resolver: "AleatoryResolver",
@@ -111,10 +120,13 @@ const CONTRACT_DIR: Record<Name, string> = {
     router: "AleatoryRouter",
     factory: "AleatoryFactory",
     marketplace: "AleatoryMarketplace",
+    stampCard: "AleatoryStampCard",
 };
 
 /** The factory needs the resolver, and the router names everything else. */
 const ORDER: Name[] = ["resolver", "provider", "registry", "marketplace", "factory", "router"];
+/** Deployed when named by `--only`, and left out of a platform deploy. */
+const ON_REQUEST: Name[] = ["stampCard"];
 
 function loadCode(name: Name): unknown {
     const p = resolve(BUILD_DIR, CONTRACT_DIR[name], "step_001_cont_0_contract.json");
@@ -143,6 +155,11 @@ function meta(name: string, description: string, extra: Record<string, unknown> 
         interfaces: ["TZIP-012", "TZIP-016"],
         ...extra,
     });
+}
+
+/** The program that draws a stamp card, as `npm run build:stamp-card` wrote it. */
+function stampCardCode(): string {
+    return readFileSync(resolve(__dirname, "stamp-card.html")).toString("hex");
 }
 
 /**
@@ -331,8 +348,8 @@ async function main() {
     const deployed = readDeployments();
     const targets = onlyArg ? [onlyArg as Name] : ORDER;
     for (const t of targets) {
-        if (!ORDER.includes(t)) {
-            console.error(`Unknown --only "${t}". One of: ${ORDER.join(", ")}`);
+        if (![...ORDER, ...ON_REQUEST].includes(t)) {
+            console.error(`Unknown --only "${t}". One of: ${[...ORDER, ...ON_REQUEST].join(", ")}`);
             process.exit(1);
         }
     }
@@ -407,6 +424,37 @@ async function main() {
                     next_collection_id: 0,
                 };
             }
+
+            case "stampCard":
+                return {
+                    administrator: admin,
+                    proposed_admin: null,
+                    minter: agent,
+                    paused: false,
+                    code: stampCardCode(),
+                    claimed: new MichelsonMap(),
+                    ledger: new MichelsonMap(),
+                    operators: new MichelsonMap(),
+                    token_metadata: new MichelsonMap(),
+                    next_token_id: 0,
+                    metadata: meta(
+                        "Genuary 2027 Stamp Cards",
+                        "31 days of Genuary, one card per wallet. Every stamp was earned by making or collecting art on Aleatory in January 2027, and it's drawn from the piece that earned it. No two cards look alike. The stamps and the code that draws them live on Tezos.",
+                        {
+                            version: "1.0.0",
+                            authors: [`Aleatory <${SITE_URL.mainnet}>`],
+                            license: { name: "Unlicense", details: "https://unlicense.org" },
+                            source: {
+                                tools: ["SmartPy"],
+                                location:
+                                    "https://github.com/skullzarmy/aleatory/blob/main/contract/stamp_card.py",
+                            },
+                            imageUri: `${SITE_URL[NETWORK]}/genuary/stamp-cards.png`,
+                            homepage: `${SITE_URL[NETWORK]}/genuary/stamps`,
+                            interfaces: ["TZIP-012", "TZIP-016", "TZIP-021"],
+                        },
+                    ),
+                };
         }
     };
 

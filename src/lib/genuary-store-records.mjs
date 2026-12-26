@@ -64,6 +64,7 @@ const KEY_SUFFIXES = Object.freeze({
     forfeits: "forfeits",
     legacyBallots: "ballots",
     ballotsPrefix: "ballots:",
+    saves: "saves",
     picks: "picks",
     payouts: "payouts",
     blocklist: "blocklist",
@@ -71,7 +72,6 @@ const KEY_SUFFIXES = Object.freeze({
     jurors: "jurors",
     audit: "audit",
     cupIneligible: "cup-ineligible",
-    cupLinks: "cup-links",
     cupDisqualified: "cup-disqualified",
     cupExcluded: "cup-excluded",
     cupResult: "cup-result",
@@ -144,7 +144,6 @@ export function parseBallot(b) {
     if (
         !isRecord(b) ||
         !Array.isArray(b.ranking) ||
-        !Array.isArray(b.conflicts) ||
         typeof b.signature !== "string" ||
         typeof b.signedAt !== "string"
     ) {
@@ -152,13 +151,18 @@ export function parseBallot(b) {
     }
     return {
         ranking: b.ranking.filter((x) => typeof x === "string").slice(0, 3),
-        conflicts: b.conflicts.filter((x) => typeof x === "string"),
         signature: b.signature,
         publicKey: typeof b.publicKey === "string" ? b.publicKey : undefined,
         ballotJson: typeof b.ballotJson === "string" ? b.ballotJson : undefined,
         signedMessage: typeof b.signedMessage === "string" ? b.signedMessage : undefined,
         signedAt: b.signedAt,
     };
+}
+
+/** What one juror has starred on their ballots. */
+export function parseSaves(v) {
+    if (!isRecord(v) || !Array.isArray(v.generators)) return [];
+    return [...new Set(v.generators.filter((g) => typeof g === "string" && g))];
 }
 
 export function parseForfeit(day, v) {

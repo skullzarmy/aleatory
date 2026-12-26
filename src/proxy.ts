@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { stampCardTag } from "@/lib/genuary-stamp-progress";
 
 /** Mirrors `isRehearsalAllowed()` in `src/lib/genuary-store.ts`. */
 function isRehearsalContext(): boolean {
@@ -27,7 +28,7 @@ function secondsUntilNextUtcMidnight(): number {
  * and all public Genuary data/draw/log endpoints so a console write purges them
  * together and `s-maxage` never crosses 00:00 UTC.
  */
-export function proxy(_request: NextRequest) {
+export function proxy(request: NextRequest) {
     const res = NextResponse.next();
     const sMaxAge = Math.min(60, secondsUntilNextUtcMidnight());
     res.headers.set("Cache-Control", "public, max-age=0, must-revalidate");
@@ -35,7 +36,11 @@ export function proxy(_request: NextRequest) {
         "Netlify-CDN-Cache-Control",
         `public, s-maxage=${sMaxAge}, stale-while-revalidate=300, durable`,
     );
-    res.headers.set("Netlify-Cache-Tag", "genuary");
+    // A stamp card can be cleared alone, the moment its owner earns something.
+    const card = /^\/genuary\/stamps\/([1-9A-HJ-NP-Za-km-z]{36})(?:\/|$)/.exec(
+        request.nextUrl.pathname,
+    );
+    res.headers.set("Netlify-Cache-Tag", card ? `genuary,${stampCardTag(card[1])}` : "genuary");
     res.headers.set("Netlify-Vary", "query");
     return res;
 }
@@ -47,6 +52,12 @@ export const config = {
         "/genuary/cup",
         "/genuary/cup/:path*",
         "/genuary/draw/:path*",
+        "/genuary/theater",
+        "/genuary/theater/:path*",
+        "/genuary/stamps",
+        "/genuary/stamps/:path*",
+        "/genuary/wrapped",
+        "/genuary/wrapped/:path*",
         "/genuary/changes",
         "/genuary/blocklist.json",
         "/genuary/ineligible.json",

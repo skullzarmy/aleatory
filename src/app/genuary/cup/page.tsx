@@ -2,16 +2,26 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowUpRight, Handshake, ShoppingBag, Sparkles } from "lucide-react";
-import { CopyCommandButton } from "@/components/genuary/CopyCommandButton";
+import { ALBUM, ALBUM_BUTTON, ALBUM_LINK } from "@/components/genuary/album";
 import { CupAddressDisplay } from "@/components/genuary/CupAddressDisplay";
+import { CupFeed } from "@/components/genuary/CupFeed";
 import {
     CupLeaderboardClient,
     type CupLeaderboardRowView,
 } from "@/components/genuary/CupLeaderboardClient";
-import { BRAND, NETWORK, tzktLink } from "@/lib/config";
+import { CupPrize } from "@/components/genuary/CupStakes";
+import { BRAND, tzktLink } from "@/lib/config";
 import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
 import { activeCupWinner } from "@/lib/genuary-cup-core.mjs";
-import { formatUtcLongDate, getCupWindowDates, isCupVisible } from "@/lib/genuary-cup-visibility";
+import { latestCupFeed } from "@/lib/genuary-cup-feed";
+import {
+    cupRace,
+    formatUtcLongDate,
+    getCupWindowDates,
+    isCupOpen,
+    isCupUnread,
+    isCupVisible,
+} from "@/lib/genuary-cup-visibility";
 import {
     getAllPayouts,
     getGenuaryNow,
@@ -52,6 +62,7 @@ export default async function GenuaryCupPage() {
     ]);
 
     const { data, finalResult, degraded } = cupState;
+    const unread = isCupUnread(cupState);
     const cupPayout = payoutsRead.data.cup;
     const winner = finalResult ? activeCupWinner(finalResult) : null;
 
@@ -64,9 +75,13 @@ export default async function GenuaryCupPage() {
             ].filter(Boolean),
         ),
     ];
-    const nameMap = await resolveNames(addressesToResolve).catch(() => new Map<string, string>());
+    const [nameMap, feed] = await Promise.all([
+        resolveNames(addressesToResolve).catch(() => new Map<string, string>()),
+        latestCupFeed(data),
+    ]);
 
     const nowMs = now.getTime();
+    const race = cupRace(nowMs, windowStartIso);
     const windowStartMs = Date.parse(dates.windowStartIso);
     const windowEndMs = Date.parse(dates.windowEndIso);
 
@@ -85,7 +100,6 @@ export default async function GenuaryCupPage() {
         name: nameMap.get(row.wallet) ?? null,
         totalFormatted: formatTezFixed(Number(row.totalMutez)),
         countedCount: row.countedCount,
-        linkedCount: row.linkedWallets?.length ?? 0,
     }));
 
     const effectivePayoutWallet = payoutWallet || finalResult?.payoutWallet || "";
@@ -93,35 +107,33 @@ export default async function GenuaryCupPage() {
     return (
         <div className="mx-auto max-w-5xl space-y-12 px-4 py-10 sm:py-14">
             {/* Header */}
-            <header className="space-y-4 border-b border-border pb-8">
-                <p className="font-mono text-xs font-semibold uppercase tracking-widest text-genuary">
-                    Genuary 2027 · Collector&apos;s Cup
-                </p>
-                <p className="text-[clamp(2.75rem,7.5vw,5.25rem)] font-bold leading-[0.92] tracking-[-0.035em] text-genuary">
-                    400 XTZ
-                </p>
-                <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-5xl">
-                    Collector&apos;s Cup
-                </h1>
+            <header className="space-y-5 border-b border-border pb-8">
+                <div
+                    className={`space-y-6 rounded-2xl bg-[radial-gradient(48rem_30rem_at_20%_0%,#7a2c1a,transparent)] p-6 sm:p-10 ${ALBUM}`}
+                >
+                    <h1 className="font-mono text-sm font-semibold uppercase tracking-widest text-[#ffb7a4]">
+                        <span className="sr-only">Genuary 2027 </span>Collector&apos;s Cup
+                    </h1>
+                    <CupPrize note={race.note} />
+                    <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+                        {race.live && (
+                            <Link href="/genuary#day-section" className={ALBUM_BUTTON}>
+                                Get in the race
+                            </Link>
+                        )}
+                        <a href="#check-wallet" className={ALBUM_LINK}>
+                            Check your wallet
+                        </a>
+                        <Link href="/genuary/cup/rules" className={ALBUM_LINK}>
+                            Read the rules
+                        </Link>
+                    </div>
+                </div>
                 <p className="max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
                     The collector who spends the most tez on Genuary 2027 art on Aleatory from{" "}
-                    {dates.startDate} through {dates.lastDayDate} wins 400 XTZ. Sponsored by
+                    {dates.startDate} through {dates.lastDayDate} wins 400&nbsp;XTZ. Sponsored by
                     FAFOlab, run by Aleatory.
                 </p>
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                    <a
-                        href="#check-wallet"
-                        className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-genuary px-5 py-2.5 text-sm font-semibold text-genuary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                    >
-                        Check your wallet
-                    </a>
-                    <Link
-                        href="/genuary/cup/rules"
-                        className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border bg-card-background px-5 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-genuary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                    >
-                        Read the rules
-                    </Link>
-                </div>
 
                 {statusLine && (
                     <div className="rounded-xl border border-genuary/40 bg-genuary-soft/45 px-4 py-3 text-sm text-foreground">
@@ -178,8 +190,7 @@ export default async function GenuaryCupPage() {
                         role="status"
                         className="rounded-xl border border-border bg-card-background px-4 py-3 text-sm text-muted-foreground"
                     >
-                        Live Collector&apos;s Cup data is temporarily degraded. Showing the last
-                        available snapshot.
+                        Tezos is running slow. Standings will be back soon.
                     </p>
                 )}
             </header>
@@ -223,44 +234,20 @@ export default async function GenuaryCupPage() {
                     </li>
                 </ul>
                 <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
-                    Your Cup total covers pieces by other artists, bought from independent wallets.
-                    Every wallet is counted automatically from the chain.
+                    Your Cup total covers pieces by other artists. Every wallet is counted
+                    automatically from the chain.
                 </p>
             </section>
+
+            <CupFeed initial={feed} live={!finalResult && isCupOpen()} unread={unread} />
 
             {/* Leaderboard + Check a wallet */}
             <CupLeaderboardClient
                 rows={leaderboardRows}
                 winnerWallet={winner?.wallet ?? null}
                 finalized={Boolean(finalResult)}
+                unread={unread}
             />
-
-            {/* Check it yourself */}
-            <section
-                aria-labelledby="cup-verify-heading"
-                className="space-y-3 rounded-xl border border-border bg-card-background p-6"
-            >
-                <h2 id="cup-verify-heading" className="text-lg font-semibold text-foreground">
-                    Check it yourself
-                </h2>
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                    The final count comes from a script anyone can run against the chain. It reads
-                    the same rules and should match this page to the mutez.
-                </p>
-                <CopyCommandButton
-                    command={`node scripts/genuary-cup.mjs${NETWORK === "mainnet" ? "" : ` --network ${NETWORK}`}`}
-                />
-                <p className="text-xs text-muted-foreground">
-                    The full counting method is in the{" "}
-                    <Link
-                        href="/docs/genuary-cup"
-                        className="font-medium text-foreground underline underline-offset-4 hover:text-genuary"
-                    >
-                        Collector&apos;s Cup counting method
-                    </Link>
-                    .
-                </p>
-            </section>
 
             {/* Payout and safety */}
             <section
@@ -271,11 +258,13 @@ export default async function GenuaryCupPage() {
                     Payout and safety
                 </h2>
                 <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-                    <span>The prize is paid from Aleatory&apos;s wallet:</span>
                     {effectivePayoutWallet ? (
-                        <CupAddressDisplay address={effectivePayoutWallet} />
+                        <>
+                            <span>The prize is paid from Aleatory&apos;s wallet:</span>
+                            <CupAddressDisplay address={effectivePayoutWallet} />
+                        </>
                     ) : (
-                        <span className="font-mono text-foreground">(published before payout)</span>
+                        <span>The prize is paid from Aleatory&apos;s wallet.</span>
                     )}
                 </div>
                 <p className="text-sm font-bold leading-relaxed text-foreground">

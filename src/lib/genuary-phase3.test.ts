@@ -7,7 +7,7 @@
  * - seal-time boundaries at 00:00:00 UTC
  * - fixture verifying site core and `scripts/genuary-draw.mjs` agree bit-for-bit
  * - event store validation, rehearsal date, revealed prompts guard
- * - streaks calculation, jury conflict scaling & tie-break, payout splits
+ * - streaks calculation, jury tally & tie-break, payout splits
  *
  * Run: npx tsx src/lib/genuary-phase3.test.ts
  */
@@ -24,11 +24,7 @@ import GenuaryDrawPage, {
 } from "../app/genuary/draw/[day]/page";
 import { BLOCKED_GENERATORS } from "./blocklist";
 import { resetRedisClientForTesting } from "./cache";
-import {
-    getCachedGenuaryEntriesNonBlocking,
-    readCreatorsAtCutoff,
-    readMetadataAtCutoff,
-} from "./genuary-chain";
+import { getCachedGenuaryEntriesNonBlocking } from "./genuary-chain";
 import {
     compareAddresses,
     computeAwardPayoutTransfers,
@@ -42,6 +38,7 @@ import {
     type DrawSeedBlock,
     type FrozenDrawResult,
 } from "./genuary-draw-core.mjs";
+import { creatorsOf, readDocument, readStates } from "./genuary-entry-read.mjs";
 import {
     createGenuaryStoreKeys,
     genuaryStorePrefixFor,
@@ -397,7 +394,7 @@ async function run() {
         }
     });
 
-    await test("jury tally excludes conflicted juror, scales remaining votes, and detects ties", () => {
+    await test("jury tally adds up 3, 2 and 1 points and detects ties", () => {
         const tally = computeJuryTally({
             entries: [
                 { address: G1, name: "A", creators: [W1] },
@@ -405,35 +402,29 @@ async function run() {
                 { address: G3, name: "C", creators: [W3] },
             ],
             ballots: [
-                // Juror 1 has a conflict with G1 (excluded even if listed).
-                { ranking: [G2, G3, G1], conflicts: [G1] },
-                // Juror 2 votes G1 1st (3 pts), G2 2nd (2 pts), G3 3rd (1 pt).
-                { ranking: [G1, G2, G3], conflicts: [] },
-                // Juror 3 votes G1 1st (3 pts), G3 2nd (2 pts), G2 3rd (1 pt).
-                { ranking: [G1, G3, G2], conflicts: [] },
+                { ranking: [G2, G3, G1] },
+                { ranking: [G1, G2, G3] },
+                { ranking: [G1, G3, G2] },
             ],
         });
 
-        // G1: raw 6 from 2 non-conflicted jurors -> scaled 6 * (3 / 2) = 9
-        // G2: raw 3 + 2 + 1 = 6
-        // G3: raw 2 + 1 + 2 = 5
-        assert.equal(tally.rows[0].address, G1);
-        assert.equal(tally.rows[0].scaledPoints, 9);
-        assert.equal(tally.rows[0].conflictCount, 1);
-        assert.equal(tally.rows[1].address, G2);
-        assert.equal(tally.rows[1].scaledPoints, 6);
+        assert.deepEqual(
+            tally.rows.map((r) => [r.address, r.points, r.firstPlaceVotes]),
+            [
+                [G1, 7, 2],
+                [G2, 6, 1],
+                [G3, 5, 0],
+            ],
+        );
         assert.equal(tally.tied, false);
 
-        // Exact tie in scaled points AND first-place votes -> tied: true
+        // Exact tie in points AND first-place votes -> tied: true
         const tied = computeJuryTally({
             entries: [
                 { address: G1, name: "A" },
                 { address: G2, name: "B" },
             ],
-            ballots: [
-                { ranking: [G1, G2, G3], conflicts: [] },
-                { ranking: [G2, G1, G3], conflicts: [] },
-            ],
+            ballots: [{ ranking: [G1, G2, G3] }, { ranking: [G2, G1, G3] }],
         });
         assert.equal(tied.tied, true);
         assert.deepEqual(tied.tiedEntries, [G1, G2]);
@@ -487,7 +478,7 @@ async function run() {
         // A rehearsal window reads its own days: Day 1 entered on Day 1 is a streak of 1.
         const rehearsalStart = "2026-12-20T00:00:00Z";
         const rehearsalDay1 = Date.parse("2026-12-20T19:00:00Z");
-        const p3 = computeParticipation(W1, [1], rehearsalDay1, undefined, rehearsalStart);
+        const p3 = computeParticipation(W1, [1], rehearsalDay1, rehearsalStart);
         assert.equal(p3.currentStreak, 1);
         assert.equal(computeParticipation(W1, [1], rehearsalDay1).currentStreak, 0);
 
@@ -828,7 +819,6 @@ async function run() {
                 "week-1": {
                     [W1]: {
                         ranking: [G1],
-                        conflicts: [],
                         signature: "edsig...",
                         signedAt: "2027-01-09T00:00:00Z",
                     },
@@ -1013,7 +1003,6 @@ async function run() {
             // Site writes ballot and free entry -> Admin REST reads exact JSON strings.
             await setBallot("week-1", W3, {
                 ranking: [G1],
-                conflicts: [],
                 signature: "edsigtest",
                 publicKey: "edpktest",
                 signedAt: "2027-01-09T00:00:00Z",
@@ -1058,53 +1047,38 @@ async function run() {
 
     await test("cutoff state reads level cutoffLevel - 1: excludes tag/collab added in cutoff block and includes block before it", async () => {
         const cutoffLevel = 5000;
-        assert.equal(stateLevelForCutoff(cutoffLevel), 4999);
-
         const toHex = (obj: unknown) => Buffer.from(JSON.stringify(obj), "utf8").toString("hex");
-
-        // Tag added at level 5000 (the cutoff block itself) -> level.le=4999 returns prior version without genuary27.
-        const updatesByLevel = [
-            { level: 4998, value: toHex({ name: "Late Tag", tags: ["art"] }) },
-            { level: 5000, value: toHex({ name: "Late Tag", tags: ["art", "genuary27"] }) },
-        ];
-        // Tag added at level 4999 (the block before cutoff) -> level.le=4999 returns it.
-        const timelyUpdates = [
-            { level: 4998, value: toHex({ name: "On Time", tags: ["art"] }) },
-            { level: 4999, value: toHex({ name: "On Time", tags: ["art", "genuary27"] }) },
-        ];
-        // Collaborator W2 confirmed at level 5000 (cutoff block) -> level=4999 has only W1.
-        const collabByLevel: Record<number, { confirmed: string[] }> = {
-            4999: { confirmed: [W1] },
-            5000: { confirmed: [W1, W2] },
+        const documents: Record<string, { level: number; doc: unknown }[]> = {
+            [G1]: [
+                { level: 4000, doc: { name: "Late Tag", tags: ["art"] } },
+                { level: 5000, doc: { name: "Late Tag", tags: ["art", "genuary27"] } },
+            ],
+            [G2]: [
+                { level: 4000, doc: { name: "On Time", tags: ["art"] } },
+                { level: 4999, doc: { name: "On Time", tags: ["art", "genuary27"] } },
+            ],
         };
-
-        const mockTzkt = async <T>(path: string): Promise<T | null> => {
-            const leMatch = /level\.le=(\d+)/.exec(path);
-            if (leMatch && path.includes("/bigmaps/metadata/keys/content/updates")) {
-                const maxLevel = Number(leMatch[1]);
-                const src = path.includes(G1) ? updatesByLevel : timelyUpdates;
-                const filtered = src.filter((u) => u.level <= maxLevel);
-                const latest = filtered[filtered.length - 1];
-                return (latest ? [{ value: latest.value }] : []) as T;
+        const get = async <T>(path: string): Promise<T | null> => {
+            const key =
+                /contracts\/(\w+)\/bigmaps\/metadata\/historical_keys\/(\d+)\/content$/.exec(path);
+            if (key) {
+                const at = documents[key[1]].filter((d) => d.level <= Number(key[2])).at(-1);
+                return (at ? { value: toHex(at.doc) } : null) as T;
             }
-            const lvlMatch = /level=(\d+)/.exec(path);
-            if (lvlMatch && path.includes("path=collab")) {
-                return (collabByLevel[Number(lvlMatch[1])] ?? null) as T;
+            // W2 is confirmed in the cutoff block.
+            const level = Number(/level=(\d+)/.exec(path)?.[1]);
+            if (path.includes("path=collab")) {
+                return { confirmed: level < cutoffLevel ? [W1] : [W1, W2] } as T;
             }
-            if (path.includes("path=administrator")) {
-                return W1 as T;
-            }
-            return null;
+            return (path.includes("path=administrator") ? W1 : null) as T;
         };
-
-        const lateMeta = await readMetadataAtCutoff(G1, cutoffLevel, mockTzkt);
-        assert.deepEqual(lateMeta.tags, ["art"]);
-
-        const timelyMeta = await readMetadataAtCutoff(G2, cutoffLevel, mockTzkt);
-        assert.deepEqual(timelyMeta.tags, ["art", "genuary27"]);
-
-        const creators = await readCreatorsAtCutoff(G1, cutoffLevel, mockTzkt);
-        assert.deepEqual(creators, [W1]);
+        const level = stateLevelForCutoff(cutoffLevel);
+        const wanted = [G1, G2].map((address) => ({ generator: { address }, level }));
+        const states = await readStates(get, wanted, cutoffLevel);
+        const late = states.get(G1);
+        assert.deepEqual(readDocument(late?.content).tags, ["art"]);
+        assert.deepEqual(readDocument(states.get(G2)?.content).tags, ["art", "genuary27"]);
+        assert.deepEqual(late && creatorsOf(late), [W1]);
     });
 
     await test("ineligible wallets are excluded from draws, jurors are auto-ineligible, and ineligible creators are excluded from tally", async () => {
@@ -1156,7 +1130,7 @@ async function run() {
                     { address: G1, name: "Eligible", creators: [W1] },
                     { address: G2, name: "Has Ineligible Creator", creators: [W2, W4] },
                 ],
-                ballots: [{ ranking: [G2, G1], conflicts: [] }],
+                ballots: [{ ranking: [G2, G1] }],
                 ineligibleAddresses: new Set([W4]),
             });
             assert.deepEqual(
@@ -1861,7 +1835,7 @@ async function run() {
             assert.match(fullHtml, /Sorted eligible list \(2\)/);
             assert.match(fullHtml, /Matching entries \(1\)/);
             assert.match(fullHtml, /Factories \(1\)/);
-            assert.match(fullHtml, /Recorded: 2027-01-04T02:00:00Z/);
+            assert.match(fullHtml, /Recorded January 4, 2027, 02:00 UTC/);
             assert.doesNotMatch(
                 fullHtml,
                 /Seed and computation|genuary-draw\.mjs|free-entries\.json/,
@@ -2334,51 +2308,45 @@ async function run() {
                 if (url.endsWith(`/v1/contracts/${router}/storage`)) {
                     return jsonResp({ factories: [factory] });
                 }
+                if (url.endsWith("/v1/head")) return jsonResp({ level: 3000 });
+                const sealed = [
+                    { address: G1, artist: W1, alias: "Day Two Sketch", hour: "03" },
+                    { address: G2, artist: W3, alias: "Day Two Blocked", hour: "04" },
+                ];
                 if (url.includes(`/v1/contracts?creator=${factory}`)) {
-                    return jsonResp([
-                        {
-                            address: G1,
-                            alias: "Day Two Sketch",
-                            firstActivityTime: "2027-01-02T03:00:00Z",
-                            lastActivityTime: "2027-01-02T03:05:00Z",
-                        },
-                        {
-                            address: G2,
-                            alias: "Day Two Blocked",
-                            firstActivityTime: "2027-01-02T04:00:00Z",
-                            lastActivityTime: "2027-01-02T04:05:00Z",
-                        },
-                    ]);
+                    return jsonResp(
+                        sealed.map(({ address, artist, alias, hour }) => ({
+                            address,
+                            alias,
+                            firstActivityTime: `2027-01-02T${hour}:00:00Z`,
+                            lastActivityTime: `2027-01-02T${hour}:05:00Z`,
+                            lastActivity: 1500,
+                            sealed: true,
+                            confirmed: [artist],
+                            administrator: artist,
+                        })),
+                    );
                 }
-                if (url.includes(`target=${G1}&entrypoint=seal_code`)) {
-                    return jsonResp([{ timestamp: "2027-01-02T03:05:00Z" }]);
+                if (url.includes(`target.in=${G1},${G2}&entrypoint=seal_code`)) {
+                    return jsonResp(
+                        sealed.map(({ address, hour }) => ({
+                            target: { address },
+                            timestamp: `2027-01-02T${hour}:05:00Z`,
+                        })),
+                    );
                 }
-                if (url.includes(`target=${G2}&entrypoint=seal_code`)) {
-                    return jsonResp([{ timestamp: "2027-01-02T04:05:00Z" }]);
+                if (url.includes(`target.in=${G1},${G2}&entrypoint=append_code`)) {
+                    return jsonResp([]);
                 }
-                if (url.includes(`/contracts/${G1}/bigmaps/metadata/keys/content/updates`)) {
-                    return jsonResp([{ value: hexContent }]);
-                }
-                if (url.includes(`/contracts/${G2}/bigmaps/metadata/keys/content/updates`)) {
-                    return jsonResp([{ value: hexContent }]);
-                }
-                if (url.includes(`/contracts/${G1}/storage?`) && url.includes("path=collab")) {
-                    return jsonResp({ confirmed: [W1] });
-                }
-                if (url.includes(`/contracts/${G2}/storage?`) && url.includes("path=collab")) {
-                    return jsonResp({ confirmed: [W3] });
-                }
-                if (
-                    url.includes(`/contracts/${G1}/storage?`) &&
-                    url.includes("path=administrator")
-                ) {
-                    return jsonResp(W1);
-                }
-                if (
-                    url.includes(`/contracts/${G2}/storage?`) &&
-                    url.includes("path=administrator")
-                ) {
-                    return jsonResp(W3);
+                if (url.includes(`/v1/bigmaps/updates?contract.in=${G1},${G2}&path=metadata`)) {
+                    return jsonResp(
+                        sealed.map(({ address }) => ({
+                            level: 1500,
+                            path: "metadata",
+                            contract: { address },
+                            content: { key: "content", value: hexContent },
+                        })),
+                    );
                 }
 
                 throw new Error(`Unexpected fetch URL: ${url}`);

@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     openGraph: { type: "website", title: "Privacy" },
 };
 
-const UPDATED = "27 August 2026";
+const UPDATED = "26 December 2026";
 const CONTACT = "hello@aleatory.art";
 
 function H({ children }: { children: React.ReactNode }) {
@@ -69,6 +69,11 @@ export default function PrivacyPage() {
             <P>
                 Your wallet session is held in your browser&rsquo;s local storage so you are not
                 asked to reconnect on every page. Disconnecting clears it.
+            </P>
+            <P>
+                Genuary 2027 jurors get one cookie, on the jury page, when they sign in to vote. It
+                keeps their ballot open for eight hours. The pieces they have watched, and picks
+                they have not signed, are held in their browser&rsquo;s local storage.
             </P>
             <P>
                 Studio drafts are held in your browser&rsquo;s IndexedDB. A draft is not uploaded
