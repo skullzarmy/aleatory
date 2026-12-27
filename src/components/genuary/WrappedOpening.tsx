@@ -28,7 +28,7 @@ export function WrappedOpening({ story }: { story: WrappedStory }) {
     const button = useRef<HTMLButtonElement>(null);
     const { wallet, label, wall } = story;
     return (
-        <div className="relative flex min-h-[32rem] items-end overflow-hidden rounded-3xl border border-white/20 bg-black text-white sm:min-h-[42rem]">
+        <div className="relative flex min-h-[32rem] items-end overflow-hidden rounded-3xl border border-white/20 bg-black text-white sm:min-h-[36rem]">
             <div aria-hidden className="absolute inset-0">
                 <StillWall
                     pieces={wall}
