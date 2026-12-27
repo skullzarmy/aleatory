@@ -10,7 +10,6 @@
  */
 import { TezosOperationError, TezosToolkit } from "@taquito/taquito";
 import { InMemorySigner } from "@taquito/signer";
-import sharp from "sharp";
 import { NETWORK, RPC, siteUrl } from "../src/lib/config";
 import { cardTally, readCardRecord, renderCard } from "../src/lib/genuary-card-art";
 import {
@@ -292,6 +291,7 @@ async function pinCard(claim: Claim, creator: string): Promise<string> {
     const card = readCardRecord(claim.stamps);
     if (card.wallet !== claim.wallet) throw new Error("the record names another wallet");
     const svg = Buffer.from(renderCard(card));
+    const { default: sharp } = await import("sharp");
     const png = await sharp(svg).resize(CARD_IMAGE_SIZE, CARD_IMAGE_SIZE).png().toBuffer();
     const name = `stamp-card-${claim.wallet}`;
     const [artifactUri, imageUri] = await Promise.all([
@@ -443,8 +443,9 @@ async function connect(key: string, log: (message: string) => void): Promise<Cla
     if (chain.minter !== agent) {
         throw new Error(`${STAMP_CARD_CONTRACT} names ${chain.minter} as its minter, not ${agent}`);
     }
-    // Settings that can't read the line show today, and not on the day of the first claim.
-    await waitingClaims(0);
+    // A line that can't be read, or a `sharp` that won't load, shows today and not on the
+    // day of the first claim, and stops no piece.
+    await Promise.all([waitingClaims(0), import("sharp")]);
     log(
         `minting stamp cards from ${STAMP_CARD_CONTRACT} as ${agent}, line ${getGenuaryStorePrefix()}`,
     );

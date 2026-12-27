@@ -28,7 +28,9 @@ const {
 } = await import("./provider.mts");
 const { renderConfigFromEnv } = await import("./render.mts");
 const { heartbeat } = await import("./heartbeat.ts");
-const { startCardMinter } = await import("./claims.mts");
+// Only the provider with the line of claims loads the minter. Every other one
+// runs without it, whatever its network and whether or not `sharp` loads there.
+const minter = process.env.UPSTASH_REDIS_REST_URL ? await import("./claims.mts") : null;
 const { agentTurns } = await import("./turns.mts");
 const {
     keyFor,
@@ -93,7 +95,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
 }
 
 /** The Genuary stamp card minter, on the provider that has the line of claims. */
-const cards = startCardMinter(log, () => stopping);
+const cards = minter?.startCardMinter(log, () => stopping);
 
 /**
  * The wait between passes, woken early by a signal or a push. Most of this
