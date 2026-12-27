@@ -28,7 +28,7 @@ export const metadata: Metadata = {
     },
 };
 
-const RULES_AS_OF = "December 26, 2026";
+const RULES_AS_OF = "December 27, 2026";
 const PRIZE_POOL_TEZ = 3_000;
 const WEEKLY_PICKS = 4;
 const CONTACT_EMAIL = "genuary27@aleatory.art";
@@ -126,9 +126,8 @@ export default function GenuaryRulesPage() {
                         </RulesClause>
                         <RulesClause number="2.3">
                             The following people are ineligible for every prize: members of the
-                            Genuary 2027 organizing committee and jury, owners and staff of the
-                            Sponsor and the Administrator, and members of their immediate
-                            households.
+                            Genuary 2027 jury, owners and staff of the Sponsor and the
+                            Administrator, and members of their immediate households.
                         </RulesClause>
                         <RulesClause number="2.4">
                             Invited artists are eligible for every prize on the same terms as all

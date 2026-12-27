@@ -17,7 +17,7 @@ export const metadata: Metadata = {
         "Official rules for the Genuary 2027 Collector's Cup on Aleatory: 400 tez to the collector with the highest qualifying spend on Genuary pieces in January 2027, sponsored by FAFOlab and administered by Aleatory.",
 };
 
-const RULES_AS_OF = "December 26, 2026";
+const RULES_AS_OF = "December 27, 2026";
 
 export default function GenuaryCupRulesPage() {
     if (!isCupVisible()) notFound();
@@ -83,8 +83,8 @@ export default function GenuaryCupRulesPage() {
                         </Clause>
                         <Clause number="2.3">
                             The following people are ineligible: owners and staff of the Sponsor and
-                            the Administrator, members of the Genuary 2027 organizing committee and
-                            jury, and members of their immediate households.
+                            the Administrator, members of the Genuary 2027 jury, and members of
+                            their immediate households.
                         </Clause>
                         <Clause number="2.4">
                             Each participant is responsible for confirming that taking part is

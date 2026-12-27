@@ -48,6 +48,20 @@ interface StaticChangeEntry {
 
 const STATIC_RULES_CHANGES: readonly StaticChangeEntry[] = [
     {
+        at: "2026-12-27",
+        action: "rules.update",
+        target: "rules",
+        summary:
+            "Official Rules 2.3 updated: members of the organizing committee can enter and win.",
+    },
+    {
+        at: "2026-12-27",
+        action: "rules.update",
+        target: "cup-rules",
+        summary:
+            "Collector's Cup rules 2.3 updated: members of the organizing committee can take part and win.",
+    },
+    {
         at: "2026-12-26",
         action: "rules.update",
         target: "cup-rules",
