@@ -3,9 +3,8 @@
  * became of each.
  *
  * The site writes a claim once, with the card's record in it, and the render
- * provider's machine mints from that line (`provider/claims.mts`). A claim is
- * for the card's own wallet whoever sends it, so asking twice, or for somebody
- * else, changes nothing. The chain is the truth about who has a card: the
+ * provider's machine mints from that line (`provider/claims.mts`). The first
+ * claim a wallet signs is the one that counts, so asking twice changes nothing. The chain is the truth about who has a card: the
  * contract mints one per wallet, and a claim is only marked minted from there.
  */
 import mainnet from "../../contract/deployments/mainnet.json";

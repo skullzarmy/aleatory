@@ -439,7 +439,7 @@ async function main() {
                     next_token_id: 0,
                     metadata: meta(
                         "Genuary 2027 Stamp Cards",
-                        "31 days of Genuary, one card per wallet. Every stamp was earned by making or collecting art on Aleatory in January 2027, and it's drawn from the piece that earned it. No two cards look alike. The stamps and the code that draws them live on Tezos.",
+                        "31 days of Genuary, one card per wallet. Every stamp was earned by making or collecting art for Genuary 2027. The stamps and the code that draws them live on Tezos.",
                         {
                             version: "1.0.0",
                             authors: [`Aleatory <${SITE_URL.mainnet}>`],

@@ -43,10 +43,11 @@ export default function PrivacyPage() {
 
             <H>1. What we collect</H>
             <P>
-                <strong className="text-foreground">Nothing you type,</strong> because there is
-                nowhere to type it. No email address, no name, no payment details. Buying a piece is
-                a Tezos transaction between you and a contract, so no card or bank detail ever
-                reaches this site.
+                <strong className="text-foreground">One thing you type,</strong> if you claim a
+                Genuary 2027 stamp card: the name you put on it, which goes on the card and is
+                public. We ask for no email address and no payment details. Buying a piece is a
+                Tezos transaction between you and a contract, so no card or bank detail ever reaches
+                this site.
             </P>
             <P>
                 <strong className="text-foreground">Your wallet address,</strong> when you connect
@@ -123,7 +124,7 @@ export default function PrivacyPage() {
                 a generator, minting a piece, listing, buying and making an offer are all Tezos
                 transactions. They are public, permanent, and readable by anyone, including your
                 wallet address and everything you chose to publish: a generator&rsquo;s name and
-                description, and the generator&rsquo;s source code.
+                description, the generator&rsquo;s source code, and the name on a stamp card.
             </P>
             <P>There is no delete. Not by us, not by anyone. Publish accordingly.</P>
 

@@ -1,8 +1,9 @@
 """The Genuary 2027 stamp card, as a collectible.
 
 One card per wallet, minted to the wallet that earned it. A card is the stamps
-themselves: `aleatory:stamps` in its token metadata holds every stamp it
-carries, down to the operation that earned each one, and `code` holds the
+themselves: `aleatory:stamps` in its token metadata holds the name its owner put
+on it and every stamp it carries, down to the operation that earned each one, and
+`code` holds the
 program that draws them. Both are written once, so a card can be redrawn from
 this contract alone. The `ipfs://` document under `""` is the same picture for
 wallets and marketplaces that read nothing else.
