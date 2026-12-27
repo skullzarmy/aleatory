@@ -74,9 +74,10 @@ export function WrappedPicture({
                     style={{
                         display: "flex",
                         fontSize: line.length > 34 ? 50 : 72,
-                        fontWeight: 700,
+                        // The one font a picture is drawn in has no bold, so a stroke makes it.
+                        WebkitTextStroke: "3px #fff",
                         lineHeight: 1.05,
-                        letterSpacing: -2,
+                        letterSpacing: -1,
                         marginTop: 6,
                     }}
                 >

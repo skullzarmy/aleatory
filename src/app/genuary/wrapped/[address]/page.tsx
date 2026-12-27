@@ -143,7 +143,7 @@ export default async function WrappedPage({ params }: { params: Params }) {
                     </div>
                 ) : (
                     <div className="rounded-2xl border border-dashed border-border bg-card-background p-8 text-center">
-                        <p className="text-lg font-semibold text-foreground">No Genuary here yet</p>
+                        <p className="text-lg font-semibold text-foreground">No pieces here yet</p>
                         <p className="mt-2 text-sm text-muted-foreground">
                             There are 31 days of art to explore.{" "}
                             <Link
