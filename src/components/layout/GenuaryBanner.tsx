@@ -19,11 +19,22 @@ const REHEARSAL_CHIP =
  * rehearsal notice too: as a chip beside the Genuary line, or as the whole bar
  * where the Genuary line is hidden or dismissed.
  */
-export function GenuaryBanner({ rehearsalNotice = null }: { rehearsalNotice?: string | null }) {
+export function GenuaryBanner({
+    rehearsalNotice = null,
+    endsAtMs,
+    ended: endedAtRender,
+}: {
+    rehearsalNotice?: string | null;
+    /** When the event is over, for a page rendered before it was. */
+    endsAtMs: number;
+    ended: boolean;
+}) {
     const pathname = usePathname();
+    const [ended, setEnded] = useState(endedAtRender);
     const [dismissed, setDismissed] = useState(false);
 
     useEffect(() => {
+        if (Date.now() >= endsAtMs) setEnded(true);
         try {
             if (window.localStorage.getItem(BANNER_DISMISS_KEY) === "1") {
                 setDismissed(true);
@@ -31,7 +42,7 @@ export function GenuaryBanner({ rehearsalNotice = null }: { rehearsalNotice?: st
         } catch {
             // Storage unavailable (private mode or blocked).
         }
-    }, []);
+    }, [endsAtMs]);
 
     const showGenuary = !(
         dismissed ||
@@ -91,14 +102,22 @@ export function GenuaryBanner({ rehearsalNotice = null }: { rehearsalNotice?: st
                         Genuary 2027
                     </span>
                     <span>
-                        A new generative art theme every day in January on Tezos.{" "}
-                        <strong className="font-semibold">3,400 XTZ in prizes.</strong>
+                        {ended ? (
+                            "Genuary 2027 is a wrap."
+                        ) : (
+                            <>
+                                A new generative art theme every day in January on Tezos.{" "}
+                                <strong className="font-semibold">
+                                    3,400<span className="xtz">&nbsp;XTZ</span> in prizes.
+                                </strong>
+                            </>
+                        )}
                     </span>
                     <Link
                         href="/genuary"
                         className="font-semibold text-genuary-soft-foreground underline underline-offset-4 hover:opacity-80"
                     >
-                        Tell me more
+                        {ended ? "See the winners" : "Tell me more"}
                     </Link>
                 </div>
                 <button

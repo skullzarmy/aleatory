@@ -5,7 +5,6 @@ export declare const CUP_ANNOUNCE_DATE_ISO: string;
 export type CupExclusionCode =
     | "own-generator"
     | "self"
-    | "linked-wallet"
     | "sold-back"
     | "blocklisted"
     | "ineligible"
@@ -39,14 +38,6 @@ export interface CupIneligibleInput {
     readonly periods?: readonly CupDatedPeriod[];
 }
 
-export interface CupLinkInput {
-    readonly walletA: string;
-    readonly walletB: string;
-    readonly reason?: string;
-    readonly addedAt?: string | null;
-    readonly removedAt?: string | null;
-}
-
 export interface CupDisqualificationInput {
     readonly address: string;
     readonly reason?: string;
@@ -66,7 +57,6 @@ export interface CupConsoleInputs {
     readonly blocklist?: readonly CupBlocklistInput[];
     readonly genuaryIneligible?: readonly CupIneligibleInput[];
     readonly cupIneligible?: readonly CupIneligibleInput[];
-    readonly links?: readonly CupLinkInput[];
     readonly disqualified?: readonly CupDisqualificationInput[];
     readonly excluded?: readonly CupExclusionInput[];
 }
@@ -95,28 +85,6 @@ export interface CupRawTransaction {
     readonly seller?: string;
     readonly offerOpHash?: string;
     readonly marketplace?: string;
-}
-
-export interface CupChainTransfer {
-    readonly from: string;
-    readonly to: string;
-    readonly amountMutez: string | number | bigint;
-    readonly opHash: string;
-    readonly timestamp: string;
-    readonly level?: number;
-    readonly status?: string;
-    readonly entrypoint?: string | null;
-}
-
-export interface CupChainLink {
-    readonly source: "chain";
-    readonly walletA: string;
-    readonly walletB: string;
-    readonly from: string;
-    readonly to: string;
-    readonly opHash: string;
-    readonly timestamp: string;
-    readonly amountMutez: string;
 }
 
 export interface CupTransactionRow {
@@ -151,8 +119,6 @@ export interface CupStandingRow {
     readonly countedCount: number;
     readonly reachedAt: string;
     readonly reachedOpId: number;
-    /** Other wallets linked to this one, counted with it as one participant. */
-    readonly linkedWallets?: readonly string[];
 }
 
 export interface CupCountResult {
@@ -163,7 +129,6 @@ export interface CupCountResult {
     readonly standings: CupStandingRow[];
     readonly counted: CupTransactionRow[];
     readonly excluded: CupExcludedRow[];
-    readonly chainLinks: CupChainLink[];
 }
 
 export interface CupForfeitRecord {
@@ -199,7 +164,6 @@ export interface CupComparisonResult {
     readonly walletDiffs: CupWalletComparison[];
 }
 
-export declare function canonicalWalletPairKey(a: string, b: string): string;
 export declare function cupTransactionKey(opHash: string, contentIndex?: number | null): string;
 export declare function isEntryActiveDuringWindow(
     entry: {
@@ -219,7 +183,6 @@ export declare function computeCollectorsCup(input: {
     readonly stateLevel?: number | null;
     readonly generators: readonly CupGeneratorInput[];
     readonly transactions: readonly CupRawTransaction[];
-    readonly chainTransfers?: readonly CupChainTransfer[];
     readonly consoleInputs?: CupConsoleInputs;
 }): CupCountResult;
 export declare function compareCupResults(

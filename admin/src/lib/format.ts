@@ -19,3 +19,15 @@ export function shortAddress(a: string): string {
     if (!a || a.length < 12) return a;
     return `${a.slice(0, 6)}…${a.slice(-4)}`;
 }
+
+const UTC_DATE = new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+});
+
+/** "December 30 at 00:00 UTC". */
+export function utcMoment(iso: string): string {
+    const d = new Date(iso);
+    return `${UTC_DATE.format(d)} at ${d.toISOString().slice(11, 16)} UTC`;
+}

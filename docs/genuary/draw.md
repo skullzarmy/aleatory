@@ -11,9 +11,13 @@ For entry tag rules, see [entry spec](https://aleatory.art/docs/genuary-tags).
 3. The remaining addresses are sorted ascending (plain string compare), and one winner is drawn at random.
 4. If there are no eligible entrants, there is no winner, and that day's prize rolls into the next day's draw (Day 31's prize rolls into the grand prize).
 
-## Free entries from CSV
+## Free entries
 
-`scripts/genuary-draw.mjs` accepts a local CSV file with `--free-entries <path.csv>` in addition to JSON files and URLs:
+An emailed entry names its day and counts for that day if it arrives any time before the day's cutoff, including before the event starts. It is added in the admin console under **Free entries**, with its day and the time it was received, and can be changed there until that day is drawn.
+
+`scripts/genuary-draw.mjs` draws from the entries stored for the day. `--free-entries` adds more from a file or URL, and a wallet in both keeps its stored entry, so nothing stored is lost. A dry run with the store settings uses that same list. Without them it uses the list the site has published for the day.
+
+`--free-entries <path.csv>` reads a local CSV file, and JSON files and URLs work too:
 
 - Comma-separated rows with optional double-quoted fields (escaped quotes `""` supported).
 - The wallet column is the first header matching `address`, `wallet`, `tezos_address`, or `tezos address` (case-insensitive).
@@ -21,22 +25,22 @@ For entry tag rules, see [entry spec](https://aleatory.art/docs/genuary-tags).
 - The received time column is the first header matching `receivedAt`, `received_at`, or `received` (case-insensitive).
 - With no matching wallet header, the script selects the first column containing Tezos wallet addresses.
 - Each entry is stored as `{ address, workUrl, receivedAt }`. Addresses are trimmed, validated, and deduplicated. Rows with an invalid wallet or missing `workUrl` or `receivedAt` are skipped, with the skipped count, line numbers, and reasons printed next to the loaded free-entry count in both human and `--json` output. Each `receivedAt` must be a valid UTC timestamp before the day's cutoff (00:00 UTC the next day).
-- A dry run lists skipped rows and invalid or late `receivedAt` values. `--write` refuses to write when any row is skipped or has an invalid, non-UTC, or late `receivedAt`.
+- A dry run lists skipped rows and invalid or late `receivedAt` values. `--write` refuses to write when any row is skipped, or when any row or stored entry has an invalid, non-UTC, or late `receivedAt`.
 
 ## Recording a draw
 
 `scripts/genuary-draw.mjs` runs as a dry run by default, printing the computed result, the Upstash Redis keys and fields it would write, the free entries it would store, and any record already stored for that day. Pass `--write` to record the day in Upstash Redis and revalidate the public site:
 
 ```sh
-node scripts/genuary-draw.mjs --day 2 --network mainnet --free-entries ./day-02.csv --write
+node scripts/genuary-draw.mjs --day 2 --network mainnet --write
 ```
 
 Flags and environment:
 
-- `--write` reads Days 1..N-1 from the stored `results` hash (and forfeits from the `forfeits` hash) without redrawing earlier days, stopping if any earlier day has no stored result. It refuses on skipped CSV rows or invalid/late `receivedAt` timestamps, and writes free entries and result together in one Upstash `/multi-exec` transaction.
+- `--write` reads Days 1..N-1 from the stored `results` hash (and forfeits from the `forfeits` hash) without redrawing earlier days, stopping if any earlier day has no stored result. It refuses on skipped CSV rows or invalid/late `receivedAt` timestamps, and writes free entries and result together in one step. If the day's stored entries or result changed while the draw ran, it stores nothing and says to run it again.
 
 - `--context <ctx>` scopes the store key prefix (default `production`).
-- `--overwrite` replaces an existing result for the day with `HSET` and prints the old winner next to the new one. Without `--overwrite`, `--write` uses `HSETNX` and exits non-zero when a result already exists.
+- `--overwrite` replaces an existing result for the day and prints the old winner next to the new one. Without `--overwrite`, `--write` exits non-zero when a result already exists.
 - `--note "<text>"` attaches a `note` field to the stored draw result (for rehearsal or test draws).
 - `--json` prints the stored records on `--write`, or the computed result and dry-run store preview without `--write`.
 - Environment variables: `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (required for `--write`, optional for dry-run store inspection), plus `ALEATORY_SITE_URL` and `REVALIDATE_TOKEN` to refresh the `genuary` cache tag after writing.

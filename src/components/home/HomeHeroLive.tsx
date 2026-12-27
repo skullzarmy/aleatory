@@ -3,19 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { IsolateFrame } from "@/components/IsolateFrame";
 import { useDeps } from "@/components/useDeps";
+import { randomPreviewSeed } from "@/lib/preview-seed";
 
 const CYCLE_MS = 6_000;
-
-function generateSeed(): string {
-    const bytes = crypto.getRandomValues(new Uint8Array(32));
-    return (
-        "oo" +
-        Array.from(bytes)
-            .map((b) => b.toString(16).padStart(2, "0"))
-            .join("")
-            .slice(0, 49)
-    );
-}
 
 /**
  * Lazy-loaded live isolate renderer for the home hero.
@@ -53,7 +43,7 @@ export function HomeHeroLive({
     const canMountFrame = depsReady || depsError !== null;
 
     const requestNextSeed = useCallback(() => {
-        const nextSeed = generateSeed();
+        const nextSeed = randomPreviewSeed();
         const nextSlot: 0 | 1 = activeSlot === 0 ? 1 : 0;
         setSlots((prev) => (nextSlot === 0 ? [nextSeed, prev[1]] : [prev[0], nextSeed]));
         setPendingSlot(nextSlot);

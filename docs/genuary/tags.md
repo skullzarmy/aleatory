@@ -1,6 +1,6 @@
 # Genuary 2027 Entry Specification
 
-How entries are counted for **Genuary 2027 on Aleatory** (Jan 1 to 31, 2027, UTC). Anyone can enter without asking, and anyone can recount entries from Tezos chain data using these rules. For the daily draw, see [draw spec](https://aleatory.art/docs/genuary-draw).
+How entries are counted for **Genuary 2027 on Aleatory** (Jan 1 to 31, 2027, UTC). Anyone can enter without asking. For the daily draw, see [draw spec](https://aleatory.art/docs/genuary-draw).
 
 ## The tag
 

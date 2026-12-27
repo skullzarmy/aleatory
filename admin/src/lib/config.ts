@@ -32,6 +32,12 @@ export function tzktLink(hashOrAddress: string): string {
     return `${TZKT_WEB[NETWORK]}/${hashOrAddress}`;
 }
 
+/** Where this network's public site is. It serves the covers the console shows. */
+export const SITE_URL: Record<Network, string> = {
+    shadownet: "https://shadownet.aleatory.art",
+    mainnet: "https://aleatory.art",
+};
+
 // The public site lists all providers; `provider` here is the one this
 // operator runs and administers.
 export const ADDRESSES = {
@@ -56,3 +62,8 @@ export const BRAND = {
     name: "Aleatory Admin",
     description: "Operator console for the Aleatory marketplace and render provider.",
 };
+
+/** The juror who runs this console, by the name on their seat. */
+export const CONSOLE_JUROR = "skllzrmy";
+/** The jury's public names, which a seat carries. */
+export const JUROR_NAMES = [CONSOLE_JUROR, "RubisCO", "UnknownCollector"] as const;

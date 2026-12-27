@@ -5,6 +5,7 @@ import {
     fetchGenerators,
     fetchGeneratorsDeployedBy,
     fetchContractsByAddress,
+    fetchAllTokens,
     fetchRecentTokens,
     fetchTokensIn,
     fetchStorage,
@@ -484,19 +485,12 @@ export async function fetchLiveMints(): Promise<LiveMintsCatalog> {
 
             const [aliasByAddress, allTokens] = await Promise.all([
                 namesFor(genAddresses),
-                (async () => {
-                    const PAGE = 1000;
-                    const tokens: TzktToken[] = [];
-                    for (let offset = 0; ; offset += PAGE) {
-                        const batch = await fetchRecentTokens(mintingAddresses, PAGE, offset);
-                        tokens.push(...batch);
-                        if (batch.length < PAGE) break;
-                    }
-                    if (tokens.length === 0 && mintingAddresses.length > 0) {
+                fetchAllTokens(mintingAddresses).then((tokens) => {
+                    if (tokens.length === 0) {
                         throw new Error("Indexer returned no tokens for active generators");
                     }
                     return tokens;
-                })(),
+                }),
             ]);
 
             const dropdownGenerators = pickerNames(activeGenerators, aliasByAddress);

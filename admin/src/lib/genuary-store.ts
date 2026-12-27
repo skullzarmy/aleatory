@@ -5,7 +5,6 @@
  */
 import { CODE_BLOCKED_GENERATORS } from "@/lib/blocklist";
 import {
-    canonicalWalletPairKey,
     cupTransactionKey,
     type CupConsoleInputs,
     type CupFinalResult,
@@ -19,7 +18,6 @@ import {
     normalizeWindowStartIso,
     type DrawForfeitRecord,
     type FrozenDrawResult,
-    type PayoutTransfer,
 } from "@/lib/genuary-draw-core.mjs";
 import {
     GENUARY_AWARD_IDS,
@@ -36,7 +34,6 @@ import {
     parsePick,
     type StoredBallot,
     type StoredDayFreeEntries,
-    type StoredFreeEntry,
     type StoredPayout,
     type StoredPick,
 } from "./genuary-store-records.mjs";
@@ -171,6 +168,8 @@ export interface ExclusionPeriod {
 }
 
 export interface StoredJurorEntry {
+    /** The juror's public name, for the console. */
+    readonly name?: string;
     readonly addedAt: string;
     readonly removedAt?: string;
     readonly removedReason?: string;
@@ -219,15 +218,6 @@ export interface AuditLogEntry {
     readonly target: string;
     readonly before: unknown;
     readonly after: unknown;
-}
-
-export interface StoredCupLink {
-    readonly walletA: string;
-    readonly walletB: string;
-    readonly reason: string;
-    readonly addedAt: string;
-    readonly removedAt?: string;
-    readonly removedReason?: string;
 }
 
 export interface StoredCupDisqualification {
@@ -878,14 +868,6 @@ export async function getAllFreeEntries(): Promise<Record<number, StoredDayFreeE
     return out;
 }
 
-export async function saveDayFreeEntries(
-    day: number,
-    data: StoredDayFreeEntries,
-): Promise<Record<number, StoredDayFreeEntries>> {
-    await hsetField(GENUARY_STORE_KEYS.freeEntries, String(day), data);
-    return getAllFreeEntries();
-}
-
 /**
  * Atomic compare-and-set update for one day's free entries field, retrying on
  * concurrent conflicts so two simultaneous edits both land.
@@ -942,10 +924,6 @@ export async function saveDrawResultIfAbsent(
     return hsetFieldNx(GENUARY_STORE_KEYS.results, String(day), result);
 }
 
-export async function deleteDrawResult(day: number): Promise<void> {
-    await hdelField(GENUARY_STORE_KEYS.results, String(day));
-}
-
 export async function getAwardBallots(
     award: GenuaryAwardId,
 ): Promise<Record<string, StoredBallot>> {
@@ -970,14 +948,6 @@ export async function getAllBallots(): Promise<
         if (Object.keys(map).length > 0) out[award] = map;
     }
     return out;
-}
-
-export async function saveBallot(
-    award: GenuaryAwardId,
-    juror: string,
-    ballot: StoredBallot,
-): Promise<void> {
-    await hsetField(ballotsKeyForAward(award), juror, ballot);
 }
 
 export async function getAllForfeits(): Promise<Record<number, StoredForfeit>> {
@@ -1112,13 +1082,6 @@ export async function markBlocklistRemoved(
     };
     await hsetField(GENUARY_STORE_KEYS.blocklist, address, updated);
     return updated;
-}
-
-export async function deleteBlocklistAddition(
-    address: string,
-    removedReason = "Removed",
-): Promise<void> {
-    await markBlocklistRemoved(address, removedReason);
 }
 
 export async function getEffectiveBlocklistEntries(): Promise<EffectiveBlocklistEntry[]> {
@@ -1282,13 +1245,6 @@ export async function markIneligibleRemoved(
     return updated;
 }
 
-export async function deleteIneligibleAddition(
-    address: string,
-    removedReason = "Removed",
-): Promise<void> {
-    await markIneligibleRemoved(address, removedReason);
-}
-
 /**
  * Full history of exclusion periods across both jurors and console ineligible
  * wallets. Both sources are kept when a wallet appears in both, and every
@@ -1373,6 +1329,7 @@ export async function getJurorEntries(): Promise<Record<string, StoredJurorEntry
         if (periods.length === 0) continue;
         const latest = periods[periods.length - 1];
         out[addr] = {
+            ...(typeof v.name === "string" && v.name ? { name: v.name } : {}),
             addedAt: latest.addedAt,
             ...(latest.removedAt ? { removedAt: latest.removedAt } : {}),
             ...(latest.removedReason ? { removedReason: latest.removedReason } : {}),
@@ -1390,7 +1347,7 @@ export async function getJurors(): Promise<string[]> {
         .sort(compareAddresses);
 }
 
-export async function addJuror(address: string, addedAtIso?: string): Promise<void> {
+export async function addJuror(address: string, addedAtIso?: string, name?: string): Promise<void> {
     const ts = addedAtIso ?? getGenuaryNow().toISOString();
     const existing = (await getJurorEntries())[address];
     const prior = existing?.periods ? [...existing.periods] : [];
@@ -1399,7 +1356,9 @@ export async function addJuror(address: string, addedAtIso?: string): Promise<vo
         return;
     }
     const periods: ExclusionPeriod[] = [...prior, { addedAt: ts }];
+    const seat = name || existing?.name;
     await hsetField(GENUARY_STORE_KEYS.jurors, address, {
+        ...(seat ? { name: seat } : {}),
         addedAt: ts,
         periods,
     });
@@ -1439,25 +1398,12 @@ export async function removeJuror(
     }
     const latest = prior[prior.length - 1];
     await hsetField(GENUARY_STORE_KEYS.jurors, address, {
+        ...(existing.name ? { name: existing.name } : {}),
         addedAt: latest?.addedAt ?? existing.addedAt,
         removedAt: latest?.removedAt ?? ts,
         removedReason: latest?.removedReason ?? cleanReason,
         periods: prior,
     });
-}
-
-export async function saveJurors(jurors: readonly string[]): Promise<string[]> {
-    const clean = [...new Set(jurors.map((j) => j.trim()).filter(isTezosWalletAddress))].sort(
-        compareAddresses,
-    );
-    const current = await getJurors();
-    for (const addr of current) {
-        if (!clean.includes(addr)) await removeJuror(addr);
-    }
-    for (const addr of clean) {
-        if (!current.includes(addr)) await addJuror(addr);
-    }
-    return clean;
 }
 
 export async function getAuditLog(): Promise<AuditLogEntry[]> {
@@ -1601,67 +1547,6 @@ export async function markCupIneligibleRemoved(
     return updated;
 }
 
-export async function getCupLinks(): Promise<Record<string, StoredCupLink>> {
-    const raw = await hgetAll(GENUARY_STORE_KEYS.cupLinks);
-    const out: Record<string, StoredCupLink> = {};
-    for (const [key, v] of Object.entries(raw)) {
-        if (
-            !isRecord(v) ||
-            typeof v.walletA !== "string" ||
-            typeof v.walletB !== "string" ||
-            typeof v.reason !== "string" ||
-            typeof v.addedAt !== "string"
-        ) {
-            continue;
-        }
-        out[key] = {
-            walletA: v.walletA,
-            walletB: v.walletB,
-            reason: v.reason,
-            addedAt: v.addedAt,
-            ...(typeof v.removedAt === "string" ? { removedAt: v.removedAt } : {}),
-            ...(typeof v.removedReason === "string" ? { removedReason: v.removedReason } : {}),
-        };
-    }
-    return out;
-}
-
-export async function saveCupLink(
-    walletA: string,
-    walletB: string,
-    reason: string,
-    addedAtIso?: string,
-): Promise<StoredCupLink> {
-    const pairKey = canonicalWalletPairKey(walletA, walletB);
-    const [a, b] = pairKey.split("|");
-    const entry: StoredCupLink = {
-        walletA: a,
-        walletB: b,
-        reason: reason.trim(),
-        addedAt: addedAtIso ?? getGenuaryNow().toISOString(),
-    };
-    await hsetField(GENUARY_STORE_KEYS.cupLinks, pairKey, entry);
-    return entry;
-}
-
-export async function markCupLinkRemoved(
-    walletA: string,
-    walletB: string,
-    removedReason: string,
-    removedAtIso?: string,
-): Promise<StoredCupLink | null> {
-    const pairKey = canonicalWalletPairKey(walletA, walletB);
-    const existing = (await getCupLinks())[pairKey];
-    if (!existing) return null;
-    const updated: StoredCupLink = {
-        ...existing,
-        removedAt: removedAtIso ?? getGenuaryNow().toISOString(),
-        removedReason: removedReason.trim() || "Unlinked",
-    };
-    await hsetField(GENUARY_STORE_KEYS.cupLinks, pairKey, updated);
-    return updated;
-}
-
 export async function getCupDisqualifications(): Promise<
     Record<string, StoredCupDisqualification>
 > {
@@ -1791,10 +1676,6 @@ export async function getCupFinalResult(): Promise<StoredCupFinalResult | null> 
     return parsed as unknown as StoredCupFinalResult;
 }
 
-export async function saveCupFinalResult(result: StoredCupFinalResult): Promise<void> {
-    await hsetField(GENUARY_STORE_KEYS.cupResult, "final", result);
-}
-
 /** Atomic HSETNX freeze for the finalized Collector's Cup result. */
 export async function saveCupFinalResultIfAbsent(result: StoredCupFinalResult): Promise<boolean> {
     return hsetFieldNx(GENUARY_STORE_KEYS.cupResult, "final", result);
@@ -1843,12 +1724,11 @@ export async function deleteCupFinalResult(): Promise<void> {
 }
 
 export async function getCupConsoleInputs(): Promise<CupConsoleInputs> {
-    const [blocklist, genuaryIneligible, cupIneligibleMap, linksMap, disqualifiedMap, excludedMap] =
+    const [blocklist, genuaryIneligible, cupIneligibleMap, disqualifiedMap, excludedMap] =
         await Promise.all([
             getEffectiveBlocklistEntries(),
             getEffectiveIneligibleEntries(),
             getCupIneligibleAdditions(),
-            getCupLinks(),
             getCupDisqualifications(),
             getCupExclusions(),
         ]);
@@ -1875,13 +1755,6 @@ export async function getCupConsoleInputs(): Promise<CupConsoleInputs> {
                     removedAt: p.removedAt ?? null,
                 })),
             })),
-        links: Object.values(linksMap).map((l) => ({
-            walletA: l.walletA,
-            walletB: l.walletB,
-            reason: l.reason,
-            addedAt: l.addedAt,
-            removedAt: l.removedAt ?? null,
-        })),
         disqualified: Object.values(disqualifiedMap).map((d) => ({
             address: d.address,
             reason: d.reason,

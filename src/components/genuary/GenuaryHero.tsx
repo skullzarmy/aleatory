@@ -221,7 +221,7 @@ export function GenuaryHero({
                                 >
                                     <Trophy className="h-4 w-4 shrink-0" aria-hidden="true" />
                                     <span>
-                                        Collectors: win {GENUARY.prizes.cupPool} in the
+                                        Collectors: win {GENUARY.prizes.cupPool} XTZ in the
                                         Collector&apos;s Cup
                                     </span>
                                     <ArrowRight

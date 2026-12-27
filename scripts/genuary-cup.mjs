@@ -15,21 +15,24 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-    canonicalWalletPairKey,
-    compareCupResults,
-    computeCollectorsCup,
-} from "../src/lib/genuary-cup-core.mjs";
+import { compareCupResults, computeCollectorsCup } from "../src/lib/genuary-cup-core.mjs";
 import {
     dayCutoffIso,
     eventWindowEndIso,
-    GENUARY_DAYS,
     GENUARY_START_ISO,
     genuaryEntryDayCore,
     hasGenuaryTagCore,
     normalizeWindowStartIso,
     stateLevelForCutoff,
 } from "../src/lib/genuary-draw-core.mjs";
+import {
+    chunks,
+    paced,
+    pages,
+    readSealed,
+    readStorageHistory,
+    readWindowAdmins,
+} from "../src/lib/genuary-entry-read.mjs";
 
 const TZKT = {
     mainnet: "https://api.tzkt.io",
@@ -41,7 +44,6 @@ const DEFAULT_SITE = {
     shadownet: "https://shadownet.aleatory.art",
 };
 
-const PAGE_SIZE = 1000;
 const CHUNK_SIZE = 40;
 const TX_CHUNK_SIZE = 100;
 
@@ -86,25 +88,6 @@ function parseArgs(argv) {
     return out;
 }
 
-function chunkArray(items, size) {
-    const out = [];
-    for (let i = 0; i < items.length; i += size) {
-        out.push(items.slice(i, i + size));
-    }
-    return out;
-}
-
-function bytesToString(hex) {
-    if (typeof hex !== "string") return "";
-    const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
-    if (!clean || clean.length % 2 !== 0) return "";
-    const bytes = new Uint8Array(clean.length / 2);
-    for (let i = 0; i < bytes.length; i++) {
-        bytes[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16);
-    }
-    return new TextDecoder().decode(bytes);
-}
-
 async function fetchJson(url, { allow404 = true } = {}) {
     const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
     if (res.status === 204 || (allow404 && res.status === 404)) return null;
@@ -135,9 +118,9 @@ async function loadJsonSource(target, { optional = false } = {}) {
     return JSON.parse(readFileSync(target, "utf8"));
 }
 
-async function fetchRouterContracts(api, router) {
+async function fetchRouterContracts(get, router) {
     if (!router) return { factories: [], marketplaces: [] };
-    const storage = await fetchJson(`${api}/v1/contracts/${router}/storage`);
+    const storage = await get(`/v1/contracts/${router}/storage`);
     const factories = [];
     if (Array.isArray(storage?.factories)) factories.push(...storage.factories);
     if (typeof storage?.factory === "string") factories.push(storage.factory);
@@ -147,16 +130,9 @@ async function fetchRouterContracts(api, router) {
     if (typeof storage?.marketplace === "string" && storage.marketplace) {
         marketplaces.push(storage.marketplace);
     }
-    for (let offset = 0; offset < 1000; offset += 100) {
-        const page = await fetchJson(
-            `${api}/v1/contracts/${router}/storage/history?limit=100&offset=${offset}`,
-        );
-        if (!Array.isArray(page) || page.length === 0) break;
-        for (const row of page) {
-            const m = row?.value?.marketplace;
-            if (typeof m === "string" && m) marketplaces.push(m);
-        }
-        if (page.length < 100) break;
+    for (const { value } of await readStorageHistory(get, router)) {
+        const m = value?.marketplace;
+        if (typeof m === "string" && m) marketplaces.push(m);
     }
 
     return {
@@ -165,132 +141,16 @@ async function fetchRouterContracts(api, router) {
     };
 }
 
-async function fetchCutoffBlocks(api, windowStartIso) {
-    const map = new Map();
-    for (let d = 1; d <= GENUARY_DAYS; d++) {
-        const cutoff = dayCutoffIso(d, windowStartIso);
-        const rows = await fetchJson(
-            `${api}/v1/blocks?timestamp.ge=${encodeURIComponent(cutoff)}&sort.asc=level&limit=1&select=level,hash,timestamp`,
-        );
-        if (Array.isArray(rows) && rows[0]) map.set(d, rows[0]);
-    }
-    return map;
-}
-
-async function fetchGeneratorsForFactories(api, factories) {
-    const out = [];
-    const seen = new Set();
-    for (const factory of factories) {
-        for (let offset = 0; ; offset += 200) {
-            const page = await fetchJson(
-                `${api}/v1/contracts?creator=${factory}&sort.desc=firstActivityTime&limit=200&offset=${offset}&select=address,alias,firstActivityTime`,
-            );
-            if (!Array.isArray(page) || page.length === 0) break;
-            for (const c of page) {
-                if (c?.address && !seen.has(c.address)) {
-                    seen.add(c.address);
-                    out.push(c);
-                }
-            }
-            if (page.length < 200) break;
-        }
-    }
-    return out;
-}
-
-async function fetchSealTime(api, contract) {
-    const txs = await fetchJson(
-        `${api}/v1/operations/transactions?target=${contract.address}&entrypoint=seal_code&status=applied&sort.asc=level&limit=1&select=timestamp`,
+/** The last block before a day's cutoff, or null while the day has yet to close. */
+async function fetchStateLevel(get, day, windowStartIso) {
+    const cutoff = dayCutoffIso(day, windowStartIso);
+    const rows = await get(
+        `/v1/blocks?timestamp.ge=${encodeURIComponent(cutoff)}&sort.asc=level&limit=1&select=level,hash,timestamp`,
     );
-    if (Array.isArray(txs) && txs[0]?.timestamp) return txs[0].timestamp;
-    const sealed = await fetchJson(
-        `${api}/v1/contracts/${contract.address}/storage?path=art.code_sealed`,
-    );
-    if (sealed === false) return null;
-    return contract.firstActivityTime ?? null;
+    return Array.isArray(rows) && rows[0] ? stateLevelForCutoff(rows[0].level) : null;
 }
 
-async function fetchEntryAtCutoff(api, contract, cutoffLevel) {
-    const stateLevel = cutoffLevel !== null ? stateLevelForCutoff(cutoffLevel) : null;
-    const levelQ = stateLevel !== null ? `level=${stateLevel}&` : "";
-    let tags = [];
-    let name = contract.alias || contract.address;
-    if (stateLevel !== null) {
-        const updates = await fetchJson(
-            `${api}/v1/contracts/${contract.address}/bigmaps/metadata/keys/content/updates?level.le=${stateLevel}&sort.desc=id&limit=1&select=value`,
-        );
-        const hex = Array.isArray(updates) ? updates[0]?.value : null;
-        if (typeof hex === "string" && hex) {
-            try {
-                const doc = JSON.parse(bytesToString(hex));
-                if (Array.isArray(doc?.tags)) tags = doc.tags;
-                if (typeof doc?.name === "string" && doc.name) name = doc.name;
-            } catch {}
-        }
-    } else {
-        const cur = await fetchJson(
-            `${api}/v1/contracts/${contract.address}/bigmaps/metadata/keys/content`,
-        );
-        if (typeof cur?.value === "string" && cur.value) {
-            try {
-                const doc = JSON.parse(bytesToString(cur.value));
-                if (Array.isArray(doc?.tags)) tags = doc.tags;
-                if (typeof doc?.name === "string" && doc.name) name = doc.name;
-            } catch {}
-        }
-    }
-
-    const [collab, admin] = await Promise.all([
-        fetchJson(`${api}/v1/contracts/${contract.address}/storage?${levelQ}path=collab`),
-        fetchJson(`${api}/v1/contracts/${contract.address}/storage?${levelQ}path=administrator`),
-    ]);
-    const creators = new Set();
-    if (typeof admin === "string" && admin) creators.add(admin);
-    if (Array.isArray(collab?.confirmed)) {
-        for (const c of collab.confirmed) {
-            if (typeof c === "string" && c) creators.add(c);
-        }
-    }
-    return { name, tags, creators: [...creators] };
-}
-
-async function fetchWindowAdmins(api, generator, windowStartIso, windowEndIso, stateLevel) {
-    const levelQ = stateLevel !== null ? `&level.le=${stateLevel}` : "";
-    const rows = await fetchJson(
-        `${api}/v1/contracts/${generator}/storage/history?limit=100${levelQ}`,
-    );
-    if (!Array.isArray(rows) || rows.length === 0) return [];
-    const startMs = Date.parse(windowStartIso);
-    const endMs = Date.parse(windowEndIso);
-    const admins = new Set();
-    let latestBefore = null;
-    for (const row of rows) {
-        const admin = row?.value?.administrator;
-        if (typeof admin !== "string" || !admin) continue;
-        const ms = row.timestamp ? Date.parse(row.timestamp) : Number.NaN;
-        if (!Number.isFinite(ms)) continue;
-        if (ms < startMs) {
-            if (!latestBefore || ms > latestBefore.ms) latestBefore = { ms, admin };
-        } else if (ms < endMs) {
-            admins.add(admin);
-        }
-    }
-    if (latestBefore) admins.add(latestBefore.admin);
-    return [...admins];
-}
-
-async function fetchPaginatedEvents(api, baseQuery) {
-    const out = [];
-    for (let offset = 0; ; offset += PAGE_SIZE) {
-        const page = await fetchJson(
-            `${api}/v1/contracts/events?${baseQuery}&limit=${PAGE_SIZE}&offset=${offset}`,
-        );
-        if (!Array.isArray(page) || page.length === 0) break;
-        out.push(...page);
-        if (page.length < PAGE_SIZE) break;
-    }
-    return out;
-}
+const fetchPaginatedEvents = (get, query) => pages(get, `/v1/contracts/events?${query}`);
 
 function formatHuman(computed, comparison, published) {
     const lines = [];
@@ -348,7 +208,6 @@ async function runOffline(args) {
         stateLevel,
         generators: chain?.generators ?? [],
         transactions: chain?.transactions ?? [],
-        chainTransfers: chain?.chainTransfers ?? [],
         consoleInputs: inputs,
     });
 
@@ -411,58 +270,50 @@ async function main() {
               ? ineligibleRaw
               : [],
         cupIneligible: Array.isArray(inputsRaw?.cupIneligible) ? inputsRaw.cupIneligible : [],
-        links: Array.isArray(inputsRaw?.links) ? inputsRaw.links : [],
         disqualified: Array.isArray(inputsRaw?.disqualified) ? inputsRaw.disqualified : [],
         excluded: Array.isArray(inputsRaw?.excluded) ? inputsRaw.excluded : [],
     };
 
-    const { factories, marketplaces } = await fetchRouterContracts(api, args.router);
-    const [cutoffBlocks, contracts] = await Promise.all([
-        fetchCutoffBlocks(api, windowStartIso),
-        fetchGeneratorsForFactories(api, factories),
-    ]);
-
-    const generators = [];
-    for (const c of contracts) {
-        const sealedAt = await fetchSealTime(api, c);
-        const day = genuaryEntryDayCore(sealedAt, windowStartIso);
-        if (day === null) continue;
-        const cutoffLevel = cutoffBlocks.get(day)?.level ?? null;
-        const entry = await fetchEntryAtCutoff(api, c, cutoffLevel);
-        if (!hasGenuaryTagCore(entry.tags)) continue;
-        const windowAdmins = await fetchWindowAdmins(
-            api,
-            c.address,
+    const get = paced((path) => fetchJson(`${api}${path}`));
+    const { factories, marketplaces } = await fetchRouterContracts(get, args.router);
+    const entries = (
+        await readSealed(get, factories, {
             windowStartIso,
             windowEndIso,
-            stateLevel,
-        );
-        generators.push({
-            address: c.address,
-            name: entry.name,
-            creators: entry.creators,
-            windowAdmins,
-        });
-    }
+            dayOf: (sealedAt) => genuaryEntryDayCore(sealedAt, windowStartIso),
+            stateLevelOf: (day) => fetchStateLevel(get, day, windowStartIso),
+        })
+    ).filter((entry) => hasGenuaryTagCore(entry.tagsAtCutoff));
+    const windowAdmins = await readWindowAdmins(
+        get,
+        entries.map((entry) => entry.address),
+        { startIso: windowStartIso, endIso: windowEndIso, level: stateLevel },
+    );
+    const generators = entries.map(({ address, name, creators }) => ({
+        address,
+        name,
+        creators,
+        windowAdmins: windowAdmins.get(address) ?? [],
+    }));
 
     const genSet = new Set(generators.map((g) => g.address));
     const levelQ = stateLevel !== null ? `&level.le=${stateLevel}` : "";
     const timeQ = `timestamp.ge=${encodeURIComponent(windowStartIso)}&timestamp.lt=${encodeURIComponent(windowEndIso)}${levelQ}`;
 
     const mintEvents = [];
-    for (const chunk of chunkArray([...genSet], CHUNK_SIZE)) {
+    for (const chunk of chunks([...genSet], CHUNK_SIZE)) {
         mintEvents.push(
             ...(await fetchPaginatedEvents(
-                api,
+                get,
                 `contract.in=${chunk.join(",")}&tag=mint&${timeQ}`,
             )),
         );
     }
 
     const saleEvents = [];
-    for (const chunk of chunkArray(marketplaces, CHUNK_SIZE)) {
+    for (const chunk of chunks(marketplaces, CHUNK_SIZE)) {
         const rows = await fetchPaginatedEvents(
-            api,
+            get,
             `contract.in=${chunk.join(",")}&tag=sale&${timeQ}`,
         );
         for (const ev of rows) {
@@ -485,7 +336,7 @@ async function main() {
 
     const offerEventsMap = new Map();
     for (const [market, offerIds] of offerByMarket.entries()) {
-        const events = await fetchPaginatedEvents(api, `contract=${market}&tag=offer${levelQ}`);
+        const events = await fetchPaginatedEvents(get, `contract=${market}&tag=offer${levelQ}`);
         for (const ev of events) {
             const oid = ev.payload?.offer_id;
             if (oid !== undefined && oid !== null && offerIds.has(String(oid))) {
@@ -506,29 +357,11 @@ async function main() {
     ];
 
     const txMap = new Map();
-    for (const chunk of chunkArray(txIds, TX_CHUNK_SIZE)) {
-        const rows = await fetchJson(
-            `${api}/v1/operations/transactions?id.in=${chunk.join(",")}&select=id,hash,level,timestamp,status,sender,target,amount,bakerFee,storageFee,allocationFee`,
+    for (const chunk of chunks(txIds, TX_CHUNK_SIZE)) {
+        const rows = await get(
+            `/v1/operations/transactions?id.in=${chunk.join(",")}&select=id,hash,level,timestamp,status,sender,target,amount,bakerFee,storageFee,allocationFee`,
         );
         for (const r of rows ?? []) txMap.set(r.id, r);
-    }
-
-    const contentIndexMap = new Map();
-    const hashes = [...new Set([...txMap.values()].map((t) => t.hash).filter(Boolean))];
-    for (const chunk of chunkArray(hashes, CHUNK_SIZE)) {
-        const rows = await fetchJson(
-            `${api}/v1/operations/transactions?hash.in=${chunk.join(",")}&limit=1000&select=id,hash`,
-        );
-        const byHash = new Map();
-        for (const r of rows ?? []) {
-            const list = byHash.get(r.hash) ?? [];
-            list.push(r.id);
-            byHash.set(r.hash, list);
-        }
-        for (const ids of byHash.values()) {
-            ids.sort((a, b) => a - b);
-            ids.forEach((id, idx) => contentIndexMap.set(id, idx));
-        }
     }
 
     const transactions = [];
@@ -547,7 +380,6 @@ async function main() {
             feesMutez: (tx.bakerFee ?? 0) + (tx.storageFee ?? 0) + (tx.allocationFee ?? 0),
             opHash: tx.hash,
             opId: tx.id,
-            contentIndex: contentIndexMap.get(tx.id) ?? 0,
             timestamp: tx.timestamp,
             level: tx.level,
             status: tx.status,
@@ -578,7 +410,6 @@ async function main() {
                 feesMutez: offerFees,
                 opHash: tx.hash,
                 opId: tx.id,
-                contentIndex: contentIndexMap.get(tx.id) ?? 0,
                 timestamp: tx.timestamp,
                 level: tx.level,
                 status: tx.status,
@@ -596,7 +427,6 @@ async function main() {
                 feesMutez: (tx.bakerFee ?? 0) + (tx.storageFee ?? 0) + (tx.allocationFee ?? 0),
                 opHash: tx.hash,
                 opId: tx.id,
-                contentIndex: contentIndexMap.get(tx.id) ?? 0,
                 timestamp: tx.timestamp,
                 level: tx.level,
                 status: tx.status,
@@ -606,66 +436,11 @@ async function main() {
         }
     }
 
-    const genCreatorsMap = new Map(
-        generators.map((g) => [g.address, new Set([...g.creators, ...(g.windowAdmins ?? [])])]),
-    );
-    const candidatePairs = new Set();
-    for (const tx of transactions) {
-        if (tx.kind === "mint") {
-            for (const c of genCreatorsMap.get(tx.generator) ?? []) {
-                if (c !== tx.wallet) candidatePairs.add(canonicalWalletPairKey(tx.wallet, c));
-            }
-        } else if (tx.seller && tx.seller !== tx.wallet) {
-            candidatePairs.add(canonicalWalletPairKey(tx.wallet, tx.seller));
-        }
-    }
-
-    const chainTransfers = [];
-    if (candidatePairs.size > 0) {
-        const walletSet = new Set();
-        for (const p of candidatePairs) {
-            const [a, b] = p.split("|");
-            if (a) walletSet.add(a);
-            if (b) walletSet.add(b);
-        }
-        const chunks = chunkArray([...walletSet], CHUNK_SIZE);
-        for (const sChunk of chunks) {
-            for (const tChunk of chunks) {
-                for (let offset = 0; ; offset += PAGE_SIZE) {
-                    const page = await fetchJson(
-                        `${api}/v1/operations/transactions?sender.in=${sChunk.join(",")}&target.in=${tChunk.join(",")}&status=applied&amount.gt=0&${timeQ}&limit=${PAGE_SIZE}&offset=${offset}&select=id,hash,level,timestamp,status,sender,target,amount,parameter`,
-                    );
-                    if (!Array.isArray(page) || page.length === 0) break;
-                    for (const tx of page) {
-                        const ep = tx.parameter?.entrypoint ?? null;
-                        if (ep && ep !== "default") continue;
-                        const from = tx.sender?.address ?? "";
-                        const to = tx.target?.address ?? "";
-                        if (!from || !to || from === to) continue;
-                        // Every transfer between two field wallets is evidence; the core groups them.
-                        chainTransfers.push({
-                            from,
-                            to,
-                            amountMutez: tx.amount ?? 0,
-                            opHash: tx.hash,
-                            timestamp: tx.timestamp,
-                            level: tx.level,
-                            status: tx.status,
-                            entrypoint: ep,
-                        });
-                    }
-                    if (page.length < PAGE_SIZE) break;
-                }
-            }
-        }
-    }
-
     const computed = computeCollectorsCup({
         windowStartIso,
         stateLevel,
         generators,
         transactions,
-        chainTransfers,
         consoleInputs,
     });
 

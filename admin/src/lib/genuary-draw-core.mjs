@@ -536,12 +536,10 @@ export function computeDayDraw({
 }
 
 /**
- * Computes jury tally points with conflict scaling:
+ * Adds up the jury's ballots:
  * - 1st = 3 pts, 2nd = 2 pts, 3rd = 1 pt.
- * - A conflicted juror's points for an entry are excluded, and that entry's
- *   score is scaled by (totalVotingJurors / nonConflictedJurors).
- * - Ties break by more non-conflicted first-place votes; remaining ties at the
- *   top set `tied: true`.
+ * - Ties break by more first-place votes; remaining ties at the top set
+ *   `tied: true`.
  */
 export function computeJuryTally({ ballots = [], entries = [], ineligibleAddresses = new Set() }) {
     const ineligible =
@@ -555,13 +553,9 @@ export function computeJuryTally({ ballots = [], entries = [], ineligibleAddress
             .map((e) => e.address),
     );
     const validBallots = Array.isArray(ballots) ? ballots : [];
-    const totalJurors = validBallots.length;
     const entryIds = new Set(eligibleEntries.map((e) => e.address));
     for (const b of validBallots) {
         for (const addr of b.ranking ?? []) {
-            if (!ineligibleEntryAddrs.has(addr)) entryIds.add(addr);
-        }
-        for (const addr of b.conflicts ?? []) {
             if (!ineligibleEntryAddrs.has(addr)) entryIds.add(addr);
         }
     }
@@ -570,65 +564,50 @@ export function computeJuryTally({ ballots = [], entries = [], ineligibleAddress
     const rows = [];
 
     for (const address of entryIds) {
-        let rawPoints = 0;
+        let points = 0;
         let firstPlaceVotes = 0;
-        let conflictCount = 0;
 
         for (const b of validBallots) {
-            const conflicts = new Set(b.conflicts ?? []);
-            if (conflicts.has(address)) {
-                conflictCount++;
-                continue;
-            }
             const ranking = Array.isArray(b.ranking) ? b.ranking : [];
             const pos = ranking.indexOf(address);
             if (pos === 0) {
-                rawPoints += 3;
+                points += 3;
                 firstPlaceVotes += 1;
             } else if (pos === 1) {
-                rawPoints += 2;
+                points += 2;
             } else if (pos === 2) {
-                rawPoints += 1;
+                points += 1;
             }
         }
 
-        const nonConflicted = totalJurors - conflictCount;
-        const scaledPoints =
-            totalJurors > 0 && nonConflicted > 0
-                ? Math.round(rawPoints * (totalJurors / nonConflicted) * 1_000_000) / 1_000_000
-                : 0;
         const meta = entryMeta.get(address);
 
         rows.push({
             address,
             name: meta?.name ?? address,
             creators: meta?.creators ?? [],
-            rawPoints,
-            scaledPoints,
+            points,
             firstPlaceVotes,
-            conflictCount,
-            nonConflictedJurors: nonConflicted,
         });
     }
 
     rows.sort((a, b) => {
-        if (b.scaledPoints !== a.scaledPoints) return b.scaledPoints - a.scaledPoints;
+        if (b.points !== a.points) return b.points - a.points;
         if (b.firstPlaceVotes !== a.firstPlaceVotes) return b.firstPlaceVotes - a.firstPlaceVotes;
         return compareAddresses(a.address, b.address);
     });
 
     const top = rows[0];
     const tiedTop =
-        top && top.scaledPoints > 0
+        top && top.points > 0
             ? rows.filter(
                   (r) =>
-                      r.scaledPoints === top.scaledPoints &&
+                      r.points === top.points &&
                       r.firstPlaceVotes === top.firstPlaceVotes,
               )
             : [];
 
     return {
-        totalJurors,
         rows,
         tied: tiedTop.length > 1,
         tiedEntries: tiedTop.length > 1 ? tiedTop.map((r) => r.address) : [],

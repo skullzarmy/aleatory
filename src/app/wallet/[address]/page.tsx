@@ -145,12 +145,20 @@ export default async function WalletPage({
                             >
                                 Genuary 2027
                             </h2>
-                            <Link
-                                href="/genuary"
-                                className="text-xs font-medium text-foreground underline underline-offset-4 hover:text-genuary"
-                            >
-                                View event hub
-                            </Link>
+                            <span className="flex flex-wrap gap-x-4 gap-y-1">
+                                <Link
+                                    href={`/genuary/stamps/${address}`}
+                                    className="text-xs font-medium text-foreground underline underline-offset-4 hover:text-genuary"
+                                >
+                                    Stamp card
+                                </Link>
+                                <Link
+                                    href="/genuary"
+                                    className="text-xs font-medium text-foreground underline underline-offset-4 hover:text-genuary"
+                                >
+                                    View event hub
+                                </Link>
+                            </span>
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             {genuaryParticipation && (

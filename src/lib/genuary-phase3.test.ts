@@ -7,7 +7,7 @@
  * - seal-time boundaries at 00:00:00 UTC
  * - fixture verifying site core and `scripts/genuary-draw.mjs` agree bit-for-bit
  * - event store validation, rehearsal date, revealed prompts guard
- * - streaks calculation, jury conflict scaling & tie-break, payout splits
+ * - streaks calculation, jury tally & tie-break, payout splits
  *
  * Run: npx tsx src/lib/genuary-phase3.test.ts
  */
@@ -24,11 +24,7 @@ import GenuaryDrawPage, {
 } from "../app/genuary/draw/[day]/page";
 import { BLOCKED_GENERATORS } from "./blocklist";
 import { resetRedisClientForTesting } from "./cache";
-import {
-    getCachedGenuaryEntriesNonBlocking,
-    readCreatorsAtCutoff,
-    readMetadataAtCutoff,
-} from "./genuary-chain";
+import { getCachedGenuaryEntriesNonBlocking } from "./genuary-chain";
 import {
     compareAddresses,
     computeAwardPayoutTransfers,
@@ -42,6 +38,7 @@ import {
     type DrawSeedBlock,
     type FrozenDrawResult,
 } from "./genuary-draw-core.mjs";
+import { creatorsOf, readDocument, readStates } from "./genuary-entry-read.mjs";
 import {
     createGenuaryStoreKeys,
     genuaryStorePrefixFor,
@@ -397,7 +394,7 @@ async function run() {
         }
     });
 
-    await test("jury tally excludes conflicted juror, scales remaining votes, and detects ties", () => {
+    await test("jury tally adds up 3, 2 and 1 points and detects ties", () => {
         const tally = computeJuryTally({
             entries: [
                 { address: G1, name: "A", creators: [W1] },
@@ -405,35 +402,29 @@ async function run() {
                 { address: G3, name: "C", creators: [W3] },
             ],
             ballots: [
-                // Juror 1 has a conflict with G1 (excluded even if listed).
-                { ranking: [G2, G3, G1], conflicts: [G1] },
-                // Juror 2 votes G1 1st (3 pts), G2 2nd (2 pts), G3 3rd (1 pt).
-                { ranking: [G1, G2, G3], conflicts: [] },
-                // Juror 3 votes G1 1st (3 pts), G3 2nd (2 pts), G2 3rd (1 pt).
-                { ranking: [G1, G3, G2], conflicts: [] },
+                { ranking: [G2, G3, G1] },
+                { ranking: [G1, G2, G3] },
+                { ranking: [G1, G3, G2] },
             ],
         });
 
-        // G1: raw 6 from 2 non-conflicted jurors -> scaled 6 * (3 / 2) = 9
-        // G2: raw 3 + 2 + 1 = 6
-        // G3: raw 2 + 1 + 2 = 5
-        assert.equal(tally.rows[0].address, G1);
-        assert.equal(tally.rows[0].scaledPoints, 9);
-        assert.equal(tally.rows[0].conflictCount, 1);
-        assert.equal(tally.rows[1].address, G2);
-        assert.equal(tally.rows[1].scaledPoints, 6);
+        assert.deepEqual(
+            tally.rows.map((r) => [r.address, r.points, r.firstPlaceVotes]),
+            [
+                [G1, 7, 2],
+                [G2, 6, 1],
+                [G3, 5, 0],
+            ],
+        );
         assert.equal(tally.tied, false);
 
-        // Exact tie in scaled points AND first-place votes -> tied: true
+        // Exact tie in points AND first-place votes -> tied: true
         const tied = computeJuryTally({
             entries: [
                 { address: G1, name: "A" },
                 { address: G2, name: "B" },
             ],
-            ballots: [
-                { ranking: [G1, G2, G3], conflicts: [] },
-                { ranking: [G2, G1, G3], conflicts: [] },
-            ],
+            ballots: [{ ranking: [G1, G2, G3] }, { ranking: [G2, G1, G3] }],
         });
         assert.equal(tied.tied, true);
         assert.deepEqual(tied.tiedEntries, [G1, G2]);
@@ -487,7 +478,7 @@ async function run() {
         // A rehearsal window reads its own days: Day 1 entered on Day 1 is a streak of 1.
         const rehearsalStart = "2026-12-20T00:00:00Z";
         const rehearsalDay1 = Date.parse("2026-12-20T19:00:00Z");
-        const p3 = computeParticipation(W1, [1], rehearsalDay1, undefined, rehearsalStart);
+        const p3 = computeParticipation(W1, [1], rehearsalDay1, rehearsalStart);
         assert.equal(p3.currentStreak, 1);
         assert.equal(computeParticipation(W1, [1], rehearsalDay1).currentStreak, 0);
 
@@ -828,7 +819,6 @@ async function run() {
                 "week-1": {
                     [W1]: {
                         ranking: [G1],
-                        conflicts: [],
                         signature: "edsig...",
                         signedAt: "2027-01-09T00:00:00Z",
                     },
@@ -1013,7 +1003,6 @@ async function run() {
             // Site writes ballot and free entry -> Admin REST reads exact JSON strings.
             await setBallot("week-1", W3, {
                 ranking: [G1],
-                conflicts: [],
                 signature: "edsigtest",
                 publicKey: "edpktest",
                 signedAt: "2027-01-09T00:00:00Z",
@@ -1058,53 +1047,38 @@ async function run() {
 
     await test("cutoff state reads level cutoffLevel - 1: excludes tag/collab added in cutoff block and includes block before it", async () => {
         const cutoffLevel = 5000;
-        assert.equal(stateLevelForCutoff(cutoffLevel), 4999);
-
         const toHex = (obj: unknown) => Buffer.from(JSON.stringify(obj), "utf8").toString("hex");
-
-        // Tag added at level 5000 (the cutoff block itself) -> level.le=4999 returns prior version without genuary27.
-        const updatesByLevel = [
-            { level: 4998, value: toHex({ name: "Late Tag", tags: ["art"] }) },
-            { level: 5000, value: toHex({ name: "Late Tag", tags: ["art", "genuary27"] }) },
-        ];
-        // Tag added at level 4999 (the block before cutoff) -> level.le=4999 returns it.
-        const timelyUpdates = [
-            { level: 4998, value: toHex({ name: "On Time", tags: ["art"] }) },
-            { level: 4999, value: toHex({ name: "On Time", tags: ["art", "genuary27"] }) },
-        ];
-        // Collaborator W2 confirmed at level 5000 (cutoff block) -> level=4999 has only W1.
-        const collabByLevel: Record<number, { confirmed: string[] }> = {
-            4999: { confirmed: [W1] },
-            5000: { confirmed: [W1, W2] },
+        const documents: Record<string, { level: number; doc: unknown }[]> = {
+            [G1]: [
+                { level: 4000, doc: { name: "Late Tag", tags: ["art"] } },
+                { level: 5000, doc: { name: "Late Tag", tags: ["art", "genuary27"] } },
+            ],
+            [G2]: [
+                { level: 4000, doc: { name: "On Time", tags: ["art"] } },
+                { level: 4999, doc: { name: "On Time", tags: ["art", "genuary27"] } },
+            ],
         };
-
-        const mockTzkt = async <T>(path: string): Promise<T | null> => {
-            const leMatch = /level\.le=(\d+)/.exec(path);
-            if (leMatch && path.includes("/bigmaps/metadata/keys/content/updates")) {
-                const maxLevel = Number(leMatch[1]);
-                const src = path.includes(G1) ? updatesByLevel : timelyUpdates;
-                const filtered = src.filter((u) => u.level <= maxLevel);
-                const latest = filtered[filtered.length - 1];
-                return (latest ? [{ value: latest.value }] : []) as T;
+        const get = async <T>(path: string): Promise<T | null> => {
+            const key =
+                /contracts\/(\w+)\/bigmaps\/metadata\/historical_keys\/(\d+)\/content$/.exec(path);
+            if (key) {
+                const at = documents[key[1]].filter((d) => d.level <= Number(key[2])).at(-1);
+                return (at ? { value: toHex(at.doc) } : null) as T;
             }
-            const lvlMatch = /level=(\d+)/.exec(path);
-            if (lvlMatch && path.includes("path=collab")) {
-                return (collabByLevel[Number(lvlMatch[1])] ?? null) as T;
+            // W2 is confirmed in the cutoff block.
+            const level = Number(/level=(\d+)/.exec(path)?.[1]);
+            if (path.includes("path=collab")) {
+                return { confirmed: level < cutoffLevel ? [W1] : [W1, W2] } as T;
             }
-            if (path.includes("path=administrator")) {
-                return W1 as T;
-            }
-            return null;
+            return (path.includes("path=administrator") ? W1 : null) as T;
         };
-
-        const lateMeta = await readMetadataAtCutoff(G1, cutoffLevel, mockTzkt);
-        assert.deepEqual(lateMeta.tags, ["art"]);
-
-        const timelyMeta = await readMetadataAtCutoff(G2, cutoffLevel, mockTzkt);
-        assert.deepEqual(timelyMeta.tags, ["art", "genuary27"]);
-
-        const creators = await readCreatorsAtCutoff(G1, cutoffLevel, mockTzkt);
-        assert.deepEqual(creators, [W1]);
+        const level = stateLevelForCutoff(cutoffLevel);
+        const wanted = [G1, G2].map((address) => ({ generator: { address }, level }));
+        const states = await readStates(get, wanted, cutoffLevel);
+        const late = states.get(G1);
+        assert.deepEqual(readDocument(late?.content).tags, ["art"]);
+        assert.deepEqual(readDocument(states.get(G2)?.content).tags, ["art", "genuary27"]);
+        assert.deepEqual(late && creatorsOf(late), [W1]);
     });
 
     await test("ineligible wallets are excluded from draws, jurors are auto-ineligible, and ineligible creators are excluded from tally", async () => {
@@ -1156,7 +1130,7 @@ async function run() {
                     { address: G1, name: "Eligible", creators: [W1] },
                     { address: G2, name: "Has Ineligible Creator", creators: [W2, W4] },
                 ],
-                ballots: [{ ranking: [G2, G1], conflicts: [] }],
+                ballots: [{ ranking: [G2, G1] }],
                 ineligibleAddresses: new Set([W4]),
             });
             assert.deepEqual(
@@ -1861,7 +1835,7 @@ async function run() {
             assert.match(fullHtml, /Sorted eligible list \(2\)/);
             assert.match(fullHtml, /Matching entries \(1\)/);
             assert.match(fullHtml, /Factories \(1\)/);
-            assert.match(fullHtml, /Recorded: 2027-01-04T02:00:00Z/);
+            assert.match(fullHtml, /Recorded January 4, 2027, 02:00 UTC/);
             assert.doesNotMatch(
                 fullHtml,
                 /Seed and computation|genuary-draw\.mjs|free-entries\.json/,
@@ -2171,48 +2145,14 @@ async function run() {
                     headers: { "Content-Type": "application/json" },
                 });
 
-            let failTx = false;
-            let multiExecCalls: string[][][] = [];
+            let failRecord = false;
+            let recordCalls: string[][] = [];
+            let beforeRecord: (() => void) | null = null;
             let fetchedUrls: string[] = [];
 
             const mockFetch: typeof fetch = async (input, init) => {
                 const url = typeof input === "string" ? input : input.toString();
                 fetchedUrls.push(url);
-
-                // Upstash REST multi-exec endpoint
-                if (url === `${redisUrl}/multi-exec`) {
-                    const commands = JSON.parse(String(init?.body ?? "[]")) as string[][];
-                    assert.equal(
-                        new Headers(init?.headers).get("Authorization"),
-                        `Bearer ${redisToken}`,
-                    );
-                    multiExecCalls.push(commands);
-                    if (failTx) {
-                        return jsonResp({ error: "Simulated transaction failure" }, 500);
-                    }
-                    const results: Array<{ result: number }> = [];
-                    for (const cmd of commands) {
-                        const [op, key, field, val] = cmd;
-                        if (op === "HSET") {
-                            const map = hashes.get(key) ?? new Map<string, string>();
-                            map.set(field, val);
-                            hashes.set(key, map);
-                            results.push({ result: 1 });
-                        } else if (op === "HSETNX") {
-                            const map = hashes.get(key) ?? new Map<string, string>();
-                            if (map.has(field)) {
-                                results.push({ result: 0 });
-                            } else {
-                                map.set(field, val);
-                                hashes.set(key, map);
-                                results.push({ result: 1 });
-                            }
-                        } else {
-                            return jsonResp({ error: `Unexpected multi-exec op: ${op}` }, 400);
-                        }
-                    }
-                    return jsonResp(results);
-                }
 
                 // Upstash REST endpoint
                 if (url === redisUrl) {
@@ -2222,7 +2162,7 @@ async function run() {
                         `Bearer ${redisToken}`,
                     );
                     redisCommands.push(cmd);
-                    const [op, key, field, val] = cmd;
+                    const [op, key, field] = cmd;
                     if (op === "HGETALL") {
                         const map = hashes.get(key);
                         const flat: string[] = [];
@@ -2256,17 +2196,24 @@ async function run() {
                         }
                         return jsonResp({ result: raw });
                     }
-                    if (op === "HSET") {
-                        const map = hashes.get(key) ?? new Map<string, string>();
-                        map.set(field, val);
-                        hashes.set(key, map);
-                        return jsonResp({ result: 1 });
-                    }
-                    if (op === "HSETNX") {
-                        const map = hashes.get(key) ?? new Map<string, string>();
-                        if (map.has(field)) return jsonResp({ result: 0 });
-                        map.set(field, val);
-                        hashes.set(key, map);
+                    if (op === "EVAL") {
+                        const [, , , freeKey, resultKey, day, ...values] = cmd;
+                        const [freeBefore, resultBefore, free, result] = values;
+                        recordCalls.push(cmd);
+                        if (failRecord) {
+                            return jsonResp({ error: "Simulated transaction failure" }, 500);
+                        }
+                        beforeRecord?.();
+                        const freeMap = hashes.get(freeKey) ?? new Map<string, string>();
+                        const resultMap = hashes.get(resultKey) ?? new Map<string, string>();
+                        if (
+                            (freeMap.get(day) ?? "") !== freeBefore ||
+                            (resultMap.get(day) ?? "") !== resultBefore
+                        ) {
+                            return jsonResp({ result: 0 });
+                        }
+                        hashes.set(freeKey, freeMap.set(day, free));
+                        hashes.set(resultKey, resultMap.set(day, result));
                         return jsonResp({ result: 1 });
                     }
                     if (op === "LPUSH") {
@@ -2334,51 +2281,45 @@ async function run() {
                 if (url.endsWith(`/v1/contracts/${router}/storage`)) {
                     return jsonResp({ factories: [factory] });
                 }
+                if (url.endsWith("/v1/head")) return jsonResp({ level: 3000 });
+                const sealed = [
+                    { address: G1, artist: W1, alias: "Day Two Sketch", hour: "03" },
+                    { address: G2, artist: W3, alias: "Day Two Blocked", hour: "04" },
+                ];
                 if (url.includes(`/v1/contracts?creator=${factory}`)) {
-                    return jsonResp([
-                        {
-                            address: G1,
-                            alias: "Day Two Sketch",
-                            firstActivityTime: "2027-01-02T03:00:00Z",
-                            lastActivityTime: "2027-01-02T03:05:00Z",
-                        },
-                        {
-                            address: G2,
-                            alias: "Day Two Blocked",
-                            firstActivityTime: "2027-01-02T04:00:00Z",
-                            lastActivityTime: "2027-01-02T04:05:00Z",
-                        },
-                    ]);
+                    return jsonResp(
+                        sealed.map(({ address, artist, alias, hour }) => ({
+                            address,
+                            alias,
+                            firstActivityTime: `2027-01-02T${hour}:00:00Z`,
+                            lastActivityTime: `2027-01-02T${hour}:05:00Z`,
+                            lastActivity: 1500,
+                            sealed: true,
+                            confirmed: [artist],
+                            administrator: artist,
+                        })),
+                    );
                 }
-                if (url.includes(`target=${G1}&entrypoint=seal_code`)) {
-                    return jsonResp([{ timestamp: "2027-01-02T03:05:00Z" }]);
+                if (url.includes(`target.in=${G1},${G2}&entrypoint=seal_code`)) {
+                    return jsonResp(
+                        sealed.map(({ address, hour }) => ({
+                            target: { address },
+                            timestamp: `2027-01-02T${hour}:05:00Z`,
+                        })),
+                    );
                 }
-                if (url.includes(`target=${G2}&entrypoint=seal_code`)) {
-                    return jsonResp([{ timestamp: "2027-01-02T04:05:00Z" }]);
+                if (url.includes(`target.in=${G1},${G2}&entrypoint=append_code`)) {
+                    return jsonResp([]);
                 }
-                if (url.includes(`/contracts/${G1}/bigmaps/metadata/keys/content/updates`)) {
-                    return jsonResp([{ value: hexContent }]);
-                }
-                if (url.includes(`/contracts/${G2}/bigmaps/metadata/keys/content/updates`)) {
-                    return jsonResp([{ value: hexContent }]);
-                }
-                if (url.includes(`/contracts/${G1}/storage?`) && url.includes("path=collab")) {
-                    return jsonResp({ confirmed: [W1] });
-                }
-                if (url.includes(`/contracts/${G2}/storage?`) && url.includes("path=collab")) {
-                    return jsonResp({ confirmed: [W3] });
-                }
-                if (
-                    url.includes(`/contracts/${G1}/storage?`) &&
-                    url.includes("path=administrator")
-                ) {
-                    return jsonResp(W1);
-                }
-                if (
-                    url.includes(`/contracts/${G2}/storage?`) &&
-                    url.includes("path=administrator")
-                ) {
-                    return jsonResp(W3);
+                if (url.includes(`/v1/bigmaps/updates?contract.in=${G1},${G2}&path=metadata`)) {
+                    return jsonResp(
+                        sealed.map(({ address }) => ({
+                            level: 1500,
+                            path: "metadata",
+                            contract: { address },
+                            content: { key: "content", value: hexContent },
+                        })),
+                    );
                 }
 
                 throw new Error(`Unexpected fetch URL: ${url}`);
@@ -2429,7 +2370,7 @@ async function run() {
                 redisCommands.every((c) => c[0] === "HGET"),
                 `dry run sent write command: ${JSON.stringify(redisCommands)}`,
             );
-            assert.equal(multiExecCalls.length, 0);
+            assert.equal(recordCalls.length, 0);
             assert.equal(revalidateCalls.length, 0);
             const dryText = dryIo.out.join("\n");
             assert.ok(dryText.includes(keys.freeEntries), dryText);
@@ -2471,7 +2412,7 @@ async function run() {
 
             // 1b. --write refuses when a stored prior day (Day 1) is missing, naming Day 1 with zero writes.
             redisCommands = [];
-            multiExecCalls = [];
+            recordCalls = [];
             revalidateCalls = [];
             const missingPriorIo = capture();
             const missingPriorRes = await mod.runDraw(
@@ -2496,7 +2437,7 @@ async function run() {
             );
             assert.equal(missingPriorRes.exitCode, 1);
             assert.match(missingPriorIo.err.join("\n"), /missing stored result for Day 1/);
-            assert.equal(multiExecCalls.length, 0);
+            assert.equal(recordCalls.length, 0);
             assert.equal(revalidateCalls.length, 0);
 
             // Seed Day 1 in keys.results with a winner different from a redraw, plus a forfeit routing 31 tez to Day 2.
@@ -2539,7 +2480,7 @@ async function run() {
             // 1c. --write reads stored Day 1 from keys.results and forfeits from keys.forfeits
             //     without redrawing Day 1 or fetching Day 1 cutoff/result.
             redisCommands = [];
-            multiExecCalls = [];
+            recordCalls = [];
             fetchedUrls = [];
             const storedPriorIo = capture();
             const storedPriorRes = await mod.runDraw(
@@ -2614,7 +2555,7 @@ async function run() {
             );
             for (const path of [badCsvPath, badHeaderCsvPath]) {
                 redisCommands = [];
-                multiExecCalls = [];
+                recordCalls = [];
                 revalidateCalls = [];
                 const badDryIo = capture();
                 await mod.runDraw(
@@ -2637,10 +2578,10 @@ async function run() {
                     },
                 );
                 assert.match(badDryIo.out.join("\n"), /Skipped CSV rows \(/);
-                assert.equal(multiExecCalls.length, 0);
+                assert.equal(recordCalls.length, 0);
 
                 redisCommands = [];
-                multiExecCalls = [];
+                recordCalls = [];
                 const badWriteIo = capture();
                 const badWriteRes = await mod.runDraw(
                     [
@@ -2666,7 +2607,7 @@ async function run() {
                 assert.match(badWriteIo.err.join("\n"), /skipped row\(s\)/);
                 assert.match(badWriteIo.err.join("\n"), /line \d+:/);
                 assert.equal(redisCommands.length, 0);
-                assert.equal(multiExecCalls.length, 0);
+                assert.equal(recordCalls.length, 0);
             }
 
             // 1e. Unparseable / non-UTC and late receivedAt timestamps:
@@ -2719,7 +2660,7 @@ async function run() {
                 assert.match(timeDryIo.out.join("\n"), pattern);
 
                 redisCommands = [];
-                multiExecCalls = [];
+                recordCalls = [];
                 const timeWriteIo = capture();
                 const timeWriteRes = await mod.runDraw(
                     [
@@ -2746,13 +2687,13 @@ async function run() {
                 assert.match(timeWriteIo.err.join("\n"), /line 3:/);
                 assert.match(timeWriteIo.err.join("\n"), pattern);
                 assert.equal(redisCommands.length, 0);
-                assert.equal(multiExecCalls.length, 0);
+                assert.equal(recordCalls.length, 0);
             }
 
-            // 1f. Failed /multi-exec transaction leaves neither record nor audit entry stored.
-            failTx = true;
+            // 1f. A failed transaction leaves neither record nor audit entry stored.
+            failRecord = true;
             redisCommands = [];
-            multiExecCalls = [];
+            recordCalls = [];
             revalidateCalls = [];
             const auditBeforeTxFail = lists.get(keys.audit)?.length ?? 0;
             const txFailIo = capture();
@@ -2782,12 +2723,12 @@ async function run() {
             assert.equal(hashes.get(keys.freeEntries)?.get("2"), undefined);
             assert.equal(lists.get(keys.audit)?.length ?? 0, auditBeforeTxFail);
             assert.equal(revalidateCalls.length, 0);
-            failTx = false;
+            failRecord = false;
 
             // 2. --write: applies closedAt (2027-01-03T02:00:00.000Z > 01:30:00Z so G2 & W4 excluded),
-            //    stores valid free entries + result (with --note) in one /multi-exec transaction + audit log, revalidates site.
+            //    stores valid free entries + result (with --note) in one step + audit log, revalidates site.
             redisCommands = [];
-            multiExecCalls = [];
+            recordCalls = [];
             revalidateCalls = [];
             const writeIo = capture();
             const writeAt = new Date("2027-01-03T02:00:00.000Z");
@@ -2815,22 +2756,22 @@ async function run() {
                 },
             );
             assert.equal(writeRes.exitCode, 0, writeIo.err.join("\n"));
-            assert.equal(multiExecCalls.length, 1);
-            assert.equal(multiExecCalls[0].length, 2);
-            assert.equal(multiExecCalls[0][0][0], "HSET");
-            assert.equal(multiExecCalls[0][0][1], keys.freeEntries);
-            assert.equal(multiExecCalls[0][0][2], "2");
-            assert.equal(multiExecCalls[0][1][0], "HSETNX");
-            assert.equal(multiExecCalls[0][1][1], keys.results);
-            assert.equal(multiExecCalls[0][1][2], "2");
+            assert.equal(recordCalls.length, 1);
+            assert.deepEqual(recordCalls[0].slice(2, 6), [
+                "2",
+                keys.freeEntries,
+                keys.results,
+                "2",
+            ]);
             assert.ok(redisCommands.some((c) => c[0] === "LPUSH" && c[1] === keys.audit));
             assert.equal(revalidateCalls.length, 1);
             assert.equal(revalidateCalls[0].auth, `Bearer ${revalidateToken}`);
             assert.deepEqual(revalidateCalls[0].body, { tags: ["genuary"] });
 
-            const storedFree = parseDayFreeEntries(
-                JSON.parse(hashes.get(keys.freeEntries)!.get("2")!),
-            );
+            const readFree = () =>
+                parseDayFreeEntries(JSON.parse(hashes.get(keys.freeEntries)!.get("2")!));
+            const storedWallets = () => readFree().entries.map((e) => e.address);
+            const storedFree = readFree();
             const storedResult = parseDrawResult(JSON.parse(hashes.get(keys.results)!.get("2")!));
             assert.ok(storedResult, "stored result passes parseDrawResult");
             assert.equal(storedFree.entries.length, 2);
@@ -2868,7 +2809,7 @@ async function run() {
             const auditCountBefore = lists.get(keys.audit)?.length ?? 0;
             const freeBefore = hashes.get(keys.freeEntries)?.get("2");
             redisCommands = [];
-            multiExecCalls = [];
+            recordCalls = [];
             revalidateCalls = [];
             const conflictIo = capture();
             const conflictRes = await mod.runDraw(
@@ -2893,14 +2834,14 @@ async function run() {
             );
             assert.equal(conflictRes.exitCode, 1);
             assert.match(conflictIo.err.join("\n"), /--overwrite/);
-            assert.equal(multiExecCalls.length, 0);
+            assert.equal(recordCalls.length, 0);
             assert.equal(hashes.get(keys.freeEntries)?.get("2"), freeBefore);
             assert.equal(lists.get(keys.audit)?.length ?? 0, auditCountBefore);
             assert.equal(revalidateCalls.length, 0);
 
-            // 4. --overwrite uses HSET in /multi-exec, prints old winner next to new winner, and records `before` in audit.
+            // 4. --overwrite replaces the result and keeps the stored free entries, prints old winner next to new winner, and records `before` in audit.
             redisCommands = [];
-            multiExecCalls = [];
+            recordCalls = [];
             revalidateCalls = [];
             const overwriteIo = capture();
             const overwriteRes = await mod.runDraw(
@@ -2925,19 +2866,83 @@ async function run() {
                 },
             );
             assert.equal(overwriteRes.exitCode, 0, overwriteIo.err.join("\n"));
-            assert.equal(multiExecCalls.length, 1);
-            assert.equal(multiExecCalls[0][0][0], "HSET");
-            assert.equal(multiExecCalls[0][1][0], "HSET");
+            assert.equal(recordCalls.length, 1);
             const overwriteText = overwriteIo.out.join("\n");
             assert.ok(
                 overwriteText.includes(`${firstWinner} -> ${overwriteRes.result?.winner}`),
                 overwriteText,
             );
             assert.equal(lists.get(keys.audit)?.length, auditCountBefore + 1);
+            assert.deepEqual(storedWallets(), [W2, W4, W3]);
             const latestAudit = JSON.parse(lists.get(keys.audit)![0]) as {
                 before: { result: FrozenDrawResult } | null;
             };
             assert.equal(latestAudit.before?.result.winner, firstWinner);
+
+            // 4b. With no --free-entries, a write draws from what the console stored and keeps it.
+            const inDecember = {
+                address: W2,
+                workUrl: "https://example.com/early",
+                receivedAt: "2026-12-27T15:30:00.000Z",
+            };
+            const seedFree = (...entries: (typeof inDecember)[]) => {
+                hashes.get(keys.results)!.delete("2");
+                hashes.get(keys.freeEntries)!.set("2", JSON.stringify({ entries }));
+            };
+            const drawStored = async (...flags: string[]) => {
+                const io = capture();
+                const res = await mod.runDraw(
+                    ["--day", "2", "--network", "mainnet", "--site", siteUrl, ...flags],
+                    {
+                        fetch: mockFetch,
+                        env,
+                        now: () => new Date("2027-01-03T03:30:00.000Z"),
+                        stdout: io.stdout,
+                        stderr: io.stderr,
+                    },
+                );
+                return { ...res, text: [...io.out, ...io.err].join("\n") };
+            };
+            seedFree(inDecember);
+            const storedDry = await drawStored();
+            assert.match(storedDry.text, /https:\/\/example\.com\/early/);
+            assert.ok(storedDry.result?.entrants?.some((e) => e.address === W2));
+            const storedWrite = await drawStored("--write");
+            assert.equal(storedWrite.exitCode, 0, storedWrite.text);
+            assert.deepEqual(storedWrite.freeEntries?.entries, [inDecember]);
+            assert.ok(storedWrite.result?.entrants?.some((e) => e.address === W2));
+            assert.equal(storedWrite.result?.winner, storedDry.result?.winner);
+
+            // 4c. A CSV adds to them, and a wallet in both keeps its stored entry.
+            seedFree(inDecember);
+            const both = await drawStored("--free-entries", csvPath, "--write");
+            assert.equal(both.exitCode, 0, both.text);
+            assert.deepEqual(storedWallets(), [W2, W4]);
+            assert.deepEqual(both.freeEntries?.entries[0], inDecember);
+
+            // 4d. An entry added while the draw runs stops the write, and stays.
+            seedFree(inDecember);
+            beforeRecord = () => {
+                const added = { ...inDecember, address: W3 };
+                hashes
+                    .get(keys.freeEntries)!
+                    .set("2", JSON.stringify({ entries: [inDecember, added] }));
+            };
+            const raced = await drawStored("--write");
+            beforeRecord = null;
+            assert.equal(raced.exitCode, 1);
+            assert.match(raced.text, /changed while this draw ran, so nothing was stored/);
+            assert.deepEqual(storedWallets(), [W2, W3]);
+            assert.equal(hashes.get(keys.results)!.get("2"), undefined);
+
+            // 4e. A stored entry past the cutoff is named, and nothing is drawn.
+            seedFree({ ...inDecember, receivedAt: "2027-01-03T00:00:00.000Z" });
+            const late = await drawStored("--write");
+            assert.equal(late.exitCode, 1);
+            assert.match(late.text, new RegExp(`stored ${W2}: received at or after Day 2 cutoff`));
+
+            seedFree(inDecember);
+            assert.equal((await drawStored("--write")).exitCode, 0);
 
             // 5. Verification run over the written day matches, including freeEntriesHash.
             redisCommands = [];
@@ -2957,7 +2962,10 @@ async function run() {
 
             // 6. Read-back mismatch exits non-zero for both result and free entries.
             for (const mode of ["result", "free"] as const) {
-                tamperReadBack = mode;
+                tamperReadBack = "none";
+                beforeRecord = () => {
+                    tamperReadBack = mode;
+                };
                 revalidateCalls = [];
                 const mismatchIo = capture();
                 const mismatchRes = await mod.runDraw(
@@ -2986,6 +2994,7 @@ async function run() {
                 assert.equal(revalidateCalls.length, 0);
             }
             tamperReadBack = "none";
+            beforeRecord = null;
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

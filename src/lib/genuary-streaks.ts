@@ -3,11 +3,10 @@
  * of `.tez` and `hack.tez` names to Tezos wallet addresses.
  */
 import { GENUARY, GENUARY_DAYS, getGenuaryClockState } from "./genuary";
-import { isTezosWalletAddress } from "./genuary-draw-core.mjs";
+import { type FrozenDrawResult, isTezosWalletAddress } from "./genuary-draw-core.mjs";
 
 export interface ParticipationSummary {
     readonly address: string;
-    readonly resolvedFrom?: string;
     /** Sorted unique Genuary days (1..31) the wallet entered. */
     readonly daysEntered: number[];
     readonly totalDays: number;
@@ -30,7 +29,6 @@ export function computeParticipation(
     address: string,
     days: Iterable<number>,
     nowMs: number = Date.now(),
-    resolvedFrom?: string,
     windowStartIso: string = GENUARY.startsAtIso,
 ): ParticipationSummary {
     const daySet = new Set<number>();
@@ -75,7 +73,6 @@ export function computeParticipation(
 
     return {
         address,
-        resolvedFrom,
         daysEntered,
         totalDays: daysEntered.length,
         currentStreak,
@@ -83,8 +80,18 @@ export function computeParticipation(
     };
 }
 
+/** Days a recorded draw lists this wallet among its entrants, emailed entries included. */
+export function drawEntrantDays(
+    address: string,
+    results: Readonly<Record<number, FrozenDrawResult>>,
+): number[] {
+    return Object.values(results)
+        .filter((r) => r.entrants?.some((e) => e.address === address))
+        .map((r) => r.day);
+}
+
 export type TezosInputResolution =
-    | { readonly ok: true; readonly address: string; readonly resolvedFrom?: string }
+    | { readonly ok: true; readonly address: string }
     | { readonly ok: false; readonly reason: "invalid" | "not-found" };
 
 /**
@@ -114,7 +121,7 @@ export async function resolveTezosInput(rawInput: string): Promise<TezosInputRes
         }>;
         const addr = rows[0]?.address?.address ?? rows[0]?.owner?.address ?? null;
         if (addr && isTezosWalletAddress(addr)) {
-            return { ok: true, address: addr, resolvedFrom: normalized };
+            return { ok: true, address: addr };
         }
     } catch {
         // Network error degrades to not-found rather than throwing.

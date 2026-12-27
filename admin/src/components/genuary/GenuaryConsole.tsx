@@ -5,13 +5,12 @@ import { useWallet } from "@/context/WalletContext";
 import {
     AuditLogScreen,
     BlocklistScreen,
-    DrawAuditScreen,
+    DrawScreen,
     IneligibleScreen,
     JurorsScreen,
     PromptsScreen,
     TodayScreen,
 } from "./AdminMiscScreens";
-import { BallotScreen } from "./BallotScreen";
 import { CupScreen } from "./CupScreen";
 import { FreeEntriesScreen } from "./FreeEntriesScreen";
 import { PayoutsScreen } from "./PayoutsScreen";
@@ -22,7 +21,6 @@ type AdminTab =
     | "today"
     | "free-entries"
     | "draw"
-    | "ballot"
     | "tally"
     | "payouts"
     | "cup"
@@ -36,7 +34,6 @@ const ADMIN_TABS: readonly { id: AdminTab; label: string }[] = [
     { id: "today", label: "Today" },
     { id: "free-entries", label: "Free entries" },
     { id: "draw", label: "Draw" },
-    { id: "ballot", label: "Ballot" },
     { id: "tally", label: "Jury tally" },
     { id: "payouts", label: "Payouts" },
     { id: "cup", label: "Collector's Cup" },
@@ -70,9 +67,6 @@ export function GenuaryConsole() {
             }
             const data = (await res.json()) as GenuaryConsoleState;
             setState(data);
-            if (data.session.role === "juror") {
-                setTab("ballot");
-            }
         } catch {
             setAuthError("Could not reach console server.");
         } finally {
@@ -141,8 +135,7 @@ export function GenuaryConsole() {
                     Genuary 2027 Console
                 </h1>
                 <p className="text-sm leading-relaxed text-dim">
-                    Sign in with your Tezos wallet. Admins have full access; jurors open the Ballot
-                    screen.
+                    Sign in with the admin wallet. Jurors vote on the site, at /genuary/jury.
                 </p>
                 <div className="flex flex-wrap items-center gap-3">
                     <button
@@ -162,8 +155,6 @@ export function GenuaryConsole() {
             </section>
         );
     }
-
-    const isJurorOnly = state.session.role === "juror";
 
     return (
         <div className="space-y-6">
@@ -190,55 +181,44 @@ export function GenuaryConsole() {
                 </div>
             </header>
 
-            {isJurorOnly ? (
-                <BallotScreen state={state} onRefresh={loadState} />
-            ) : (
-                <>
-                    <nav aria-label="Genuary console screens" className="flex flex-wrap gap-1.5">
-                        {ADMIN_TABS.map((t) => {
-                            const active = tab === t.id;
-                            return (
-                                <button
-                                    key={t.id}
-                                    type="button"
-                                    aria-current={active ? "page" : undefined}
-                                    onClick={() => setTab(t.id)}
-                                    className={`btn text-xs ${active ? "btn-go" : ""}`}
-                                >
-                                    {t.label}
-                                </button>
-                            );
-                        })}
-                    </nav>
+            <nav aria-label="Genuary console screens" className="flex flex-wrap gap-1.5">
+                {ADMIN_TABS.map((t) => {
+                    const active = tab === t.id;
+                    return (
+                        <button
+                            key={t.id}
+                            type="button"
+                            aria-current={active ? "page" : undefined}
+                            onClick={() => setTab(t.id)}
+                            className={`btn text-xs ${active ? "btn-go" : ""}`}
+                        >
+                            {t.label}
+                        </button>
+                    );
+                })}
+            </nav>
 
-                    <div>
-                        {tab === "today" && <TodayScreen state={state} />}
-                        {tab === "free-entries" && (
-                            <FreeEntriesScreen state={state} onRefresh={loadState} />
-                        )}
-                        {tab === "draw" && <DrawAuditScreen state={state} onRefresh={loadState} />}
-                        {tab === "ballot" && <BallotScreen state={state} onRefresh={loadState} />}
-                        {tab === "tally" && <TallyScreen state={state} onRefresh={loadState} />}
-                        {tab === "payouts" && <PayoutsScreen state={state} onRefresh={loadState} />}
-                        {tab === "cup" && (
-                            <CupScreen
-                                state={state}
-                                onRefresh={loadState}
-                                onOpenPayouts={() => setTab("payouts")}
-                            />
-                        )}
-                        {tab === "blocklist" && (
-                            <BlocklistScreen state={state} onRefresh={loadState} />
-                        )}
-                        {tab === "ineligible" && (
-                            <IneligibleScreen state={state} onRefresh={loadState} />
-                        )}
-                        {tab === "prompts" && <PromptsScreen state={state} />}
-                        {tab === "jurors" && <JurorsScreen state={state} onRefresh={loadState} />}
-                        {tab === "audit" && <AuditLogScreen state={state} />}
-                    </div>
-                </>
-            )}
+            <div>
+                {tab === "today" && <TodayScreen state={state} />}
+                {tab === "free-entries" && (
+                    <FreeEntriesScreen state={state} onRefresh={loadState} />
+                )}
+                {tab === "draw" && <DrawScreen state={state} onRefresh={loadState} />}
+                {tab === "tally" && <TallyScreen state={state} onRefresh={loadState} />}
+                {tab === "payouts" && <PayoutsScreen state={state} onRefresh={loadState} />}
+                {tab === "cup" && (
+                    <CupScreen
+                        state={state}
+                        onRefresh={loadState}
+                        onOpenPayouts={() => setTab("payouts")}
+                    />
+                )}
+                {tab === "blocklist" && <BlocklistScreen state={state} onRefresh={loadState} />}
+                {tab === "ineligible" && <IneligibleScreen state={state} onRefresh={loadState} />}
+                {tab === "prompts" && <PromptsScreen state={state} />}
+                {tab === "jurors" && <JurorsScreen state={state} onRefresh={loadState} />}
+                {tab === "audit" && <AuditLogScreen state={state} />}
+            </div>
         </div>
     );
 }

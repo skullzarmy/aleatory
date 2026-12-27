@@ -1,6 +1,6 @@
 # Contracts
 
-Seven contracts in SmartPy. Four we administer, one nobody can, one belongs to
+Eight contracts in SmartPy. Five we administer, one nobody can, one belongs to
 whoever runs it, and one to the artist who deployed it.
 
 | Contract | Owns | Controlled by |
@@ -12,6 +12,7 @@ whoever runs it, and one to the artist who deployed it.
 | **Collection** | One generator, one edition, its tokens | The artist, from origination |
 | **Provider** | One renderer's price and working key | Whoever runs it |
 | **Registry** | The list of providers | Nobody. Permissionless, free. |
+| **StampCard** | Claimed Genuary 2027 stamp cards | Us, for who mints and whether. Two-step admin. The cards are their owners'. |
 
 ## Two rules that shape everything else
 
@@ -66,10 +67,12 @@ npm run deploy              originate, --dry-run to preview
 
 `aleatory.py` holds the router, factory, resolver, provider, registry and the
 collection template. `marketplace.py` is separate because it is separately
-deployable and separately replaceable.
+deployable and separately replaceable. `stamp_card.py` stands outside the
+platform: the router does not name it, and
+[stamp-card.md](../docs/stamp-card.md) is the whole of it.
 
-Tests are in `tests_aleatory.py`, `tests_marketplace.py` and
-`tests_integration.py`.
+Tests are in `tests_aleatory.py`, `tests_marketplace.py`,
+`tests_integration.py` and `tests_stamp_card.py`.
 
 ## Further
 

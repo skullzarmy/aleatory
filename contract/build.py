@@ -23,6 +23,7 @@ import smartpy as sp
 
 from aleatory import aleatory
 from marketplace import marketplace
+from stamp_card import stamp_card
 
 
 _ZERO = sp.address("tz1burnburnburnburnburnburnburjAYjjX")
@@ -76,4 +77,12 @@ def AleatoryMarketplace():
     sc = sp.test_scenario("AleatoryMarketplace", marketplace)
     sc += marketplace.AleatoryMarketplace(
         administrator=_ZERO, treasury=_ZERO, fee_bps=250, metadata=_META
+    )
+
+
+@sp.add_test()
+def AleatoryStampCard():
+    sc = sp.test_scenario("AleatoryStampCard", stamp_card)
+    sc += stamp_card.AleatoryStampCard(
+        administrator=_ZERO, minter=_ZERO, code=sp.bytes("0x00"), metadata=_META
     )

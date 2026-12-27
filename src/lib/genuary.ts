@@ -111,9 +111,8 @@ export interface GenuaryPrizeTier {
     readonly id: "daily" | "weekly" | "grand";
     readonly label: string;
     readonly summary: string;
+    /** In XTZ. */
     readonly amount: string;
-    /** Profile badge the winner earns, shown on the prize card. */
-    readonly badge?: string;
 }
 
 export interface GenuaryWeek {
@@ -257,48 +256,37 @@ export const GENUARY = {
     },
 
     prizes: {
-        heading: "Prizes",
-        // Creator prizes plus the Collector's Cup.
-        totalPool: "3,400 XTZ",
-        creatorHeading: "Creator prizes",
-        creatorPool: "3,000 XTZ",
-        cupHeading: "Collector's Cup",
-        cupPool: "400 XTZ",
-        showTotal: true as boolean,
-        // Per-tier prize amounts are public (Joe, Dec 18).
-        showAmounts: true as boolean,
+        // In XTZ. The total is the creator prizes plus the Collector's Cup.
+        totalPool: "3,400",
+        creatorPool: "3,000",
+        cupPool: "400",
         // Set when the public payout wallet address is finalized.
         payoutWallet: "",
-        summary: "Every day, every week, and a grand prize, funded by",
-        closer: "And whatever you make stays on chain, rendering, for as long as Tezos does.",
-        badgeNote:
-            "The hack.tez badge appears once the winner has claimed a free hack.tez subdomain.",
         weeks: [
             { week: 1, label: "Week 1", range: "Jan 1–7", startDay: 1, endDay: 7 },
             { week: 2, label: "Week 2", range: "Jan 8–14", startDay: 8, endDay: 14 },
             { week: 3, label: "Week 3", range: "Jan 15–21", startDay: 15, endDay: 21 },
             { week: 4, label: "Week 4", range: "Jan 22–31", startDay: 22, endDay: 31 },
         ] as readonly GenuaryWeek[],
+        // Biggest first, as they read on the page.
         tiers: [
             {
-                id: "daily",
-                label: "Daily draw",
-                summary: "One entrant each day wins at random. Every entry has a chance.",
-                amount: "31 XTZ / day",
+                id: "grand",
+                amount: GENUARY_GRAND_PRIZE_TEZ.toLocaleString("en-US"),
+                label: "Grand prize",
+                summary: "The best piece of the whole month.",
             },
             {
                 id: "weekly",
-                label: "Weekly picks",
-                summary: "The jury's favorite each week (Jan 1–7, 8–14, 15–21, 22–31).",
-                amount: "250 XTZ / week",
-                badge: "Each weekly winner also earns a permanent Genuary Honors 2027 Weekly Honor badge on their profile, on Aleatory and on hack.tez.",
+                amount: `${GENUARY_WEEKLY_PRIZE_TEZ}`,
+                label: "Every week",
+                summary: "The jury picks a favorite, four weeks running.",
             },
             {
-                id: "grand",
-                label: "Grand prize",
-                summary: "One award for the best work of the month.",
-                amount: "1,000 XTZ",
-                badge: "The grand prize winner also earns a permanent Genuary Honors 2027 Grand Honor badge on their profile, on Aleatory and on hack.tez.",
+                id: "daily",
+                amount: `${GENUARY_DAILY_PRIZE_TEZ}`,
+                label: "Every day",
+                summary: `One entry wins at random, all ${GENUARY_DAYS} days.`,
             },
         ] as readonly GenuaryPrizeTier[],
     },
@@ -414,7 +402,7 @@ export const GENUARY = {
             {
                 id: "cost",
                 question: "How much does publishing cost?",
-                answer: `About ${PUBLISH_COST.min} to ${PUBLISH_COST.max} XTZ in Tezos storage burn for a typical 2 to 10 KB sketch, paid once when you publish. Studio shows the exact amount before you sign.`,
+                answer: `About ${PUBLISH_COST.min} to ${PUBLISH_COST.max} XTZ in Tezos storage burn for a typical 2 to 10 KB sketch, paid once when you publish. Studio shows the exact amount before you sign. Whatever you make stays on chain, rendering, for as long as Tezos does.`,
             },
             {
                 id: "every-day",
@@ -444,7 +432,7 @@ export const GENUARY = {
             {
                 id: "payouts",
                 question: "How are winners paid?",
-                answer: "Prizes are sent to the winning wallet from one published payout wallet. Each week's daily draw prizes are paid with that week's jury pick, on the day the pick is announced (January 11, 18 and 25, and February 4). The grand prize is paid on February 8. You will never have to log in, claim a prize, connect a wallet, or share a recovery phrase to get paid. Anyone asking you to claim a prize is trying to scam you.",
+                answer: "Prizes are sent to the winning wallet from Aleatory's Genuary 2027 payout wallet. Each week's daily draw prizes are paid with that week's jury pick, on the day the pick is announced (January 11, 18 and 25, and February 4). The grand prize is paid on February 8. You will never have to log in, claim a prize, connect a wallet, or share a recovery phrase to get paid. Anyone asking you to claim a prize is trying to scam you.",
             },
         ] as readonly GenuaryFaqItem[],
     },
@@ -454,6 +442,34 @@ export const GENUARY = {
         body: GENUARY_DAILY_DRAW_COPY,
         tagSpecLabel: "Entry spec",
         drawMethodLabel: "Draw method",
+    },
+
+    jury: {
+        heading: "Meet the jury",
+        summary: "They pick the four weekly winners and the grand prize.",
+        members: [
+            {
+                name: "skllzrmy",
+                organization: BRAND.name,
+                picture: "/genuary/jury-skllzrmy.webp",
+                href: "https://x.com/skllzarmy",
+                linkLabel: "@skllzarmy",
+            },
+            {
+                name: "RubisCO",
+                organization: "TTC, The Tezos Community",
+                picture: "/genuary/jury-rubisco.webp",
+                href: "https://x.com/AuRo404",
+                linkLabel: "@AuRo404",
+            },
+            {
+                name: "UnknownCollector",
+                organization: "Art on Tezos",
+                picture: "/genuary/jury-unknowncollector.webp",
+                href: "https://x.com/UnknownCo123",
+                linkLabel: "@UnknownCo123",
+            },
+        ],
     },
 
     credits: {
@@ -500,13 +516,6 @@ export const GENUARY = {
 } as const;
 
 const DAY_TAG_RE = /^day-(0[1-9]|[12]\d|3[01])$/;
-
-/** Returns the public total prize headline when `showTotal` is enabled. */
-export function formatTotalPoolLine(
-    prizes: { readonly totalPool: string; readonly showTotal: boolean } = GENUARY.prizes,
-): string | null {
-    return prizes.showTotal ? `${prizes.totalPool} in prizes` : null;
-}
 
 /** Zero-padded day tag for day 1..31, e.g. `day-01`. */
 export function formatDayTag(day: number): string {
@@ -781,6 +790,12 @@ export const UTC_WEEKDAYS = [
     "Saturday",
 ] as const;
 
+/** A moment's UTC date without its year, as `January 8`. */
+export function utcDay(iso: string): string {
+    const d = new Date(iso);
+    return `${UTC_MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+}
+
 /**
  * The UTC calendar date of an event day, from the event window (January 1 for
  * the event, the mapped date in a rehearsal), so labels follow the window.
@@ -804,6 +819,33 @@ export function genuaryDayDate(
     };
 }
 
+/**
+ * What Studio says about entering, by the event's own clock: beside the checkbox,
+ * and in the check before a publish. A day is named only while the event runs.
+ */
+export function genuaryPublishNotes(
+    nowMs: number,
+    windowStartIso: string = GENUARY.startsAtIso,
+): { readonly checkbox: string; readonly publishCheck: string } {
+    const clock = getGenuaryClockState(nowMs, windowStartIso);
+    if (clock.phase === "after") {
+        const ended = `Genuary ${GENUARY.year} has ended. New pieces are welcome any day.`;
+        return { checkbox: ended, publishCheck: ended };
+    }
+    if (clock.phase === "before") {
+        const date = utcDay(windowStartIso);
+        return {
+            checkbox: `Genuary starts ${date} at 00:00 UTC. Publish from then on to enter.`,
+            publishCheck: `Genuary entry: publish on or after ${date}, 00:00 UTC to enter. Pieces published earlier are outside the event.`,
+        };
+    }
+    const time = new Date(nowMs).toISOString().slice(11, 16);
+    return {
+        checkbox: `Your piece counts for the UTC day you publish it. It's Day ${clock.day} in UTC right now (${time} UTC).`,
+        publishCheck: `Genuary entry: this piece counts for Day ${clock.day}, the UTC day you publish it.`,
+    };
+}
+
 /** True while the Globe section should appear on `/genuary` (through the last talk). */
 export function isGlobeSectionVisible(nowMs: number = Date.now()): boolean {
     return nowMs < Date.parse(GENUARY.globe.showUntilIso);
@@ -819,12 +861,11 @@ export function getGenuaryAwardsForWindow(
     return GENUARY_AWARDS.map((a) => {
         const vs = new Date(Date.parse(a.votingStartIso) + deltaMs);
         const ve = new Date(Date.parse(a.votingEndIso) + deltaMs);
-        const announceLabel = `${UTC_MONTHS[ve.getUTCMonth()]} ${ve.getUTCDate()}`;
         return {
             ...a,
             votingStartIso: vs.toISOString(),
             votingEndIso: ve.toISOString(),
-            announceDateLabel: announceLabel,
+            announceDateLabel: utcDay(ve.toISOString()),
         };
     });
 }

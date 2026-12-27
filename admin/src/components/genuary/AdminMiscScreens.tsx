@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { JUROR_NAMES } from "@/lib/config";
 import { GENUARY_DAILY_PRIZE_TEZ } from "@/lib/genuary-draw-core.mjs";
 import type { GenuaryConsoleState } from "./types";
 
@@ -37,7 +38,7 @@ export function TodayScreen({ state }: { state: GenuaryConsoleState }) {
     );
 }
 
-export function DrawAuditScreen({
+export function DrawScreen({
     state,
     onRefresh,
 }: {
@@ -51,8 +52,8 @@ export function DrawAuditScreen({
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
 
-    const comparisons = state.drawComparisons ?? {};
-    const days = Object.keys(comparisons)
+    const results = state.results ?? {};
+    const days = Object.keys(results)
         .map((k) => Number(k))
         .sort((a, b) => b - a);
 
@@ -91,7 +92,7 @@ export function DrawAuditScreen({
     if (days.length === 0) {
         return (
             <section className="card">
-                <h2 className="text-lg font-semibold text-fg">Draw recount</h2>
+                <h2 className="text-lg font-semibold text-fg">Daily draws</h2>
                 <p className="mt-2 text-sm text-dim">No days have been closed yet.</p>
             </section>
         );
@@ -110,27 +111,16 @@ export function DrawAuditScreen({
                 </p>
             )}
             {days.map((day) => {
-                const c = comparisons[day];
-                const forfeit = c.frozen.forfeit ?? state.forfeits?.[day];
+                const result = results[day];
+                const forfeit = result.forfeit ?? state.forfeits?.[day];
                 const canForfeit = Boolean(
-                    c.frozen.winner &&
-                        (c.frozen.prizeTez ?? GENUARY_DAILY_PRIZE_TEZ) > 0 &&
-                        !forfeit,
+                    result.winner && (result.prizeTez ?? GENUARY_DAILY_PRIZE_TEZ) > 0 && !forfeit,
                 );
                 return (
                     <section key={day} className="card space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <h2 className="text-base font-semibold text-fg">Day {day}</h2>
                             <div className="flex flex-wrap items-center gap-2">
-                                {c.matches ? (
-                                    <span className="rounded border border-ok/50 bg-ok/10 px-2.5 py-0.5 text-xs font-semibold text-ok">
-                                        Matches a fresh recount
-                                    </span>
-                                ) : (
-                                    <span className="rounded border border-bad/60 bg-bad/10 px-2.5 py-0.5 text-xs font-semibold text-bad">
-                                        Recount differs
-                                    </span>
-                                )}
                                 {forfeit ? (
                                     <span className="rounded border border-warn/60 bg-warn/10 px-2.5 py-0.5 text-xs font-semibold text-warn">
                                         Forfeited (moved to{" "}
@@ -168,44 +158,19 @@ export function DrawAuditScreen({
                                 . Reason: {forfeit.reason}
                             </p>
                         )}
-                        <div className="grid gap-3 text-xs sm:grid-cols-2">
-                            <div className="rounded border border-line/60 p-3">
-                                <p className="label">Frozen result</p>
-                                <p className="mt-1 font-mono text-fg">
-                                    Winner: {c.frozen.winner ?? "none (rollover)"}
-                                </p>
-                                {c.frozen.recordedAt && (
-                                    <p className="mt-0.5 font-mono text-dim">
-                                        Recorded: {c.frozen.recordedAt}
-                                    </p>
-                                )}
+                        <div className="text-xs">
+                            <p className="font-mono text-fg">
+                                Winner: {result.winner ?? "none (rollover)"}
+                            </p>
+                            {result.recordedAt && (
                                 <p className="mt-0.5 font-mono text-dim">
-                                    Eligible:{" "}
-                                    {c.frozen.eligible !== undefined
-                                        ? c.frozen.eligible.length
-                                        : "n/a"}
+                                    Recorded: {result.recordedAt}
                                 </p>
-                            </div>
-                            <div className="rounded border border-line/60 p-3">
-                                <p className="label">Live recomputation</p>
-                                <p className="mt-1 font-mono text-fg">
-                                    Winner: {c.live ? (c.live.winner ?? "none (rollover)") : "n/a"}
-                                </p>
-                                <p className="mt-0.5 font-mono text-dim">
-                                    Eligible:{" "}
-                                    {c.live?.eligible !== undefined
-                                        ? c.live.eligible.length
-                                        : "n/a"}
-                                </p>
-                            </div>
+                            )}
+                            <p className="mt-0.5 font-mono text-dim">
+                                Eligible: {result.eligible ? result.eligible.length : "n/a"}
+                            </p>
                         </div>
-                        {!c.matches && (
-                            <ul className="list-disc space-y-1 pl-5 text-xs text-bad">
-                                {c.diffs.map((d, i) => (
-                                    <li key={i}>{d}</li>
-                                ))}
-                            </ul>
-                        )}
                     </section>
                 );
             })}
@@ -762,6 +727,7 @@ export function JurorsScreen({
     onRefresh: () => Promise<void>;
 }) {
     const [address, setAddress] = useState("");
+    const [name, setName] = useState("");
     const [removeAddr, setRemoveAddr] = useState<string | null>(null);
     const [removeReason, setRemoveReason] = useState("");
     const [busy, setBusy] = useState(false);
@@ -771,6 +737,7 @@ export function JurorsScreen({
     const jurorEntries = state.jurorEntries ?? {};
     const activeJurors = (state.jurors ?? []).map((addr) => ({
         address: addr,
+        name: jurorEntries[addr]?.name,
         addedAt: jurorEntries[addr]?.addedAt ?? "",
     }));
     const removedJurors = Object.entries(jurorEntries)
@@ -786,7 +753,7 @@ export function JurorsScreen({
             const res = await fetch("/api/genuary/jurors", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ address }),
+                body: JSON.stringify({ address, name }),
             });
             const body = (await res.json()) as { error?: string };
             if (!res.ok) {
@@ -794,6 +761,7 @@ export function JurorsScreen({
                 return;
             }
             setAddress("");
+            setName("");
             setNotice("Juror added (dated exclusion starts now).");
             await onRefresh();
         } finally {
@@ -846,6 +814,25 @@ export function JurorsScreen({
                         className="field mt-1 font-mono"
                     />
                 </div>
+                <div>
+                    <label htmlFor="juror-name" className="label block">
+                        Juror
+                    </label>
+                    <select
+                        id="juror-name"
+                        required
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        className="field mt-1"
+                    >
+                        <option value="">Choose…</option>
+                        {JUROR_NAMES.map((n) => (
+                            <option key={n} value={n}>
+                                {n}
+                            </option>
+                        ))}
+                    </select>
+                </div>
                 <div className="flex items-end">
                     <button type="submit" disabled={busy} className="btn btn-go">
                         Add juror
@@ -872,6 +859,7 @@ export function JurorsScreen({
                             className="flex flex-wrap items-center justify-between gap-2 py-2.5"
                         >
                             <div>
+                                {j.name && <p className="font-medium text-fg">{j.name}</p>}
                                 <p className="font-mono text-xs text-fg">{j.address}</p>
                                 {j.addedAt && <p className="text-xs text-dim">Added {j.addedAt}</p>}
                             </div>

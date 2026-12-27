@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Dice5, Maximize2, Minimize2, Play, RotateCcw, Square } from "lucide-react";
 import { IsolateFrame } from "@/components/IsolateFrame";
 import { useDeps } from "@/components/useDeps";
+import { useFullscreen } from "@/components/useFullscreen";
 
 /**
  * The artwork: a still first, the program on request.
@@ -46,7 +47,6 @@ export function ArtifactFrame({
     const [ready, setReady] = useState(false);
     const [runningOwn, setRunningOwn] = useState(false);
     const [runKey, setRunKey] = useState(0);
-    const [isFullscreen, setIsFullscreen] = useState(false);
     const running = runnable && (runningProp ?? runningOwn);
     const setRunning = (next: boolean) => {
         setRunningOwn(next);
@@ -100,57 +100,7 @@ export function ArtifactFrame({
     };
 
     const frameRef = useRef<HTMLDivElement>(null);
-    const [canFullscreen, setCanFullscreen] = useState(false);
-    useEffect(() => {
-        const doc = document as Document & { webkitFullscreenEnabled?: boolean };
-        const el = frameRef.current as
-            | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> })
-            | null;
-        setCanFullscreen(
-            Boolean(
-                doc.fullscreenEnabled ||
-                    doc.webkitFullscreenEnabled ||
-                    el?.requestFullscreen ||
-                    el?.webkitRequestFullscreen,
-            ),
-        );
-    }, []);
-
-    useEffect(() => {
-        const onFsChange = () => {
-            const doc = document as Document & { webkitFullscreenElement?: Element };
-            const current = doc.fullscreenElement ?? doc.webkitFullscreenElement;
-            setIsFullscreen(current === frameRef.current);
-        };
-        document.addEventListener("fullscreenchange", onFsChange);
-        document.addEventListener("webkitfullscreenchange", onFsChange);
-        return () => {
-            document.removeEventListener("fullscreenchange", onFsChange);
-            document.removeEventListener("webkitfullscreenchange", onFsChange);
-        };
-    }, []);
-
-    const toggleFullscreen = async () => {
-        const doc = document as Document & {
-            webkitFullscreenElement?: Element;
-            webkitExitFullscreen?: () => Promise<void>;
-        };
-        const el = frameRef.current as
-            | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> })
-            | null;
-        const current = doc.fullscreenElement ?? doc.webkitFullscreenElement;
-        try {
-            if (!current) {
-                if (el?.requestFullscreen) await el.requestFullscreen();
-                else if (el?.webkitRequestFullscreen) await el.webkitRequestFullscreen();
-            } else {
-                if (doc.exitFullscreen) await doc.exitFullscreen();
-                else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
-            }
-        } catch {
-            // Ignored if refused by browser policy
-        }
-    };
+    const { isFullscreen, canFullscreen, toggleFullscreen } = useFullscreen(frameRef);
 
     // The libraries the generator declares, fetched and handed over as source.
     // The isolate runs under `connect-src 'none'` and a `script-src` naming no
@@ -311,7 +261,7 @@ export function ArtifactFrame({
                     {canFullscreen && (
                         <button
                             type="button"
-                            onClick={toggleFullscreen}
+                            onClick={() => void toggleFullscreen()}
                             title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
                             aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
                             className="inline-flex h-11 w-11 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"

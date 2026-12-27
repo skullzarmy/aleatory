@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ArrowUpRight } from "lucide-react";
 import { tzktLink } from "@/lib/config";
+import { formatUtcLongDate, formatUtcMinute } from "@/lib/genuary-cup-visibility";
 import { getPublicChangesLog, safePublicRead } from "@/lib/genuary-store";
 
 export const dynamic = "force-dynamic";
@@ -26,8 +27,6 @@ const ACTION_LABEL: Record<string, string> = {
     "payout.resolve": "Payout resolved",
     "cup.ineligible.add": "Cup ineligible added",
     "cup.ineligible.remove": "Cup ineligible removed",
-    "cup.link": "Wallets linked",
-    "cup.unlink": "Wallets unlinked",
     "cup.disqualify": "Wallet disqualified",
     "cup.reinstate": "Wallet reinstated",
     "cup.exclude": "Transaction excluded",
@@ -48,6 +47,48 @@ interface StaticChangeEntry {
 }
 
 const STATIC_RULES_CHANGES: readonly StaticChangeEntry[] = [
+    {
+        at: "2026-12-26",
+        action: "rules.update",
+        target: "cup-rules",
+        summary:
+            "Collector's Cup rules 6.1, 7.2 and 10 updated: every wallet is counted on its own.",
+    },
+    {
+        at: "2026-12-26",
+        action: "rules.update",
+        target: "rules",
+        summary:
+            "Official Rules 5.2 updated: the balance of the reserve covers network fees and incidental costs of the Event.",
+    },
+    {
+        at: "2026-12-26",
+        action: "rules.update",
+        target: "rules",
+        summary:
+            "Official Rules 6.3 and 8.1 updated: each daily draw is published on the Genuary 2027 page once it is recorded.",
+    },
+    {
+        at: "2026-12-26",
+        action: "rules.update",
+        target: "rules",
+        summary:
+            "Official Rules 7.7 updated: the Administrator announces each jury pick with a short note.",
+    },
+    {
+        at: "2026-12-26",
+        action: "rules.update",
+        target: "rules",
+        summary:
+            "Official Rules 7.4 updated: the grand prize is chosen from all eligible entries of the Event.",
+    },
+    {
+        at: "2026-12-26",
+        action: "rules.update",
+        target: "rules",
+        summary:
+            "Official Rules section 7 updated: jury scores are the sum of each juror's 3, 2 and 1 points.",
+    },
     {
         at: "2026-12-22",
         action: "rules.update",
@@ -104,7 +145,9 @@ export default async function GenuaryChangesPage() {
                                     dateTime={item.at}
                                     className="font-mono text-xs text-muted-foreground"
                                 >
-                                    {item.at}
+                                    {item.at.length > 10
+                                        ? formatUtcMinute(item.at)
+                                        : formatUtcLongDate(item.at)}
                                 </time>
                             </div>
                             <p className="mt-2 text-sm font-medium text-foreground">

@@ -3,7 +3,7 @@
  * Uses `cacheWrap` with a 60-second fresh window, and a time budget that serves
  * the last good snapshot while a slow indexer is still answering.
  */
-import { after } from "next/server";
+import { finishAfterResponse } from "./after-response";
 import { BRAND, HOME } from "./config";
 import { cacheWrap, cachePeek, type CacheOptions } from "./cache";
 import {
@@ -89,15 +89,6 @@ export function track<T>(
 /** Names of the reads `track` is still waiting on. */
 export function pendingHomeReads(): string[] {
     return [...pendingReads.keys()];
-}
-
-/** Keeps the invocation open until the live fetch lands in the cache. */
-function finishAfterResponse(work: Promise<unknown>): void {
-    try {
-        after(() => work.catch(() => {}));
-    } catch {
-        // Outside a request scope, as in tests. The promise still runs.
-    }
 }
 
 export function buildShowcaseData(): HomePageData {

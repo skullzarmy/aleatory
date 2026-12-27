@@ -6,7 +6,7 @@ operation that minted the piece, so it is fixed at purchase and chosen by
 nobody. Everything below follows from wanting those two facts to hold without
 anyone's cooperation, including ours.
 
-Seven contracts hold the state, a render provider turns a piece into an image,
+Eight contracts hold the state, a render provider turns a piece into an image,
 and a website reads all of it. Only the first of those three is load-bearing:
 the provider is a role anyone can fill, and the website is one client among
 however many exist.
@@ -35,7 +35,7 @@ The token is not a picture. The token is a pointer into a possibility space, and
 
 ## 2. Contracts
 
-Seven contracts. Four we administer, one nobody can, one belongs to whoever
+Eight contracts. Five we administer, one nobody can, one belongs to whoever
 runs it, and one to the artist who deployed it.
 
 | Contract | Owns | Who controls it |
@@ -47,6 +47,7 @@ runs it, and one to the artist who deployed it.
 | **Collection** (FA2) | One project: one generator, one edition, its tokens | The artist, from the moment it exists. |
 | **Provider** | One render provider's price and working key | Whoever runs it. |
 | **Registry** | The list of providers | Nobody. Permissionless, no fee. |
+| **StampCard** (FA2) | Claimed Genuary 2027 stamp cards | Us, for who mints and whether. The cards are their owners'. See [stamp-card.md](stamp-card.md). |
 
 **The factory holds no tokens.** That is what makes its escape hatch safe: `admin_lambda` transforms factory storage, and there is nothing of anyone else's in factory storage to reach. The contract that needs to be upgradable holds nothing; the contract that holds everything cannot be touched.
 

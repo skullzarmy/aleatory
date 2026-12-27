@@ -13,11 +13,11 @@ import {
     GENUARY_FREE_ENTRY_COPY,
     GENUARY_TAG,
     applyGenuaryPrefill,
+    genuaryPublishNotes,
     currentGenuaryDayTag,
     dayCutoffIso,
     evaluateGenuaryEntry,
     formatDayTag,
-    formatTotalPoolLine,
     genuaryEntryDay,
     getGenuaryAwardsForWindow,
     getGenuaryClockState,
@@ -93,21 +93,16 @@ function readThemeVars(varName: string): { light: string; dark: string } {
 
 console.log("\nGenuary 2027\n");
 
-test("totalPool is shown via showTotal and per-tier amounts are public via showAmounts", () => {
-    assert.equal(GENUARY.prizes.totalPool, "3,400 XTZ");
-    assert.equal(GENUARY.prizes.creatorPool, "3,000 XTZ");
-    assert.equal(GENUARY.prizes.cupPool, "400 XTZ");
-    assert.equal(GENUARY.prizes.showTotal, true);
-    assert.equal(formatTotalPoolLine(), "3,400 XTZ in prizes");
-    assert.equal(formatTotalPoolLine({ totalPool: "3,400 XTZ", showTotal: false }), null);
-
-    assert.equal(GENUARY.prizes.showAmounts, true);
+test("prize amounts are said in tez, biggest first", () => {
+    assert.equal(GENUARY.prizes.totalPool, "3,400");
+    assert.equal(GENUARY.prizes.creatorPool, "3,000");
+    assert.equal(GENUARY.prizes.cupPool, "400");
     assert.deepEqual(
         GENUARY.prizes.tiers.map((t) => [t.id, t.amount]),
         [
-            ["daily", "31 XTZ / day"],
-            ["weekly", "250 XTZ / week"],
-            ["grand", "1,000 XTZ"],
+            ["grand", "1,000"],
+            ["weekly", "250"],
+            ["daily", "31"],
         ],
     );
     assert.deepEqual(
@@ -137,8 +132,6 @@ test("copy constraints: hero <= 20 words, no jargon above FAQ, no em dashes", ()
         GENUARY.hero.subtitle,
         GENUARY.hero.summary,
         ...GENUARY.whoItsFor.items.map((i) => i.text),
-        GENUARY.prizes.summary,
-        GENUARY.prizes.closer,
         ...GENUARY.prizes.tiers.map((t) => `${t.label} ${t.summary}`),
         ...GENUARY.howToEnter.steps.map((s) => s.title),
         GENUARY.howToEnter.tip,
@@ -302,6 +295,30 @@ test("evaluateGenuaryEntry uses seal day over disagreeing day tag, rejects post-
         reason: "Blocklisted",
         day: 5,
     });
+});
+
+test("Studio names a day only while the event runs, on the real calendar and a rehearsal's", () => {
+    const at = (iso: string, start?: string) => genuaryPublishNotes(Date.parse(iso), start);
+
+    const december = at("2026-12-31T23:59:59Z");
+    assert.equal(
+        december.checkbox,
+        "Genuary starts January 1 at 00:00 UTC. Publish from then on to enter.",
+    );
+    assert.equal(
+        december.publishCheck,
+        "Genuary entry: publish on or after January 1, 00:00 UTC to enter. Pieces published earlier are outside the event.",
+    );
+
+    assert.match(at("2027-01-01T00:00:00Z").checkbox, /It's Day 1 in UTC right now \(00:00 UTC\)/);
+    assert.match(at("2027-01-31T23:59:59Z").publishCheck, /counts for Day 31,/);
+
+    const ended = "Genuary 2027 has ended. New pieces are welcome any day.";
+    assert.deepEqual(at("2027-02-01T00:00:00Z"), { checkbox: ended, publishCheck: ended });
+
+    const start = "2026-12-20T00:00:00.000Z";
+    assert.match(at("2026-12-19T12:00:00Z", start).checkbox, /starts December 20 at 00:00 UTC/);
+    assert.match(at("2026-12-26T12:34:00Z", start).checkbox, /Day 7 .*\(12:34 UTC\)/);
 });
 
 test("applyGenuaryPrefill handles 2+ free slots, 1 free slot, 0 free slots, and unchecking", () => {

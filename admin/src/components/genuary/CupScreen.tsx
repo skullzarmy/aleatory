@@ -52,9 +52,6 @@ export function CupScreen({
     // Form inputs
     const [ineligAddr, setIneligAddr] = useState("");
     const [ineligReason, setIneligReason] = useState("");
-    const [linkA, setLinkA] = useState("");
-    const [linkB, setLinkB] = useState("");
-    const [linkReason, setLinkReason] = useState("");
     const [dqAddr, setDqAddr] = useState("");
     const [dqReason, setDqReason] = useState("");
     const [exclOpHash, setExclOpHash] = useState("");
@@ -115,11 +112,6 @@ export function CupScreen({
     const removedCupIneligible = cupIneligibleEntries.filter(([, e]) => Boolean(e.removedAt));
 
     const mainIneligibleReadOnly = (state.effectiveIneligible ?? []).filter((e) => !e.removedAt);
-
-    const cupLinksList = Object.values(cup?.links ?? {});
-    const activeLinks = cupLinksList.filter((l) => !l.removedAt);
-    const removedLinks = cupLinksList.filter((l) => Boolean(l.removedAt));
-    const chainLinks = displayCount?.chainLinks ?? [];
 
     const dqEntries = Object.values(cup?.disqualified ?? {});
     const activeDq = dqEntries.filter((d) => !d.removedAt);
@@ -313,7 +305,8 @@ export function CupScreen({
                                         confirmLabel: "Reopen",
                                         needsReason: true,
                                         reasonLabel: "Reason (required)",
-                                        reasonPlaceholder: "Adding newly confirmed linked wallet",
+                                        reasonPlaceholder:
+                                            "Adding a newly confirmed ineligible wallet",
                                         run: async (reason) => {
                                             const res = await callApi(
                                                 "/api/genuary/cup/finalize",
@@ -344,9 +337,6 @@ export function CupScreen({
                             Winner: {finalPreview.count.standings[0]?.wallet ?? "None"} · Inputs
                             hash: {finalPreview.count.inputsHash}
                         </p>
-                        <p className="font-mono text-fg">
-                            Compare with: <code>node scripts/genuary-cup.mjs</code>
-                        </p>
                     </div>
                 )}
 
@@ -363,8 +353,7 @@ export function CupScreen({
                             </div>
                         </div>
                         <p className="break-all font-mono text-xs text-dim">
-                            Compare with: <code>node scripts/genuary-cup.mjs</code> · Inputs hash:{" "}
-                            {finalResult.inputsHash}
+                            Inputs hash: {finalResult.inputsHash}
                         </p>
 
                         {activeWinner && (
@@ -555,163 +544,7 @@ export function CupScreen({
                 </div>
             </section>
 
-            {/* 4. Linked wallets */}
-            <section className="card space-y-4">
-                <h3 className="text-sm font-semibold text-fg">Linked wallets</h3>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
-                    <input
-                        type="text"
-                        aria-label="First wallet address"
-                        value={linkA}
-                        onChange={(e) => setLinkA(e.target.value)}
-                        placeholder="Wallet A (tz1…)"
-                        className="field font-mono text-xs"
-                    />
-                    <input
-                        type="text"
-                        aria-label="Second wallet address"
-                        value={linkB}
-                        onChange={(e) => setLinkB(e.target.value)}
-                        placeholder="Wallet B (tz1…)"
-                        className="field font-mono text-xs"
-                    />
-                    <input
-                        type="text"
-                        aria-label="Link reason"
-                        value={linkReason}
-                        onChange={(e) => setLinkReason(e.target.value)}
-                        placeholder="Reason (required)"
-                        className="field text-xs"
-                    />
-                    <button
-                        type="button"
-                        disabled={busy || !linkA.trim() || !linkB.trim() || !linkReason.trim()}
-                        onClick={() =>
-                            openConfirm({
-                                title: "Link these two wallets?",
-                                message: `Transactions between ${linkA.trim()} and ${linkB.trim()} will be excluded as linked wallets. Reason: ${linkReason.trim()}`,
-                                confirmLabel: "Link wallets",
-                                run: async () => {
-                                    const res = await callApi("/api/genuary/cup/links", "POST", {
-                                        walletA: linkA.trim(),
-                                        walletB: linkB.trim(),
-                                        reason: linkReason.trim(),
-                                    });
-                                    if (res) {
-                                        setLinkA("");
-                                        setLinkB("");
-                                        setLinkReason("");
-                                        setNotice("Linked wallets for the Collector's Cup.");
-                                        await onRefresh();
-                                    }
-                                },
-                            })
-                        }
-                        className="btn btn-go text-xs"
-                    >
-                        Link
-                    </button>
-                </div>
-
-                <div className="space-y-2 text-xs">
-                    {activeLinks.map((link) => (
-                        <div
-                            key={`${link.walletA}|${link.walletB}`}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-base/40 px-3 py-2"
-                        >
-                            <div className="min-w-0">
-                                <span className="break-all font-mono text-fg">
-                                    {link.walletA} ↔ {link.walletB}
-                                </span>
-                                <p className="mt-0.5 text-dim">{link.reason}</p>
-                            </div>
-                            <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                    openConfirm({
-                                        title: "Unlink these two wallets?",
-                                        message: `Unlink ${link.walletA} and ${link.walletB}.`,
-                                        confirmLabel: "Unlink",
-                                        needsReason: true,
-                                        reasonLabel: "Reason (required)",
-                                        reasonPlaceholder: "Confirmed distinct collectors",
-                                        run: async (reason) => {
-                                            const res = await callApi(
-                                                "/api/genuary/cup/links",
-                                                "DELETE",
-                                                {
-                                                    walletA: link.walletA,
-                                                    walletB: link.walletB,
-                                                    reason,
-                                                },
-                                            );
-                                            if (res) {
-                                                setNotice("Unlinked wallets.");
-                                                await onRefresh();
-                                            }
-                                        },
-                                    })
-                                }
-                                className="btn text-xs"
-                            >
-                                Unlink
-                            </button>
-                        </div>
-                    ))}
-
-                    {chainLinks.map((cl) => (
-                        <div
-                            key={`${cl.walletA}|${cl.walletB}-${cl.opHash}`}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line/60 bg-base/20 px-3 py-2"
-                        >
-                            <div className="min-w-0">
-                                <span className="break-all font-mono text-fg">
-                                    {cl.walletA} ↔ {cl.walletB}
-                                </span>
-                                <span className="ml-2 rounded border border-line px-1.5 py-0.5 text-[11px] text-dim">
-                                    On chain
-                                </span>
-                                <p className="mt-0.5 break-all text-dim">
-                                    Transfer{" "}
-                                    <a
-                                        href={tzktLink(cl.opHash)}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="font-mono underline"
-                                    >
-                                        {cl.opHash}
-                                    </a>
-                                </p>
-                            </div>
-                            <span className="text-[11px] text-dim">Read-only</span>
-                        </div>
-                    ))}
-
-                    {removedLinks.length > 0 && (
-                        <details className="pt-2">
-                            <summary className="cursor-pointer text-dim">
-                                Unlinked ({removedLinks.length})
-                            </summary>
-                            <ul className="mt-2 space-y-1">
-                                {removedLinks.map((l) => (
-                                    <li
-                                        key={`${l.walletA}|${l.walletB}`}
-                                        className="break-all text-dim"
-                                    >
-                                        <span className="font-mono text-fg">
-                                            {l.walletA} ↔ {l.walletB}
-                                        </span>{" "}
-                                        · unlinked {l.removedAt}: {l.removedReason}
-                                    </li>
-                                ))}
-                            </ul>
-                        </details>
-                    )}
-                </div>
-            </section>
-
-            {/* 5. Disqualify */}
+            {/* 4. Disqualify */}
             <section className="card space-y-4">
                 <h3 className="text-sm font-semibold text-fg">Disqualified wallets</h3>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
@@ -821,7 +654,7 @@ export function CupScreen({
                 </div>
             </section>
 
-            {/* 6. Exclude a transaction */}
+            {/* 5. Exclude a transaction */}
             <section className="card space-y-4">
                 <h3 className="text-sm font-semibold text-fg">Excluded transactions</h3>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1.5fr_0.5fr_1fr_auto]">

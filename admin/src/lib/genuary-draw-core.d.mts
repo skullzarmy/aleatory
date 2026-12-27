@@ -107,7 +107,6 @@ export type FrozenDrawResult =
 export interface JuryBallotInput {
     readonly juror?: string;
     readonly ranking: readonly string[];
-    readonly conflicts: readonly string[];
 }
 
 export interface JuryEntryInput {
@@ -120,15 +119,11 @@ export interface JuryTallyRow {
     readonly address: string;
     readonly name: string;
     readonly creators: readonly string[];
-    readonly rawPoints: number;
-    readonly scaledPoints: number;
+    readonly points: number;
     readonly firstPlaceVotes: number;
-    readonly conflictCount: number;
-    readonly nonConflictedJurors: number;
 }
 
 export interface JuryTallyResult {
-    readonly totalJurors: number;
     readonly rows: JuryTallyRow[];
     readonly tied: boolean;
     readonly tiedEntries: string[];

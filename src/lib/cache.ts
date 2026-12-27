@@ -27,6 +27,9 @@ export interface CacheOptions<T = unknown> {
     /** Whether stale data is OK to hand out while a fresh copy is fetched in
      *  the background. Defaults to yes. `false` waits for the fresh fetch. */
     staleOk?: (data: T) => boolean;
+    /** Handed each background refresh, so a server caller can keep the
+     *  invocation open for it. Without one it may stop with the response. */
+    keepAlive?: (refresh: Promise<unknown>) => void;
 }
 
 const memoryCache = new Map<string, { at: number; value: unknown }>();
@@ -161,7 +164,14 @@ export async function cacheWrap<T>(
                     }
 
                     // Stale while revalidate: return cached data now, refresh in background.
-                    triggerBackgroundRevalidation(fullKey, fetcher, redis, redisTtlSec, staleOk);
+                    triggerBackgroundRevalidation(
+                        fullKey,
+                        fetcher,
+                        redis,
+                        redisTtlSec,
+                        staleOk,
+                        opts.keepAlive,
+                    );
                     return cached.data;
                 }
             } catch {
@@ -234,11 +244,12 @@ function triggerBackgroundRevalidation<T>(
     redis: Redis,
     redisTtlSec: number,
     staleOk: (data: T) => boolean,
+    keepAlive?: CacheOptions["keepAlive"],
 ) {
     if (backgroundRevalidations.has(fullKey)) return;
     backgroundRevalidations.add(fullKey);
 
-    (async () => {
+    const refresh = (async () => {
         try {
             const fresh = await fetcher();
             if (staleOk(fresh)) {
@@ -252,4 +263,5 @@ function triggerBackgroundRevalidation<T>(
             backgroundRevalidations.delete(fullKey);
         }
     })();
+    keepAlive?.(refresh);
 }

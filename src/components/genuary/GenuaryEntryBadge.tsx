@@ -32,24 +32,26 @@ export function GenuaryDayBadge({
 }
 
 /**
- * The badge plus one line saying collecting from it counts toward the
- * Collector's Cup, for generator and piece page headers.
+ * The badge, plus one line saying collecting from it counts toward the
+ * Collector's Cup while it does, for generator and piece page headers.
  */
-export function GenuaryEntryNote({ day }: { day: number }) {
+export function GenuaryEntryNote({ day, cupOpen }: { day: number; cupOpen: boolean }) {
     return (
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <Link href={GENUARY.route} className="rounded-full">
                 <GenuaryDayBadge day={day} />
             </Link>
-            <p className="text-xs text-muted-foreground">
-                {GENUARY.entryBadge.cupLine}{" "}
-                <Link
-                    href={`${GENUARY.route}/cup`}
-                    className="underline underline-offset-2 hover:text-foreground"
-                >
-                    {GENUARY.entryBadge.cupLinkLabel}
-                </Link>
-            </p>
+            {cupOpen && (
+                <p className="text-xs text-muted-foreground">
+                    {GENUARY.entryBadge.cupLine}{" "}
+                    <Link
+                        href={`${GENUARY.route}/cup`}
+                        className="underline underline-offset-2 hover:text-foreground"
+                    >
+                        {GENUARY.entryBadge.cupLinkLabel}
+                    </Link>
+                </p>
+            )}
         </div>
     );
 }

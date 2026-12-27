@@ -1,5 +1,6 @@
 import { CONTRACTS, tzktApi } from "./config";
-import { fetchOrigin, fetchOriginators, indexerFetch } from "./tzkt";
+import { readStorageHistory } from "./genuary-entry-read.mjs";
+import { fetchOrigin, fetchOriginators, indexerFetch, indexerJson } from "./tzkt";
 import { cacheWrap } from "./cache";
 
 /**
@@ -209,7 +210,8 @@ interface HistoryRow {
     };
 }
 
-const PAGE = 100;
+/** Past this many administrative operations the page says the tail is missing. */
+const MOST_HISTORY = 1_000;
 
 /**
  * Every contract this router has pointed at, current and retired, from storage
@@ -229,24 +231,10 @@ export async function lineage(): Promise<Lineage> {
     };
     if (!router) return empty;
 
-    const rows: HistoryRow[] = [];
-    let truncated = false;
-    for (let offset = 0; ; offset += PAGE) {
-        const res = await indexerFetch(
-            `${tzktApi()}/v1/contracts/${router}/storage/history?limit=${PAGE}&offset=${offset}`,
-        );
-        if (!res.ok) return offset === 0 ? empty : finish(rows, router, true);
-        const page = (await res.json()) as HistoryRow[];
-        rows.push(...page);
-        if (page.length < PAGE) break;
-        // Ten pages is a thousand administrative operations. Past that the page
-        // says the tail is missing instead of scrolling the chain forever.
-        if (rows.length >= 10 * PAGE) {
-            truncated = true;
-            break;
-        }
-    }
-    return finish(rows, router, truncated);
+    const rows = await readStorageHistory<HistoryRow>(indexerJson, router, MOST_HISTORY).catch(
+        () => null,
+    );
+    return rows ? finish(rows, router, rows.length >= MOST_HISTORY) : empty;
 }
 
 /**

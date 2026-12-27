@@ -9,7 +9,6 @@ import { NETWORK } from "./config";
 import {
     checkCutoffFinality,
     findMatchingPayoutOperationOnChain,
-    recomputeDayDrawAdmin,
     scanChainEntries,
     verifyPayoutOperationOnChain,
     type ChainScanSnapshot,
@@ -58,12 +57,10 @@ import {
     getPayoutWalletAddress,
     getPayoutWalletConfig,
     mutateCupFinalResult,
-    mutateDayFreeEntries,
     mutatePayout,
     revalidatePublicGenuary,
     saveCupFinalResultIfAbsent,
     saveDrawResult,
-    saveDrawResultIfAbsent,
     saveForfeit,
     savePayout,
     type GenuaryAwardSchedule,
@@ -100,8 +97,8 @@ export function formatCutoffLabel(
 }
 
 /**
- * Validates that a free entry's received timestamp is within
- * `[windowStart, dayCutoff(day, windowStart))`.
+ * Validates that a free entry was received before its day's cutoff. It can
+ * arrive any time before then, days ahead or before the event starts.
  */
 export function validateFreeEntryReceivedAt(
     day: number,
@@ -111,14 +108,6 @@ export function validateFreeEntryReceivedAt(
     const ms = Date.parse(receivedAtRaw);
     if (!Number.isFinite(ms)) {
         return { ok: false, error: "Received (UTC) must be a valid timestamp." };
-    }
-    const startMs = Date.parse(windowStartIso);
-    if (ms < startMs) {
-        const startLabel = windowStartIso.slice(0, 16).replace("T", " ");
-        return {
-            ok: false,
-            error: `Received time cannot be before ${startLabel} UTC.`,
-        };
     }
     const cutoffMs = Date.parse(dayCutoffIso(day, windowStartIso));
     if (ms >= cutoffMs) {

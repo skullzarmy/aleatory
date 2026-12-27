@@ -20,10 +20,16 @@ on-chain action is authorised by whichever address signs it, so this app being
 reachable is not a security boundary for funds.
 
 The Genuary pages are the one exception to "no session": they sign in the admin
-wallet (`ALEATORY_ADMIN_ADDRESS`) and jurors with a wallet signature, and keep a
-session cookie signed with `ADMIN_SESSION_SECRET`. That session gates console
-data such as prompts, jurors and votes; it never holds or moves funds. The app
-still sets `noindex`.
+wallet (`ALEATORY_ADMIN_ADDRESS`) with a wallet signature, and keep a session
+cookie signed with `ADMIN_SESSION_SECRET`. That session gates console data such as
+prompts, jurors and votes; it never holds or moves funds. The app still sets
+`noindex`.
+
+Jurors vote on the public site, at `/genuary/jury`, and never sign in here. The
+console seats them (Jurors), counts their votes and publishes the pick (Jury
+tally). Whoever runs it is a juror too, so an award's votes stay sealed until
+their own is in or voting has closed. That goes by the seat named in
+`CONSOLE_JUROR` in `src/lib/config.ts`, or by the admin wallet's own seat.
 
 Art on Tezos prize payouts use `GENUARY_PAYOUT_WALLET` (falling back to
 `ALEATORY_ADMIN_ADDRESS` when unset). The Collector's Cup is funded by FAFOlab

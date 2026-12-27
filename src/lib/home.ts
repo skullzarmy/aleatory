@@ -3,7 +3,7 @@
  * hero/plaza selection, returning-visitor resolution, and redirect helpers.
  */
 import { BRAND } from "./config";
-import { GENUARY } from "./genuary";
+import { GENUARY, genuaryDayDate, getGenuaryClockState } from "./genuary";
 import { getRevealedMemorials, getRevealedThemeTitles } from "./genuary-themes";
 import { BRIDGE_SETUP_MARKER } from "./bridge-detect";
 import { BRIDGE_SPANS, BRIDGE_TOTAL_SPANS } from "./bridge-content";
@@ -15,6 +15,9 @@ import { HOME_COPY, shortSeed, type DoorBranch, type ResolvedDoorBranches } from
 
 export { HOME_COPY, shortSeed, type DoorBranch, type ResolvedDoorBranches };
 
+/** The 31 days before Day 1. */
+const DECEMBER_MS = 31 * 86_400_000;
+
 export interface GenuaryStripData {
     readonly season: "december" | "january";
     readonly day?: number;
@@ -23,24 +26,27 @@ export interface GenuaryStripData {
 }
 
 /**
- * Seasonal Genuary strip shown above the hero from Dec 1 through Jan 31 (UTC).
- * Returns null from February through November.
+ * Seasonal Genuary strip shown above the hero from a month before the event
+ * (December 1) through its last day. Returns null the rest of the year.
  */
 export function getGenuaryStrip(
     now: Date = new Date(),
     prompts: Readonly<Record<number, string>> = getRevealedThemeTitles(),
     memorials: Readonly<Record<number, string>> = getRevealedMemorials(),
+    windowStartIso: string = GENUARY.startsAtIso,
 ): GenuaryStripData | null {
-    const month = now.getUTCMonth(); // 0 = Jan, 11 = Dec
-    if (month === 11) {
+    const clock = getGenuaryClockState(now.getTime(), windowStartIso);
+    if (clock.phase === "before") {
+        if (Date.parse(windowStartIso) - now.getTime() > DECEMBER_MS) return null;
+        const { month, date } = genuaryDayDate(1, windowStartIso);
         return {
             season: "december",
-            text: `Genuary ${GENUARY.year} on ${BRAND.name} starts January 1. See how to take part.`,
+            text: `Genuary ${GENUARY.year} on ${BRAND.name} starts ${month} ${date}. See how to take part.`,
             href: GENUARY.route,
         };
     }
-    if (month === 0) {
-        const day = now.getUTCDate();
+    if (clock.phase === "live") {
+        const { day } = clock;
         const prompt = prompts[day]?.trim();
         const memorial = prompt ? memorials[day] : undefined;
         const honorary = memorial ? `, in memory of ${memorial}` : "";

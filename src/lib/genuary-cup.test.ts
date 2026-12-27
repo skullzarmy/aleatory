@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GET as getClockRoute } from "@/app/api/genuary/clock/route";
 import { metadata as cupPageMetadata } from "@/app/genuary/cup/page";
@@ -17,13 +17,15 @@ import GenuaryCupRulesPage, { metadata as cupRulesMetadata } from "@/app/genuary
 import GenuaryRulesPage from "@/app/genuary/rules/page";
 import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
 import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
+import { PrizeBand } from "@/components/genuary/PrizeBand";
+import { PrizesSection } from "@/components/genuary/PrizesSection";
 import { CupPodium } from "@/components/genuary/CupPodium";
+import { JuryPicks } from "@/components/genuary/JuryPicks";
 import { GenuaryHero } from "@/components/genuary/GenuaryHero";
-import { applyGenuaryPrefill, GENUARY, genuaryPrefillDay } from "./genuary";
+import { applyGenuaryPrefill, GENUARY, GENUARY_AWARDS, genuaryPrefillDay } from "./genuary";
 import { resetCupStandingsCacheForTesting, resolveCachedCupStandings } from "./genuary-cup-chain";
 import {
     activeCupWinner,
-    canonicalWalletPairKey,
     compareCupResults,
     computeCollectorsCup,
     computeCupInputsHash,
@@ -31,13 +33,25 @@ import {
     CUP_PRIZE_TEZ,
     cupAnnounceDateIso,
     type CupConsoleInputs,
+    type CupCountResult,
     type CupFinalResult,
     type CupGeneratorInput,
     type CupRawTransaction,
 } from "./genuary-cup-core.mjs";
-import { getCupWindowDates, isCupVisible, isRulesVisible } from "./genuary-cup-visibility";
+import {
+    cupRace,
+    getCupWindowDates,
+    isCupUnread,
+    isCupVisible,
+    isRulesVisible,
+    isWrappedOpen,
+} from "./genuary-cup-visibility";
+import { CUP_OPEN, CUP_PRIZE } from "./genuary-cup-copy";
 import { appendAuditLog, getPublicChangesLog, resetGenuaryStoreForTesting } from "./genuary-store";
 import { shortAddress } from "./utils";
+
+/** A prize as the pages set it: the figure, then its unit. */
+const prize = (amount: string) => `${amount}<span class="xtz">`;
 
 let failures = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -187,7 +201,7 @@ async function run() {
         assert.equal(res.standings[0].reachedOpId, 103);
     });
 
-    await test("every exclusion code, sold-back pair, bidirectional + console links, mid-window admin, blocklisted generator, and dated periods", () => {
+    await test("every exclusion code, sold-back pair, mid-window admin, blocklisted generator, and dated periods", () => {
         const generators: CupGeneratorInput[] = [
             {
                 address: G_ONE,
@@ -239,15 +253,6 @@ async function run() {
                     periods: [{ addedAt: "2027-02-01T00:00:00Z", removedAt: null }],
                 },
             ],
-            links: [
-                // Console link between W_DAVE and W_CAROL.
-                {
-                    walletA: W_DAVE,
-                    walletB: W_CAROL,
-                    reason: "Coordinated wallets",
-                    addedAt: "2027-01-12T00:00:00Z",
-                },
-            ],
             disqualified: [
                 {
                     address: W_DAVE,
@@ -262,30 +267,6 @@ async function run() {
                 },
             ],
         };
-
-        const chainTransfers = [
-            // Chain link: creator -> W_BOB (for mint from linked creator test)
-            {
-                from: W_CREATOR,
-                to: W_BOB,
-                amountMutez: "1000000",
-                opHash: "ooLinkCreatorToBob111111111111111111111111111111111",
-                timestamp: "2027-01-02T00:00:00Z",
-                level: 100,
-                status: "applied",
-            },
-            // Chain link reverse direction: W_CAROL -> W_ALICE (buyer sent to seller)
-            {
-                from: W_CAROL,
-                to: W_ALICE,
-                amountMutez: "500000",
-                opHash: "ooLinkCarolToAlice111111111111111111111111111111111",
-                timestamp: "2027-01-03T00:00:00Z",
-                level: 110,
-                status: "applied",
-                entrypoint: "default",
-            },
-        ];
 
         const txs: CupRawTransaction[] = [
             // 1. blocklisted
@@ -407,48 +388,7 @@ async function run() {
                 timestamp: "2027-01-06T06:00:00Z",
                 level: 220,
             },
-            // 9a. linked-wallet: mint from linked creator (W_CREATOR -> W_BOB chain link)
-            {
-                wallet: W_BOB,
-                generator: G_ONE,
-                tokenId: "8",
-                kind: "mint",
-                amountMutez: "1000000",
-                feesMutez: "1000",
-                opHash: "ooTxLinkedMint1111111111111111111111111111111111111",
-                opId: 10,
-                timestamp: "2027-01-07T06:00:00Z",
-                level: 230,
-            },
-            // 9b. linked-wallet: reverse chain link (W_ALICE buys from W_CAROL; W_CAROL sent tez to W_ALICE)
-            {
-                wallet: W_ALICE,
-                generator: G_ONE,
-                tokenId: "9",
-                kind: "buy",
-                seller: W_CAROL,
-                amountMutez: "1000000",
-                feesMutez: "1000",
-                opHash: "ooTxLinkedReverse1111111111111111111111111111111111",
-                opId: 11,
-                timestamp: "2027-01-08T06:00:00Z",
-                level: 240,
-            },
-            // 9c. linked-wallet: console link (W_CAROL buys from W_DAVE)
-            {
-                wallet: W_CAROL,
-                generator: G_ONE,
-                tokenId: "10",
-                kind: "buy",
-                seller: W_DAVE,
-                amountMutez: "1000000",
-                feesMutez: "1000",
-                opHash: "ooTxLinkedConsole1111111111111111111111111111111111",
-                opId: 12,
-                timestamp: "2027-01-09T06:00:00Z",
-                level: 250,
-            },
-            // 10. Clean valid mint by W_ALICE -> counts!
+            // 9. Clean valid mint by W_ALICE -> counts!
             {
                 wallet: W_ALICE,
                 generator: G_ONE,
@@ -466,7 +406,6 @@ async function run() {
         const res = computeCollectorsCup({
             generators,
             transactions: txs,
-            chainTransfers,
             consoleInputs,
         });
 
@@ -510,93 +449,51 @@ async function run() {
             codeByHash.get("ooTxSoldBackB11111111111111111111111111111111111111"),
             "sold-back",
         );
-        assert.equal(
-            codeByHash.get("ooTxLinkedMint1111111111111111111111111111111111111"),
-            "linked-wallet",
-        );
-        assert.equal(
-            codeByHash.get("ooTxLinkedReverse1111111111111111111111111111111111"),
-            "linked-wallet",
-        );
-        assert.equal(
-            codeByHash.get("ooTxLinkedConsole1111111111111111111111111111111111"),
-            "linked-wallet",
-        );
-        assert.equal(res.chainLinks.length, 2);
     });
 
-    await test("chained links form one participant: trades inside the group are removed and totals merge", () => {
-        const generators: CupGeneratorInput[] = [
-            { address: G_ONE, name: "GenOne", creators: [W_CREATOR] },
-            { address: G_TWO, name: "GenTwo", creators: [W_EVE] },
-        ];
-        const tx = (
-            wallet: string,
-            generator: string,
-            tokenId: string,
-            kind: "mint" | "buy",
-            amount: string,
-            opId: number,
-            day: number,
-            seller?: string,
-        ): CupRawTransaction => ({
-            wallet,
-            generator,
-            tokenId,
-            kind,
-            ...(seller ? { seller } : {}),
-            amountMutez: amount,
+    await test("every wallet counts on its own, and links saved with older inputs change nothing", () => {
+        const base = {
+            generator: G_ONE,
             feesMutez: "0",
-            opHash: `ooChain${String(opId).padStart(44, "0")}`,
-            opId,
-            timestamp: `2027-01-${String(day).padStart(2, "0")}T06:00:00Z`,
-            level: 100 + opId,
-        });
-        const res = computeCollectorsCup({
-            generators,
-            transactions: [
-                tx(W_ALICE, G_ONE, "1", "mint", "5000000", 1, 2),
-                tx(W_BOB, G_ONE, "2", "mint", "2000000", 2, 3),
-                // Alice -> Bob -> Carol are linked in a chain; Carol buys from Alice.
-                tx(W_CAROL, G_ONE, "1", "buy", "9000000", 3, 4, W_ALICE),
-                // Dave mints from Eve and sells the piece straight back to Eve.
-                tx(W_DAVE, G_TWO, "3", "mint", "7000000", 4, 5),
-                tx(W_EVE, G_TWO, "3", "buy", "7500000", 5, 6, W_DAVE),
+            timestamp: "2027-01-02T06:00:00Z",
+            level: 100,
+        };
+        const count = (consoleInputs: CupConsoleInputs) =>
+            computeCollectorsCup({
+                generators: [{ address: G_ONE, name: "GenOne", creators: [W_CREATOR] }],
+                transactions: [
+                    ["mint", W_ALICE, "1", "5000000"],
+                    ["mint", W_BOB, "2", "2000000"],
+                    ["buy", W_CAROL, "1", "9000000", W_ALICE],
+                ].map(([kind, wallet, tokenId, amountMutez, seller], i) => ({
+                    ...base,
+                    kind: kind as CupRawTransaction["kind"],
+                    wallet,
+                    tokenId,
+                    amountMutez,
+                    seller,
+                    opHash: `ooOwn${i}`,
+                    opId: i + 1,
+                })),
+                consoleInputs,
+            });
+        const saved = {
+            links: [
+                { walletA: W_ALICE, walletB: W_CAROL, reason: "Same collector", addedAt: null },
+                { walletA: W_BOB, walletB: W_CREATOR, reason: "Friends", addedAt: null },
             ],
-            chainTransfers: [
-                {
-                    from: W_ALICE,
-                    to: W_BOB,
-                    amountMutez: "1000000",
-                    opHash: "ooTransferAB1111111111111111111111111111111111111111",
-                    timestamp: "2027-01-01T12:00:00Z",
-                    level: 90,
-                },
-                {
-                    from: W_BOB,
-                    to: W_CAROL,
-                    amountMutez: "1000000",
-                    opHash: "ooTransferBC1111111111111111111111111111111111111111",
-                    timestamp: "2027-01-01T13:00:00Z",
-                    level: 91,
-                },
+        };
+        const res = count(saved as CupConsoleInputs);
+        assert.deepEqual(
+            res.standings.map((s) => [s.wallet, s.totalMutez]),
+            [
+                [W_CAROL, "9000000"],
+                [W_ALICE, "5000000"],
+                [W_BOB, "2000000"],
             ],
-            consoleInputs: {},
-        });
-
-        const codeByOp = new Map(res.excluded.map((e) => [e.opId, e]));
-        const chained = codeByOp.get(3);
-        assert.equal(chained?.code, "linked-wallet");
-        assert.equal((chained?.evidence as { source?: string }).source, "group");
-        assert.equal(codeByOp.get(4)?.code, "sold-back");
-        assert.equal(codeByOp.get(5)?.code, "own-generator");
-
-        // Alice and Bob stand as one participant under Alice, the bigger spender.
-        assert.equal(res.standings.length, 1);
-        assert.equal(res.standings[0].wallet, W_ALICE);
-        assert.equal(res.standings[0].totalMutez, "7000000");
-        assert.equal(res.standings[0].countedCount, 2);
-        assert.deepEqual(res.standings[0].linkedWallets, [W_BOB]);
+        );
+        assert.deepEqual(res.excluded, []);
+        assert.deepEqual(res, count({}), "the inputs hash included");
     });
 
     await test("tie-break ranks earlier reachedAt first, then lower opId", () => {
@@ -758,7 +655,7 @@ async function run() {
                     status: "applied",
                 },
             ];
-            const inputs: CupConsoleInputs = { links: [] };
+            const inputs: CupConsoleInputs = {};
             const expected = computeCollectorsCup({
                 stateLevel: 999,
                 generators,
@@ -767,7 +664,7 @@ async function run() {
             });
             writeFileSync(
                 join(dir, "chain.json"),
-                JSON.stringify({ stateLevel: 999, generators, transactions, chainTransfers: [] }),
+                JSON.stringify({ stateLevel: 999, generators, transactions }),
             );
             writeFileSync(join(dir, "inputs.json"), JSON.stringify(inputs));
             writeFileSync(
@@ -888,7 +785,11 @@ async function run() {
             assert.match(rulesHtml, /a reserve of 39 tez for transfer fees/);
             assert.match(
                 rulesHtml,
-                /Each day(?:&#x27;|')s winner is drawn at random from all valid entries for that UTC day, including free entries received by email\. The winner is posted here once the draw is recorded\./,
+                /balance of the reserve covers network fees and incidental costs of the Event/,
+            );
+            assert.match(
+                rulesHtml,
+                /Each day(?:&#x27;|')s winner is drawn at random from all valid entries for that UTC day, including free entries received by email\. The winner is posted on the Genuary 2027 page once the draw is recorded\./,
             );
             assert.doesNotMatch(rulesHtml, /seeded by|block hash/i);
             assert.doesNotMatch(rulesHtml, /reproduce|draw script/);
@@ -1052,10 +953,7 @@ async function run() {
             assert.ok(
                 summaries.has(`Removed wallet ${W_EVE} from the Collector's Cup ineligible list`),
             );
-            assert.ok(
-                summaries.has(`Linked wallets ${W_BOB} and ${W_CAROL} for the Collector's Cup`),
-            );
-            assert.ok(summaries.has(`Unlinked wallets ${W_BOB} and ${W_CAROL}`));
+            assert.ok(!log.some((i) => /link/i.test(`${i.action} ${i.summary}`)));
             assert.ok(summaries.has(`Disqualified wallet ${W_DAVE} from the Collector's Cup`));
             assert.ok(summaries.has(`Reinstated wallet ${W_DAVE} in the Collector's Cup`));
             assert.ok(summaries.has("Excluded transaction ooOp1 from the Collector's Cup"));
@@ -1075,22 +973,18 @@ async function run() {
 
     await test("activeCupWinner skips forfeited wallets and inputsHash is order-independent", () => {
         const h1 = computeCupInputsHash({
-            links: [
-                { walletA: W_BOB, walletB: W_ALICE, reason: "r" },
-                { walletA: W_CAROL, walletB: W_DAVE, reason: "r2" },
+            disqualified: [
+                { address: W_ALICE, reason: "r" },
+                { address: W_DAVE, reason: "r2" },
             ],
         });
         const h2 = computeCupInputsHash({
-            links: [
-                { walletA: W_DAVE, walletB: W_CAROL, reason: "r2" },
-                { walletA: W_ALICE, walletB: W_BOB, reason: "r" },
+            disqualified: [
+                { address: W_DAVE, reason: "r2" },
+                { address: W_ALICE, reason: "r" },
             ],
         });
         assert.equal(h1, h2);
-        assert.equal(
-            canonicalWalletPairKey(W_BOB, W_ALICE),
-            canonicalWalletPairKey(W_ALICE, W_BOB),
-        );
 
         const winner = activeCupWinner({
             standings: [
@@ -1135,7 +1029,6 @@ async function run() {
                 ],
                 counted: [],
                 excluded: [],
-                chainLinks: [],
             },
             {
                 windowStartIso: "2027-01-01T00:00:00.000Z",
@@ -1154,7 +1047,6 @@ async function run() {
                 ],
                 counted: [],
                 excluded: [],
-                chainLinks: [],
             },
         );
         assert.equal(cmp.matches, true);
@@ -1184,7 +1076,6 @@ async function run() {
                     timestamp: "2027-01-02T00:00:00Z",
                 },
             ],
-            chainTransfers: [],
             consoleInputs: {},
         });
 
@@ -1229,6 +1120,27 @@ async function run() {
         assert.equal(liveCalls, 1, "degraded inputsRead must not trigger another live recount");
         assert.equal(warmDegraded.degraded, true);
         assert.equal(warmDegraded.data.standings[0]?.wallet, W_ALICE);
+
+        // TzKT is away just as a collector is seated on the jury: the last good count, without them.
+        const seated = await resolveCachedCupStandings({
+            windowStartIso: win,
+            readFinal: async () => ({ data: null, degraded: false }),
+            readInputs: async () => ({
+                data: {
+                    genuaryIneligible: [
+                        { address: W_ALICE, source: "juror", addedAt: "2027-01-20T00:00:00Z" },
+                    ],
+                },
+                degraded: false,
+            }),
+            readLive: async (_window, _hash, _inputs, fallback) => ({
+                data: fallback,
+                degraded: true,
+            }),
+        });
+        assert.equal(seated.degraded, true);
+        assert.deepEqual(seated.data.standings, []);
+        assert.deepEqual(seated.data.counted, []);
 
         // 3. Finalized read caches the final result; a subsequent degraded finalRead serves it instead of live recount.
         const finalRec: CupFinalResult = {
@@ -1338,42 +1250,82 @@ async function run() {
             stateLevel: null,
             generators: [],
             transactions: [],
-            chainTransfers: [],
             consoleInputs: {},
         });
         const bandEmpty = renderToStaticMarkup(
             createElement(CollectorsCupBand, {
                 count: emptyCount,
-                finalResult: null,
                 nameMap: new Map(),
+                race: { live: true, note: "6 days left" },
+                unread: false,
             }),
         );
         assert.ok(bandEmpty.includes('id="collectors-cup"'));
         assert.ok(bandEmpty.includes("Collector&#x27;s Cup"));
-        assert.ok(bandEmpty.includes("400 XTZ"));
-        assert.ok(bandEmpty.includes("For the biggest collector of Genuary art."));
-        assert.ok(
-            bandEmpty.includes(
-                "Every tez you spend collecting Genuary 2027 pieces on Aleatory in January counts. The wallet with the highest total takes 400 XTZ. The chain keeps score, and every wallet is counted automatically.",
-            ),
+        assert.ok(bandEmpty.includes(prize(CUP_PRIZE)));
+        assert.ok(bandEmpty.includes("6 days left"));
+        assert.ok(bandEmpty.includes('href="/genuary#day-section"'));
+        assert.ok(bandEmpty.includes(CUP_OPEN));
+        const bandBefore = renderToStaticMarkup(
+            createElement(CollectorsCupBand, {
+                count: emptyCount,
+                nameMap: new Map(),
+                race: { live: false, note: "Starts January 1" },
+                unread: false,
+            }),
         );
-        assert.ok(bandEmpty.includes("Mint Genuary pieces from other artists."));
-        assert.ok(
-            bandEmpty.includes(
-                "Buy them on Aleatory&#x27;s marketplace, or have your offers accepted.",
-            ),
-        );
-        assert.ok(bandEmpty.includes("Top the leaderboard when January ends."));
-        assert.ok(bandEmpty.includes('href="https://fafolab.xyz"'));
-        assert.ok(bandEmpty.includes('rel="noopener noreferrer"'));
+        assert.equal(bandBefore.includes("#day-section"), false, "nothing to collect yet");
+        assert.equal(bandBefore.includes(CUP_OPEN), false, "nothing to take yet");
         assert.ok(bandEmpty.includes('href="/genuary/cup"'));
-        assert.ok(bandEmpty.includes('href="/genuary/cup/rules"'));
-        assert.ok(bandEmpty.includes("Top collectors"));
-        assert.ok(
-            bandEmpty.includes(
-                "The board is wide open. Your first Genuary collect puts you on it.",
-            ),
+
+        const ranked: CupCountResult = {
+            ...emptyCount,
+            standings: [W_ALICE, W_BOB].map((wallet, i) => ({
+                rank: i + 1,
+                wallet,
+                totalMutez: String(6_990_000 - i * 2_530_000),
+                countedCount: 1,
+                reachedAt: "2027-01-05T12:00:00Z",
+                reachedOpId: i + 1,
+            })),
+        };
+        const names = new Map([[W_ALICE, "alice.tez"]]);
+        const bandRanked = renderToStaticMarkup(
+            createElement(CollectorsCupBand, {
+                count: ranked,
+                nameMap: names,
+                race: { live: true, note: "Ends today!" },
+                unread: false,
+            }),
         );
+        assert.match(bandRanked, /1st.*alice\.tez.*6\.99.*2nd.*4\.46/);
+        assert.ok(bandRanked.includes(shortAddress(W_BOB)));
+        assert.equal(bandRanked.includes(CUP_OPEN), false);
+        // The prizes around it: artists first, one button, everything linked once.
+        const prizes = (live: boolean, cup: ReactNode = null) =>
+            renderToStaticMarkup(createElement(PrizesSection, { live, cup }));
+        const both = prizes(true, createElement("i", null, "the Cup"));
+        const order = [
+            prize("3,400"),
+            prize("3,000"),
+            prize("1,000"),
+            prize("250"),
+            prize("31"),
+            "Make today&#x27;s piece",
+            "the Cup",
+            "also earn a permanent badge",
+            'href="https://fafolab.xyz"',
+            'href="/genuary/rules"',
+            'href="/genuary/cup/rules"',
+        ].map((text) => both.indexOf(text));
+        assert.ok(
+            order.every((at, i) => at > (order[i - 1] ?? -1)),
+            String(order),
+        );
+        assert.match(prizes(false), /href="#how-to-enter"[^>]*>How to enter/);
+        const artistsOnly = prizes(true);
+        assert.ok(artistsOnly.includes(prize("3,000")));
+        assert.equal(/Cup|FAFOlab/.test(artistsOnly), false);
 
         // /genuary/cup metadata description
         assert.equal(
@@ -1382,32 +1334,47 @@ async function run() {
         );
     });
 
-    await test("CollectorsCupStrip renders live (empty & leading) and closing (finalized winner) states and is wired under Today/Closing cards", async () => {
+    await test("the Cup counts its last days in UTC and stops when it is over", () => {
+        const start = "2027-01-01T00:00:00.000Z";
+        const at = (iso: string) => cupRace(Date.parse(iso), start);
+        assert.deepEqual(at("2026-12-31T23:59:59Z"), { live: false, note: "Starts January 1" });
+        assert.equal(at("2027-01-01T00:00:00Z").note, "31 days left");
+        assert.equal(at("2027-01-26T09:00:00Z").note, "6 days left");
+        assert.equal(at("2027-01-30T23:59:59Z").note, "2 days left");
+        assert.equal(at("2027-01-31T00:00:00Z").note, "Ends today!");
+        assert.equal(at("2027-01-31T23:59:59Z").note, "Ends today!");
+        assert.deepEqual(at("2027-02-01T00:00:00Z"), { live: false, note: null });
+    });
+
+    await test("PrizeBand sells both prizes while the event runs, and CollectorsCupStrip has the result after it", async () => {
         const emptyCount = computeCollectorsCup({
             windowStartIso: "2027-01-01T00:00:00.000Z",
             stateLevel: null,
             generators: [],
             transactions: [],
-            chainTransfers: [],
             consoleInputs: {},
         });
 
         // 1. Live empty state
         const liveEmpty = renderToStaticMarkup(
-            createElement(CollectorsCupStrip, {
-                count: emptyCount,
-                finalResult: null,
-                nameMap: new Map(),
+            createElement(PrizeBand, {
+                cup: { count: emptyCount, nameMap: new Map(), unread: false },
             }),
         );
-        assert.ok(liveEmpty.includes("Collector&#x27;s Cup · 400 XTZ"));
-        assert.ok(
-            liveEmpty.includes(
-                "The board is wide open. Your first Genuary collect puts you on it.",
-            ),
-        );
+        assert.ok(liveEmpty.includes(prize(CUP_PRIZE)));
+        assert.ok(liveEmpty.includes(CUP_OPEN));
         assert.ok(liveEmpty.includes('href="/genuary/cup"'));
-        assert.ok(liveEmpty.includes("See the leaderboard"));
+        const artists = [prize(GENUARY.prizes.creatorPool), 'href="#prizes"'];
+        for (const text of artists) {
+            assert.ok(liveEmpty.includes(text), text);
+            assert.ok(liveEmpty.indexOf(text) < liveEmpty.indexOf(prize(CUP_PRIZE)), text);
+        }
+
+        // With the Cup hidden, the artists' half stands alone.
+        const noCup = renderToStaticMarkup(createElement(PrizeBand, { cup: null }));
+        for (const text of artists) assert.ok(noCup.includes(text), text);
+        assert.equal(noCup.includes(prize(CUP_PRIZE)), false);
+        assert.equal(noCup.includes("/genuary/cup"), false);
 
         // 2. Live leading state (resolved .tez name and short-address fallback)
         const liveCount = computeCollectorsCup({
@@ -1431,26 +1398,25 @@ async function run() {
                     timestamp: "2027-01-05T12:00:00Z",
                 },
             ],
-            chainTransfers: [],
             consoleInputs: {},
         });
         const liveNamed = renderToStaticMarkup(
-            createElement(CollectorsCupStrip, {
-                count: liveCount,
-                finalResult: null,
-                nameMap: new Map([[W_ALICE, "alice.tez"]]),
+            createElement(PrizeBand, {
+                cup: {
+                    count: liveCount,
+                    nameMap: new Map([[W_ALICE, "alice.tez"]]),
+                    unread: false,
+                },
             }),
         );
-        assert.ok(liveNamed.includes("Leading: alice.tez · 42.15 ꜩ"));
+        assert.ok(liveNamed.includes("alice.tez is winning with 42.15\u00a0XTZ."));
 
         const liveShort = renderToStaticMarkup(
-            createElement(CollectorsCupStrip, {
-                count: liveCount,
-                finalResult: null,
-                nameMap: new Map(),
+            createElement(PrizeBand, {
+                cup: { count: liveCount, nameMap: new Map(), unread: false },
             }),
         );
-        assert.ok(liveShort.includes(`Leading: ${shortAddress(W_ALICE)} · 42.15 ꜩ`));
+        assert.ok(liveShort.includes(`${shortAddress(W_ALICE)} is winning with 42.15\u00a0XTZ.`));
 
         // 3. Closing phase with finalized winner
         const finalRec: CupFinalResult = {
@@ -1467,20 +1433,157 @@ async function run() {
                 count: finalRec,
                 finalResult: finalRec,
                 nameMap: new Map([[W_ALICE, "alice.tez"]]),
+                finalCount: "February 8",
             }),
         );
         assert.ok(closingWinner.includes("alice.tez won the Collector&#x27;s Cup."));
-        assert.equal(closingWinner.includes("Leading:"), false);
-
-        // 4. Verify src/app/genuary/page.tsx renders CollectorsCupStrip directly under GenuaryTodayCard / GenuaryClosingCard gated by showCup
-        const pageSrc = readFileSync("src/app/genuary/page.tsx", "utf8");
-        const closingIdx = pageSrc.indexOf("<GenuaryClosingCard />");
-        const stripIdx = pageSrc.indexOf("<CollectorsCupStrip");
-        const gridIdx = pageSrc.indexOf("<LiveDayGrid");
-        assert.ok(
-            closingIdx > 0 && stripIdx > closingIdx && gridIdx > stripIdx,
-            "CollectorsCupStrip must appear directly under GenuaryTodayCard / GenuaryClosingCard and above LiveDayGrid",
+        assert.equal(closingWinner.includes("is winning"), false);
+        const waiting = renderToStaticMarkup(
+            createElement(CollectorsCupStrip, {
+                count: liveCount,
+                finalResult: null,
+                nameMap: new Map([[W_ALICE, "alice.tez"]]),
+                finalCount: "February 8",
+            }),
         );
+        assert.ok(
+            waiting.includes("alice.tez finished on top with 42.15 XTZ. Final count February 8."),
+        );
+
+        // 4. An empty board nobody could read is no invitation.
+        const down = renderToStaticMarkup(
+            createElement(PrizeBand, {
+                cup: { count: emptyCount, nameMap: new Map(), unread: true },
+            }),
+        );
+        assert.equal(down.includes(CUP_OPEN), false);
+        assert.equal(isCupUnread({ data: emptyCount, degraded: true }), true);
+        assert.equal(isCupUnread({ data: emptyCount, degraded: false }), false);
+        assert.equal(isCupUnread({ data: liveCount, degraded: true }), false);
+    });
+
+    await test("/genuary says each thing once, in an order that fits the moment", () => {
+        const pageSrc = readFileSync("src/app/genuary/page.tsx", "utf8");
+        const parts = (from: string, to: string) => {
+            const start = pageSrc.indexOf(from);
+            assert.ok(start > 0, from);
+            return [
+                ...pageSrc
+                    .slice(start, pageSrc.indexOf(to, start))
+                    .matchAll(/<([A-Z]\w+)|\{(days|jury)\}/g),
+            ]
+                .map((m) => m[1] ?? m[2])
+                .filter((name) => name !== "Chapter" && name !== "EventStoreUnavailableNotice");
+        };
+        assert.deepEqual(parts('phase === "before") {', "const promptsPublished"), [
+            "GenuaryHero",
+            "PrizesSection",
+            "CollectorsCupBand",
+            "JurySection",
+            "DayGrid",
+            "HowToEnter",
+            "WhoItsForSection",
+            "StampCardBand",
+            "GlobeSection",
+            "SmallPrint",
+        ]);
+        const over = 'phase === "after") {';
+        const running = "<GenuaryTodayCard";
+        assert.deepEqual(parts(over, running), [
+            "GenuaryClosingCard",
+            "WrappedBand",
+            "StampCardBand",
+            "jury",
+            "CollectorsCupStrip",
+            "days",
+            "GlobeSection",
+            "SmallPrint",
+        ]);
+        assert.deepEqual(parts(running, "function Chapter"), [
+            "GenuaryTodayCard",
+            "PrizeBand",
+            "days",
+            "HowToEnter",
+            "StampCardBand",
+            "PrizesSection",
+            "CollectorsCupBand",
+            "jury",
+            "GlobeSection",
+            "SmallPrint",
+        ]);
+        assert.deepEqual(parts("function SmallPrint", "function EventStore"), [
+            "GenuaryFaq",
+            "OpenByDesignSection",
+            "CreditsSection",
+        ]);
+    });
+
+    await test("the jury's picks open as they are made, and the rest say when", () => {
+        const at = (picks: Record<string, unknown>, now = "2027-01-10T23:59:59Z") =>
+            renderToStaticMarkup(
+                createElement(JuryPicks, {
+                    awards: GENUARY_AWARDS,
+                    nowMs: Date.parse(now),
+                    picks: picks as never,
+                    payouts: {},
+                    entryByAddress: new Map([
+                        [G_ONE, { address: G_ONE, name: "Two hands", creators: [W_ALICE, W_BOB] }],
+                    ]) as never,
+                }),
+            );
+        const none = at({});
+        assert.equal((none.match(/<li/g) ?? []).length, 5);
+        assert.match(none, /Week 1<\/h4><p[^>]*>Pick announced January 11/);
+        assert.match(at({}, "2027-01-11T00:00:00Z"), /Week 1<\/h4><p[^>]*>Pick coming soon/);
+        assert.equal(/tez/.test(none), false, "the prizes above say the amounts");
+        const one = at({
+            "week-1": { declined: true, announcement: "No pick this week." },
+        });
+        assert.ok(one.indexOf("No pick this week.") < one.indexOf("Week 2"));
+        assert.equal(one.includes("announced January 11"), false);
+        const tie = at({
+            "week-1": {
+                generator: G_ONE,
+                wallet: W_ALICE,
+                splitWinners: [
+                    { generator: G_ONE, wallet: W_ALICE },
+                    { generator: G_TWO, wallet: W_CREATOR },
+                ],
+                announcement: "Two winners.",
+            },
+        });
+        assert.ok(tie.includes("It&#x27;s a tie! They split the prize."));
+        for (const artist of [W_ALICE, W_BOB, W_CREATOR]) {
+            assert.ok(tie.includes(`/wallet/${artist}`), artist);
+        }
+        assert.equal((one.match(/<li/g) ?? []).length, 5);
+    });
+
+    await test("Wrapped opens when the month is over, in a rehearsal too", () => {
+        const names = [
+            "NEXT_PUBLIC_TEZOS_NETWORK",
+            "GENUARY_DEPLOY_CONTEXT",
+            "GENUARY_REHEARSAL_START",
+            "GENUARY_REHEARSAL_DATE",
+        ] as const;
+        const before = names.map((name) => process.env[name]);
+        try {
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = "shadownet";
+            process.env.GENUARY_DEPLOY_CONTEXT = "deploy-preview";
+            process.env.GENUARY_REHEARSAL_START = "2026-11-26";
+            const at = (iso: string) => {
+                process.env.GENUARY_REHEARSAL_DATE = iso;
+                return isWrappedOpen();
+            };
+            assert.equal(at("2026-11-26T00:00:00Z"), false);
+            assert.equal(at("2026-12-26T23:59:59Z"), false);
+            assert.equal(at("2026-12-27T00:00:00Z"), true);
+        } finally {
+            names.forEach((name, i) => {
+                if (before[i] === undefined) delete process.env[name];
+                else process.env[name] = before[i];
+            });
+        }
     });
 
     await test("GenuaryCupRulesPage renders all 12 official rule headings, section 9.2 next-wallet clause, and updated /genuary/cup copy", async () => {
@@ -1499,7 +1602,7 @@ async function run() {
             process.env.GENUARY_REHEARSAL_START = "2026-12-20";
             const html = renderToStaticMarkup(createElement(GenuaryCupRulesPage));
             assert.ok(html.includes("Collector&#x27;s Cup Official Rules"));
-            assert.ok(html.includes("Last updated December 22, 2026"));
+            assert.ok(html.includes("Last updated December 26, 2026"));
 
             const expectedHeadings = [
                 "1. Sponsor and administrator",
@@ -1521,7 +1624,7 @@ async function run() {
 
             assert.ok(html.includes("6.1"), "section 6.1 clause number must render");
             assert.ok(html.includes("(a) It is a mint, purchase or accepted offer"));
-            assert.ok(html.includes("(e) The transaction completes on chain."));
+            assert.ok(html.includes("(d) The transaction completes on chain."));
             assert.ok(html.includes("9.2"), "section 9.2 clause number must render");
             assert.ok(
                 html.includes(
@@ -1551,14 +1654,8 @@ async function run() {
 
             // Verify updated positive-framed copy in /genuary/cup
             const cupSrc = readFileSync("src/app/genuary/cup/page.tsx", "utf8");
-            assert.ok(
-                cupSrc.includes(
-                    "Your Cup total covers pieces by other artists, bought from independent wallets.",
-                ),
-            );
             assert.ok(!cupSrc.includes("Removed transactions"));
             assert.ok(!cupSrc.includes("The list is empty so far."));
-            assert.ok(cupSrc.includes("Collector&apos;s Cup counting method"));
             assert.ok(cupSrc.includes("Prize payouts require only the winning wallet address."));
             assert.ok(
                 cupSrc.includes("The live leaderboard updates as new transactions are indexed."),
