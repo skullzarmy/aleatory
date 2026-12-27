@@ -724,3 +724,49 @@ body {
         transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) rotate(var(--turn));
     }
 }
+
+/* Genuary Wrapped. Walls drift and fill, lines rise, and the tick for the
+   screen that is on runs for as long as the screen holds. */
+@media (prefers-reduced-motion: no-preference) {
+    .wrapped-drift {
+        animation: wrapped-drift 24s ease-in-out infinite alternate;
+    }
+    .wrapped-tile {
+        animation: wrapped-tile 0.5s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+        animation-delay: calc(var(--i) * var(--every, 90ms));
+    }
+    .wrapped-line {
+        animation: wrapped-line 0.7s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+    }
+    .wrapped-tick {
+        animation: wrapped-tick linear forwards;
+    }
+}
+@keyframes wrapped-drift {
+    from {
+        transform: scale(1.12) translate3d(-2.5%, 2%, 0);
+    }
+    to {
+        transform: scale(1.12) translate3d(2.5%, -2%, 0);
+    }
+}
+@keyframes wrapped-tile {
+    from {
+        opacity: 0;
+        transform: scale(0.7);
+    }
+}
+@keyframes wrapped-line {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 0.5em, 0);
+    }
+}
+@keyframes wrapped-tick {
+    from {
+        transform: scaleX(var(--from, 0));
+    }
+    to {
+        transform: scaleX(var(--to, 1));
+    }
+}

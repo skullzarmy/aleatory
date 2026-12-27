@@ -7,7 +7,7 @@ import { nextEntry, type TheaterEntry } from "@/lib/genuary-theater";
 import { randomValues } from "@/lib/params";
 import { randomPreviewSeed } from "@/lib/preview-seed";
 import { maxDprFor } from "@/lib/renderLimits";
-import type { Scene } from "./TheaterScene";
+import type { Draw, Scene } from "./TheaterScene";
 
 /** How long each piece holds the stage. */
 const SCENE_MS = 30_000;
@@ -18,19 +18,23 @@ const PLAYLIST_SECONDS = 300;
 /** A theater runs for weeks, so what Previous can reach is bounded. */
 const PAST_KEPT = 100;
 
-/** One entry, ready to run with a seed of its own. */
-export async function prepareScene(entry: TheaterEntry): Promise<Scene> {
-    const generator = await fetchGenerator(entry.address);
+/** One generator, ready to run with a seed of its own. */
+export async function prepareDraw(address: string): Promise<Draw> {
+    const generator = await fetchGenerator(address);
     if (!generator?.sealed || !generator.code) throw new Error("Nothing to run");
     const seed = randomPreviewSeed();
     return {
         key: seed,
-        entry,
         code: generator.code,
         seed,
         params: generator.paramsSchema ? randomValues(generator.paramsSchema.params) : {},
-        maxDpr: maxDprFor(entry.address),
+        maxDpr: maxDprFor(address),
     };
+}
+
+/** One entry, ready to run with a seed of its own. */
+export async function prepareScene(entry: TheaterEntry): Promise<Scene> {
+    return { ...(await prepareDraw(entry.address)), entry };
 }
 
 /**

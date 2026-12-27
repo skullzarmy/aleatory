@@ -1490,8 +1490,7 @@ async function run() {
         const over = 'phase === "after") {';
         const running = "<GenuaryTodayCard";
         assert.deepEqual(parts(over, running), [
-            "GenuaryClosingCard",
-            "WrappedBand",
+            "GenuaryClosing",
             "StampCardBand",
             "jury",
             "CollectorsCupStrip",

@@ -1,112 +1,108 @@
 /** The month as one picture to share, at 1200 by 630. Laid out for satori, so every box is a flex box. */
 import { BRAND } from "@/lib/config";
-import { stampPile } from "@/lib/genuary-wrapped";
+import { wallRows } from "@/lib/genuary-wall";
 import type { WrappedStory } from "@/lib/genuary-wrapped-read";
 import { renderLogo } from "@/lib/logo";
 
-const PILE = { width: 540, height: 530 };
-/** The facts the big line leaves unsaid, three at most. */
-const ON_PICTURE = ["days", "streak", "favorite", "cup", "made", "collected"] as const;
+const SIZE = { width: 1200, height: 630 };
 
 const dataUri = (svg: string) => `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
 
 export function WrappedPicture({
-    story,
+    story: { label, best },
+    stills,
 }: {
-    story: Pick<WrappedStory, "label" | "headline" | "month" | "facts">;
+    story: Pick<WrappedStory, "label" | "best">;
+    /** The art as data URIs, edge to edge behind the words. */
+    stills: readonly string[];
 }) {
-    const { label, headline, month } = story;
-    const facts = ON_PICTURE.flatMap((key) => story.facts.filter((f) => f.key === key))
-        .filter((f) => !headline?.saidBy.includes(f.key))
-        .slice(0, 3);
+    const rows = wallRows(stills, SIZE.width / SIZE.height);
+    const line = best ?? "";
     return (
         <div
             style={{
-                width: "100%",
-                height: "100%",
+                ...SIZE,
                 display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
+                flexDirection: "column",
                 background: "#15171b",
-                color: "#fafafa",
-                padding: "50px 50px 50px 60px",
+                color: "#fff",
                 fontFamily: "sans-serif",
             }}
         >
             <div
                 style={{
+                    ...SIZE,
                     display: "flex",
                     flexDirection: "column",
-                    justifyContent: "space-between",
-                    width: 520,
-                    height: "100%",
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
                 }}
             >
-                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                            src={dataUri(renderLogo({ size: 44, stroke: "#fafafa", label: "" }))}
-                            width={44}
-                            height={44}
-                            alt=""
-                        />
-                        <div style={{ display: "flex", fontSize: 24, color: "#ff7a55" }}>
-                            {`${BRAND.name} · Genuary 2027`}
-                        </div>
+                {rows.map((row, r) => (
+                    <div key={r} style={{ display: "flex", height: SIZE.height / rows.length }}>
+                        {row.map((src, i) => (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                                key={i}
+                                src={src}
+                                alt=""
+                                width={SIZE.width / row.length}
+                                height={SIZE.height / rows.length}
+                                style={{ objectFit: "cover" }}
+                            />
+                        ))}
                     </div>
-                    <div
-                        style={{
-                            display: "flex",
-                            fontSize: label.length > 24 ? 26 : 34,
-                            fontWeight: 700,
-                        }}
-                    >
-                        {label}
-                    </div>
+                ))}
+            </div>
+            <div
+                style={{
+                    position: "absolute",
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                    padding: "30px 48px 34px",
+                    background: "rgba(12, 13, 16, 0.9)",
+                }}
+            >
+                <div style={{ display: "flex", fontSize: label.length > 24 ? 26 : 34 }}>
+                    {label}
                 </div>
-                {headline && (
-                    <div style={{ display: "flex", flexDirection: "column" }}>
-                        <div
-                            style={{
-                                display: "flex",
-                                fontSize: 184,
-                                fontWeight: 700,
-                                lineHeight: 0.9,
-                                letterSpacing: -8,
-                                color: "#ff7a55",
-                            }}
-                        >
-                            {headline.figure}
-                        </div>
-                        <div
-                            style={{
-                                display: "flex",
-                                fontSize: 37,
-                                fontWeight: 700,
-                                marginTop: 14,
-                            }}
-                        >
-                            {headline.line}
-                        </div>
-                    </div>
-                )}
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    {facts.map((f) => (
-                        <div key={f.key} style={{ display: "flex", fontSize: 25, gap: 12 }}>
-                            <span style={{ color: "#a1a1aa" }}>{f.label}</span>
-                            <span style={{ fontWeight: 700 }}>{f.value}</span>
-                        </div>
-                    ))}
+                <div
+                    style={{
+                        display: "flex",
+                        fontSize: line.length > 34 ? 50 : 72,
+                        // The one font a picture is drawn in has no bold, so a stroke makes it.
+                        WebkitTextStroke: "3px #fff",
+                        lineHeight: 1.05,
+                        letterSpacing: -1,
+                        marginTop: 6,
+                    }}
+                >
+                    {line}
+                </div>
+                <div
+                    style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 14,
+                        marginTop: 18,
+                        fontSize: 26,
+                        color: "#ff7a55",
+                    }}
+                >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                        src={dataUri(renderLogo({ size: 36, stroke: "#fafafa", label: "" }))}
+                        width={36}
+                        height={36}
+                        alt=""
+                    />
+                    {`${BRAND.name} · Genuary 2027`}
                 </div>
             </div>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-                src={dataUri(stampPile(month.card, PILE.width, PILE.height))}
-                width={PILE.width}
-                height={PILE.height}
-                alt=""
-            />
         </div>
     );
 }

@@ -5,14 +5,18 @@ import { IsolateFrame } from "@/components/IsolateFrame";
 import { useDeps } from "@/components/useDeps";
 import type { TheaterEntry } from "@/lib/genuary-theater";
 
-export interface Scene {
+/** One run of a program: the code, and what it draws from. */
+export interface Draw {
     /** Unique per draw, so one entry can follow itself with a new seed. */
     readonly key: string;
-    readonly entry: TheaterEntry;
     readonly code: string;
     readonly seed: string;
     readonly params: Record<string, unknown>;
     readonly maxDpr?: number;
+}
+
+export interface Scene extends Draw {
+    readonly entry: TheaterEntry;
 }
 
 /** Longest a piece may take to say it has drawn before the curtain goes up anyway. */
@@ -25,16 +29,19 @@ const STUCK_MS = 25_000;
  * either way: `onShown` when it is worth looking at, `onFailed` when its
  * libraries did not load, its code threw before drawing, or it hung.
  */
-export function TheaterScene({
+export function TheaterScene<T extends Draw>({
     scene,
     visible,
+    overStill = false,
     onShown,
     onFailed,
 }: {
-    scene: Scene;
+    scene: T;
     visible: boolean;
-    onShown: (scene: Scene) => void;
-    onFailed: (scene: Scene) => void;
+    /** A still stands in for it, so it goes up only once it says it has drawn. */
+    overStill?: boolean;
+    onShown: (scene: T) => void;
+    onFailed: (scene: T) => void;
 }) {
     const { deps, ready, error } = useDeps(scene.code);
     const [drawn, setDrawn] = useState(false);
@@ -56,6 +63,7 @@ export function TheaterScene({
             return () => window.clearTimeout(late);
         }
         const reveal = window.setTimeout(() => {
+            if (overStill) return;
             if (threw.current) report.current.onFailed(scene);
             else report.current.onShown(scene);
         }, REVEAL_MS);
@@ -64,7 +72,7 @@ export function TheaterScene({
             window.clearTimeout(reveal);
             window.clearTimeout(stuck);
         };
-    }, [ready, drawn, scene]);
+    }, [ready, drawn, scene, overStill]);
 
     return (
         <div
