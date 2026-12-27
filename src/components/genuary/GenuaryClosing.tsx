@@ -35,7 +35,7 @@ export function GenuaryClosing({
             aria-labelledby="genuary-closing-heading"
             className="mx-auto max-w-7xl px-4 pt-8 sm:pt-10"
         >
-            <div className="relative flex min-h-[40rem] items-end overflow-hidden rounded-3xl border border-white/20 bg-black text-white sm:min-h-[46rem]">
+            <div className="relative flex min-h-[33rem] items-end overflow-hidden rounded-3xl border border-white/20 bg-black text-white sm:min-h-[36rem]">
                 <div aria-hidden className="absolute inset-0">
                     <StillWall
                         pieces={wall}
@@ -49,7 +49,7 @@ export function GenuaryClosing({
                     />
                 </div>
                 <div
-                    className={`relative flex w-full flex-col items-start gap-6 ${SCRIM} px-5 pb-7 pt-32 sm:px-10 sm:pb-10`}
+                    className={`relative flex w-full flex-col items-start gap-5 ${SCRIM} px-5 pb-6 pt-28 sm:gap-6 sm:px-10 sm:pb-9`}
                 >
                     <h1
                         id="genuary-closing-heading"
@@ -59,10 +59,10 @@ export function GenuaryClosing({
                         {HEADLINE}
                     </h1>
                     {numbers.length > 0 && (
-                        <ul className="grid grid-cols-2 gap-x-10 gap-y-4 sm:flex sm:flex-wrap sm:gap-x-14">
+                        <ul className="flex flex-wrap gap-x-5 gap-y-3 sm:gap-x-14">
                             {numbers.map(([count, noun]) => (
-                                <li key={noun} className="text-base font-semibold sm:text-xl">
-                                    <span className="block text-4xl font-bold leading-none tracking-tight tabular-nums sm:text-6xl">
+                                <li key={noun} className="text-sm font-semibold sm:text-xl">
+                                    <span className="block text-3xl font-bold leading-none tracking-tight tabular-nums sm:text-6xl">
                                         {count.toLocaleString("en-US")}
                                     </span>{" "}
                                     {count === 1 ? noun : `${noun}s`}
@@ -70,11 +70,11 @@ export function GenuaryClosing({
                             ))}
                         </ul>
                     )}
-                    <p className="max-w-3xl text-balance text-lg font-semibold leading-snug sm:text-2xl">
+                    <p className="text-pretty text-lg font-semibold leading-snug sm:text-2xl">
                         Artists, you made it. Collectors, you gave it a home. It&apos;s all on Tezos
                         for good. Thank you.
                     </p>
-                    <div className="flex w-full flex-wrap items-center gap-x-7 gap-y-3">
+                    <div className="flex w-full flex-wrap items-center gap-x-7 gap-y-2">
                         <Link href="/genuary/wrapped" className={ALBUM_BUTTON}>
                             See my Wrapped
                         </Link>
