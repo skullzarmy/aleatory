@@ -270,7 +270,7 @@ function heading(name: string, days: number): string {
         lettering("JANUARY 2027", TEXT + widthOf("ALEATORY", 18) + 26, 72, 18, GREY),
         lettering(first, TEXT, 120 + (78 - height) / 2, height, GOLD),
         lettering(second, TEXT, 226, 34, WHITE),
-        lettering("EVERY STAMP IS DRAWN FROM THE ART THAT EARNED IT", TEXT, 288, 17, GREY),
+        lettering("EVERY STAMP WAS EARNED MAKING OR COLLECTING ART", TEXT, 288, 17, GREY),
         ending(count, 100, 96, WHITE),
         ending(total, 238, 20, GREY),
     ].join("");

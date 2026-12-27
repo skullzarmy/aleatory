@@ -138,8 +138,8 @@ function Tally({ value, label, children }: { value: number; label: string; child
 }
 
 /**
- * The card itself: an album page of 31 days. A day's stamp is the piece
- * collected from it, and the seal pressed over the corner is the piece made
+ * The card itself: an album page of 31 days. A day's stamp is for a piece
+ * collected from it, and the seal pressed over the corner is for a piece made
  * for it.
  */
 export function StampSheet({

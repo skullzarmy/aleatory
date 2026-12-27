@@ -639,7 +639,7 @@ check("a stamp card counts its days in whole sentences", () => {
     const doc = card({ days: 21, made: 12, collected: 18, gold: 7 }, "skllz");
     assert.equal(
         doc.description,
-        "12 days making art. 18 days collecting it. 7 gold stamps. That's skllz's Genuary 2027 on Aleatory, with every stamp drawn from the piece that earned it. The stamps and the code that draws them live on Tezos.",
+        "12 days making art. 18 days collecting it. 7 gold stamps. That's skllz's Genuary 2027 on Aleatory, one stamp at a time. The stamps and the code that draws them live on Tezos.",
     );
     assert.equal(doc.name, "skllz's Genuary Stamp Card");
 });

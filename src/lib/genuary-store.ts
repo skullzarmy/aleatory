@@ -337,7 +337,12 @@ function assertNotSimulatedFailure(): void {
 function getActiveRedis() {
     assertRedisConfigured();
     assertNotSimulatedFailure();
-    return getRedis();
+    const redis = getRedis();
+    // Memory stands in for a store nobody set up, never for one that was set up wrong.
+    if (!redis && isRedisConfigured()) {
+        throw new StoreUnavailableError("UPSTASH_REDIS_REST_URL is not a web address.");
+    }
+    return redis;
 }
 
 function wrapRedisError(op: string, key: string, err: unknown): never {

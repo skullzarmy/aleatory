@@ -443,6 +443,8 @@ async function connect(key: string, log: (message: string) => void): Promise<Cla
     if (chain.minter !== agent) {
         throw new Error(`${STAMP_CARD_CONTRACT} names ${chain.minter} as its minter, not ${agent}`);
     }
+    // Settings that can't read the line show today, and not on the day of the first claim.
+    await waitingClaims(0);
     log(
         `minting stamp cards from ${STAMP_CARD_CONTRACT} as ${agent}, line ${getGenuaryStorePrefix()}`,
     );

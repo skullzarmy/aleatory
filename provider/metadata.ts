@@ -120,7 +120,7 @@ export function buildCardDocument(input: CardDocInput) {
     };
     return {
         name: cardTitle(name),
-        description: `${cardCounts(input)} That's ${name || "one wallet"}'s Genuary 2027 on Aleatory, with every stamp drawn from the piece that earned it. The stamps and the code that draws them live on Tezos.`,
+        description: `${cardCounts(input)} That's ${name || "one wallet"}'s Genuary 2027 on Aleatory, one stamp at a time. The stamps and the code that draws them live on Tezos.`,
         decimals: 0,
         isBooleanAmount: true,
         symbol: "STAMPS",
