@@ -14,7 +14,7 @@
  *     [--offline <dir>] [--write] [--overwrite] [--note "<text>"] [--json]
  *
  * Record a day in Upstash Redis (dry run by default without --write):
- *   node scripts/genuary-draw.mjs --day 2 --network mainnet --free-entries ./day-02.csv --write
+ *   node scripts/genuary-draw.mjs --day 2 --network mainnet --write
  *
  * Environment variables for --write (and optional dry-run store lookup):
  *   UPSTASH_REDIS_REST_URL    Upstash REST endpoint
@@ -24,15 +24,21 @@
  *
  * Options:
  *   --context <ctx>   Store scope context (default: "production")
- *   --write           Write free entries, result, and audit log to Upstash Redis
- *                     via one /multi-exec transaction. Reads Days 1..N-1 from
+ *   --write           Write free entries, result, and audit log to Upstash Redis,
+ *                     entries and result in one step, and only if the day is
+ *                     still as this run read it. Reads Days 1..N-1 from
  *                     keys.results (and forfeits from keys.forfeits) without
  *                     redrawing earlier days, stopping if any earlier day has
  *                     no stored result. Requires zero skipped CSV rows and
  *                     valid UTC receivedAt times before the cutoff.
- *   --overwrite       Replace an existing day result using HSET (otherwise HSETNX)
+ *   --overwrite       Replace an existing day result
  *   --note "<text>"   Attach a note field to the result (for rehearsal or test draws)
  *   --json            Print JSON output (stored records when used with --write)
+ *
+ * Day N draws from the free entries stored for it in keys.freeEntries, which the
+ * admin console adds as emails come in. `--free-entries` adds to those: a wallet
+ * in both keeps its stored entry. A dry run with the store settings uses the same
+ * list, and one without them uses the site's published list.
  *
  * When `--free-entries` ends in `.csv`, it reads a local CSV file with comma
  * separators and optional quoted fields. Column headers (case-insensitive):
@@ -217,42 +223,9 @@ async function redisHgetAll(cfg, key, fetchImpl) {
     return out;
 }
 
-async function redisMultiExec(cfg, commands, fetchImpl) {
-    const res = await fetchImpl(`${cfg.url}/multi-exec`, {
-        method: "POST",
-        headers: {
-            Authorization: `Bearer ${cfg.token}`,
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify(commands),
-        cache: "no-store",
-        signal: AbortSignal.timeout(8_000),
-    });
-    if (!res.ok) {
-        throw new Error(`Redis HTTP ${res.status} on multi-exec`);
-    }
-    const body = await res.json();
-    if (!Array.isArray(body)) {
-        if (typeof body?.error === "string" && body.error) {
-            throw new Error(body.error);
-        }
-        throw new Error("Redis multi-exec returned an unexpected response.");
-    }
-    if (body.length !== commands.length) {
-        throw new Error(
-            `Redis multi-exec returned ${body.length} results for ${commands.length} commands.`,
-        );
-    }
-    const results = [];
-    for (let i = 0; i < body.length; i++) {
-        const item = body[i];
-        if (typeof item?.error === "string" && item.error) {
-            throw new Error(`Redis multi-exec error on ${commands[i][0]}: ${item.error}`);
-        }
-        results.push(item?.result);
-    }
-    return results;
-}
+/** Stores a day's free entries and result together, if both are still what the draw read. */
+const LUA_RECORD_DAY =
+    "if (redis.call('HGET', KEYS[1], ARGV[1]) or '') ~= ARGV[2] or (redis.call('HGET', KEYS[2], ARGV[1]) or '') ~= ARGV[3] then return 0 end redis.call('HSET', KEYS[1], ARGV[1], ARGV[4]) redis.call('HSET', KEYS[2], ARGV[1], ARGV[5]) return 1";
 
 const UTC_TIMESTAMP_RE =
     /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(?:\s*(Z|UTC|GMT)|([+-])(\d{2}):?(\d{2}))$/i;
@@ -706,6 +679,25 @@ async function loadFreeEntriesSource(
     return { entries, entryLines: null, csvSummary: null };
 }
 
+/** The entries stored for a day, then the ones `loaded` adds to them. */
+function addToStored(stored, loaded) {
+    const kept = stored?.entries ?? [];
+    const wallets = new Set(kept.map((entry) => entry.address));
+    const added = loaded.entries.filter(
+        (entry) => !wallets.has(typeof entry === "string" ? entry : entry.address),
+    );
+    return [...kept, ...added];
+}
+
+/** Stored entries whose received time is not before the day's cutoff, named by wallet. */
+function storedTimeErrors(stored, day, windowStartIso) {
+    return validateFreeEntryReceivedTimes(stored?.entries ?? [], day, windowStartIso).map(
+        ({ line: _line, ...error }) => error,
+    );
+}
+
+const timeErrorLine = (e) => `  ${e.line ? `line ${e.line}` : `stored ${e.address}`}: ${e.reason}`;
+
 async function fetchFactories(api, router, fetchImpl) {
     if (!router) return [];
     const storage = await fetchJson(`${api}/v1/contracts/${router}/storage`, { fetchImpl });
@@ -812,7 +804,7 @@ function formatDryRunStore(
     if (receivedTimeErrors.length > 0) {
         lines.push(`Invalid or late receivedAt (${receivedTimeErrors.length}):`);
         for (const e of receivedTimeErrors) {
-            lines.push(`  line ${e.line}: ${e.reason}`);
+            lines.push(timeErrorLine(e));
         }
     }
     lines.push(`Would write result:       ${keys.results} [${dayField}]`);
@@ -1070,14 +1062,12 @@ export async function runDraw(argv, runtime = {}) {
         const freeLoaded = args.freeEntries
             ? await loadFreeEntriesSource(args.freeEntries, { fetchImpl })
             : { entries: [], entryLines: null, csvSummary: null };
-        const finalFreeEntries = freeLoaded.entries;
-        const finalFreeEntryLines = freeLoaded.entryLines ?? null;
         const csvSummary = freeLoaded.csvSummary;
         const receivedTimeErrors = validateFreeEntryReceivedTimes(
-            finalFreeEntries,
+            freeLoaded.entries,
             args.day,
             windowStartIso,
-            finalFreeEntryLines,
+            freeLoaded.entryLines,
         );
 
         if ((csvSummary && csvSummary.skipped > 0) || receivedTimeErrors.length > 0) {
@@ -1092,11 +1082,35 @@ export async function runDraw(argv, runtime = {}) {
                     `Error: Free-entry CSV has ${receivedTimeErrors.length} invalid or late receivedAt timestamp(s):`,
                 );
                 for (const e of receivedTimeErrors) {
-                    stderr(`  line ${e.line}: ${e.reason}`);
+                    stderr(timeErrorLine(e));
                 }
             }
             return { exitCode: 1 };
         }
+
+        const existing = await readExistingStoreDay(redisCfg, keys, dayField, fetchImpl);
+        const before =
+            existing.result || existing.freeEntries
+                ? { result: existing.result, freeEntries: existing.freeEntries }
+                : null;
+
+        if (!args.overwrite && existing.rawResult !== null) {
+            const curWinner = existing.result?.winner ?? "existing record";
+            stderr(
+                `Error: Day ${args.day} already has a stored result in ${keys.results} [${dayField}] (${curWinner}). Pass --overwrite to replace it.`,
+            );
+            return { exitCode: 1 };
+        }
+
+        const storedErrors = storedTimeErrors(existing.freeEntries, args.day, windowStartIso);
+        if (storedErrors.length > 0) {
+            stderr(
+                `Error: ${keys.freeEntries} [${dayField}] has ${storedErrors.length} invalid or late receivedAt timestamp(s):`,
+            );
+            for (const e of storedErrors) stderr(timeErrorLine(e));
+            return { exitCode: 1 };
+        }
+        const finalFreeEntries = addToStored(existing.freeEntries, freeLoaded);
 
         // Read Days 1..N-1 from the stored results hash and forfeits from keys.forfeits.
         // Earlier days are not redrawn or compared against published results.
@@ -1203,42 +1217,33 @@ export async function runDraw(argv, runtime = {}) {
             return { exitCode: 1 };
         }
 
-        const existing = await readExistingStoreDay(redisCfg, keys, dayField, fetchImpl);
-        const before =
-            existing.result || existing.freeEntries
-                ? { result: existing.result, freeEntries: existing.freeEntries }
-                : null;
-
-        if (!args.overwrite && existing.rawResult !== null) {
-            const curWinner = existing.result?.winner ?? "existing record";
-            stderr(
-                `Error: Day ${args.day} already has a stored result in ${keys.results} [${dayField}] (${curWinner}). Pass --overwrite to replace it.`,
-            );
-            return { exitCode: 1 };
-        }
-
-        const txCommands = [
-            ["HSET", keys.freeEntries, dayField, JSON.stringify(validatedFree)],
-            [
-                args.overwrite ? "HSET" : "HSETNX",
-                keys.results,
-                dayField,
-                JSON.stringify(validatedResult),
-            ],
-        ];
-        let txResults;
+        let recorded;
         try {
-            txResults = await redisMultiExec(redisCfg, txCommands, fetchImpl);
+            recorded = await redisCmd(
+                redisCfg,
+                [
+                    "EVAL",
+                    LUA_RECORD_DAY,
+                    "2",
+                    keys.freeEntries,
+                    keys.results,
+                    dayField,
+                    existing.rawFree ?? "",
+                    existing.rawResult ?? "",
+                    JSON.stringify(validatedFree),
+                    JSON.stringify(validatedResult),
+                ],
+                fetchImpl,
+            );
         } catch (err) {
             stderr(
                 `Error: Transaction failed; nothing was stored (${err instanceof Error ? err.message : String(err)}).`,
             );
             return { exitCode: 1 };
         }
-        if (!args.overwrite && Number(txResults[1]) !== 1) {
-            const curWinner = existing.result?.winner ?? "existing record";
+        if (Number(recorded) !== 1) {
             stderr(
-                `Error: Day ${args.day} already has a stored result in ${keys.results} [${dayField}] (${curWinner}). Pass --overwrite to replace it.`,
+                `Error: Day ${args.day}'s free entries or result changed while this draw ran, so nothing was stored. Run it again to draw with them.`,
             );
             return { exitCode: 1 };
         }
@@ -1362,25 +1367,39 @@ export async function runDraw(argv, runtime = {}) {
         fetchImpl,
     );
 
+    // Dry run: read what is stored for the day, and write nothing.
+    let existing = null;
+    let existingError = null;
+    if (redisCfg) {
+        try {
+            const state = await readExistingStoreDay(redisCfg, keys, dayField, fetchImpl);
+            existing = {
+                result: state.result,
+                freeEntries: state.freeEntries,
+            };
+        } catch (err) {
+            existingError = err instanceof Error ? err.message : String(err);
+        }
+    }
+
     const results = [];
     const comparisons = [];
     let anyDiff = false;
     let csvSummary = null;
     let finalFreeEntries = [];
-    let finalFreeEntryLines = null;
+    let receivedTimeErrors = [];
 
     for (let d = 1; d <= args.day; d++) {
         const seedBlock = seedBlocks.get(d);
         const publishedEntries = sealed.filter((entry) => entry.day === d);
 
-        const freeTarget =
-            args.freeEntries && d === args.day
-                ? args.freeEntries
-                : `${siteBase}/genuary/draw/${d}/free-entries.json`;
+        const stored = d === args.day ? existing : null;
+        const published = `${siteBase}/genuary/draw/${d}/free-entries.json`;
+        const freeTarget = d === args.day ? args.freeEntries : null;
 
         const [freeLoaded, publishedResult] = await Promise.all([
-            loadFreeEntriesSource(freeTarget, {
-                optional: !(args.freeEntries && d === args.day),
+            loadFreeEntriesSource(freeTarget ?? (stored ? null : published), {
+                optional: !freeTarget,
                 fetchImpl,
             }),
             loadJsonSource(`${siteBase}/genuary/draw/${d}/result.json`, {
@@ -1388,11 +1407,19 @@ export async function runDraw(argv, runtime = {}) {
                 fetchImpl,
             }),
         ]);
-        const freeEntries = freeLoaded.entries;
+        const freeEntries = addToStored(stored?.freeEntries, freeLoaded);
         if (freeLoaded.csvSummary) csvSummary = freeLoaded.csvSummary;
         if (d === args.day) {
             finalFreeEntries = freeEntries;
-            finalFreeEntryLines = freeLoaded.entryLines ?? null;
+            receivedTimeErrors = [
+                ...storedTimeErrors(stored?.freeEntries, d, windowStartIso),
+                ...validateFreeEntryReceivedTimes(
+                    freeLoaded.entries,
+                    d,
+                    windowStartIso,
+                    freeLoaded.entryLines,
+                ),
+            ];
         }
 
         const closedAt = publishedResult?.closedAt ?? null;
@@ -1445,27 +1472,6 @@ export async function runDraw(argv, runtime = {}) {
     }
 
     const finalResult = results[results.length - 1];
-    const receivedTimeErrors = validateFreeEntryReceivedTimes(
-        finalFreeEntries,
-        args.day,
-        windowStartIso,
-        finalFreeEntryLines,
-    );
-
-    // Dry run: inspect existing store state without writing anything.
-    let existing = null;
-    let existingError = null;
-    if (redisCfg) {
-        try {
-            const state = await readExistingStoreDay(redisCfg, keys, dayField, fetchImpl);
-            existing = {
-                result: state.result,
-                freeEntries: state.freeEntries,
-            };
-        } catch (err) {
-            existingError = err instanceof Error ? err.message : String(err);
-        }
-    }
 
     const storeKeys = {
         freeEntries: keys.freeEntries,

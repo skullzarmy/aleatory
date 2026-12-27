@@ -2145,48 +2145,14 @@ async function run() {
                     headers: { "Content-Type": "application/json" },
                 });
 
-            let failTx = false;
-            let multiExecCalls: string[][][] = [];
+            let failRecord = false;
+            let recordCalls: string[][] = [];
+            let beforeRecord: (() => void) | null = null;
             let fetchedUrls: string[] = [];
 
             const mockFetch: typeof fetch = async (input, init) => {
                 const url = typeof input === "string" ? input : input.toString();
                 fetchedUrls.push(url);
-
-                // Upstash REST multi-exec endpoint
-                if (url === `${redisUrl}/multi-exec`) {
-                    const commands = JSON.parse(String(init?.body ?? "[]")) as string[][];
-                    assert.equal(
-                        new Headers(init?.headers).get("Authorization"),
-                        `Bearer ${redisToken}`,
-                    );
-                    multiExecCalls.push(commands);
-                    if (failTx) {
-                        return jsonResp({ error: "Simulated transaction failure" }, 500);
-                    }
-                    const results: Array<{ result: number }> = [];
-                    for (const cmd of commands) {
-                        const [op, key, field, val] = cmd;
-                        if (op === "HSET") {
-                            const map = hashes.get(key) ?? new Map<string, string>();
-                            map.set(field, val);
-                            hashes.set(key, map);
-                            results.push({ result: 1 });
-                        } else if (op === "HSETNX") {
-                            const map = hashes.get(key) ?? new Map<string, string>();
-                            if (map.has(field)) {
-                                results.push({ result: 0 });
-                            } else {
-                                map.set(field, val);
-                                hashes.set(key, map);
-                                results.push({ result: 1 });
-                            }
-                        } else {
-                            return jsonResp({ error: `Unexpected multi-exec op: ${op}` }, 400);
-                        }
-                    }
-                    return jsonResp(results);
-                }
 
                 // Upstash REST endpoint
                 if (url === redisUrl) {
@@ -2196,7 +2162,7 @@ async function run() {
                         `Bearer ${redisToken}`,
                     );
                     redisCommands.push(cmd);
-                    const [op, key, field, val] = cmd;
+                    const [op, key, field] = cmd;
                     if (op === "HGETALL") {
                         const map = hashes.get(key);
                         const flat: string[] = [];
@@ -2230,17 +2196,24 @@ async function run() {
                         }
                         return jsonResp({ result: raw });
                     }
-                    if (op === "HSET") {
-                        const map = hashes.get(key) ?? new Map<string, string>();
-                        map.set(field, val);
-                        hashes.set(key, map);
-                        return jsonResp({ result: 1 });
-                    }
-                    if (op === "HSETNX") {
-                        const map = hashes.get(key) ?? new Map<string, string>();
-                        if (map.has(field)) return jsonResp({ result: 0 });
-                        map.set(field, val);
-                        hashes.set(key, map);
+                    if (op === "EVAL") {
+                        const [, , , freeKey, resultKey, day, ...values] = cmd;
+                        const [freeBefore, resultBefore, free, result] = values;
+                        recordCalls.push(cmd);
+                        if (failRecord) {
+                            return jsonResp({ error: "Simulated transaction failure" }, 500);
+                        }
+                        beforeRecord?.();
+                        const freeMap = hashes.get(freeKey) ?? new Map<string, string>();
+                        const resultMap = hashes.get(resultKey) ?? new Map<string, string>();
+                        if (
+                            (freeMap.get(day) ?? "") !== freeBefore ||
+                            (resultMap.get(day) ?? "") !== resultBefore
+                        ) {
+                            return jsonResp({ result: 0 });
+                        }
+                        hashes.set(freeKey, freeMap.set(day, free));
+                        hashes.set(resultKey, resultMap.set(day, result));
                         return jsonResp({ result: 1 });
                     }
                     if (op === "LPUSH") {
@@ -2397,7 +2370,7 @@ async function run() {
                 redisCommands.every((c) => c[0] === "HGET"),
                 `dry run sent write command: ${JSON.stringify(redisCommands)}`,
             );
-            assert.equal(multiExecCalls.length, 0);
+            assert.equal(recordCalls.length, 0);
             assert.equal(revalidateCalls.length, 0);
             const dryText = dryIo.out.join("\n");
             assert.ok(dryText.includes(keys.freeEntries), dryText);
@@ -2439,7 +2412,7 @@ async function run() {
 
             // 1b. --write refuses when a stored prior day (Day 1) is missing, naming Day 1 with zero writes.
             redisCommands = [];
-            multiExecCalls = [];
+            recordCalls = [];
             revalidateCalls = [];
             const missingPriorIo = capture();
             const missingPriorRes = await mod.runDraw(
@@ -2464,7 +2437,7 @@ async function run() {
             );
             assert.equal(missingPriorRes.exitCode, 1);
             assert.match(missingPriorIo.err.join("\n"), /missing stored result for Day 1/);
-            assert.equal(multiExecCalls.length, 0);
+            assert.equal(recordCalls.length, 0);
             assert.equal(revalidateCalls.length, 0);
 
             // Seed Day 1 in keys.results with a winner different from a redraw, plus a forfeit routing 31 tez to Day 2.
@@ -2507,7 +2480,7 @@ async function run() {
             // 1c. --write reads stored Day 1 from keys.results and forfeits from keys.forfeits
             //     without redrawing Day 1 or fetching Day 1 cutoff/result.
             redisCommands = [];
-            multiExecCalls = [];
+            recordCalls = [];
             fetchedUrls = [];
             const storedPriorIo = capture();
             const storedPriorRes = await mod.runDraw(
@@ -2582,7 +2555,7 @@ async function run() {
             );
             for (const path of [badCsvPath, badHeaderCsvPath]) {
                 redisCommands = [];
-                multiExecCalls = [];
+                recordCalls = [];
                 revalidateCalls = [];
                 const badDryIo = capture();
                 await mod.runDraw(
@@ -2605,10 +2578,10 @@ async function run() {
                     },
                 );
                 assert.match(badDryIo.out.join("\n"), /Skipped CSV rows \(/);
-                assert.equal(multiExecCalls.length, 0);
+                assert.equal(recordCalls.length, 0);
 
                 redisCommands = [];
-                multiExecCalls = [];
+                recordCalls = [];
                 const badWriteIo = capture();
                 const badWriteRes = await mod.runDraw(
                     [
@@ -2634,7 +2607,7 @@ async function run() {
                 assert.match(badWriteIo.err.join("\n"), /skipped row\(s\)/);
                 assert.match(badWriteIo.err.join("\n"), /line \d+:/);
                 assert.equal(redisCommands.length, 0);
-                assert.equal(multiExecCalls.length, 0);
+                assert.equal(recordCalls.length, 0);
             }
 
             // 1e. Unparseable / non-UTC and late receivedAt timestamps:
@@ -2687,7 +2660,7 @@ async function run() {
                 assert.match(timeDryIo.out.join("\n"), pattern);
 
                 redisCommands = [];
-                multiExecCalls = [];
+                recordCalls = [];
                 const timeWriteIo = capture();
                 const timeWriteRes = await mod.runDraw(
                     [
@@ -2714,13 +2687,13 @@ async function run() {
                 assert.match(timeWriteIo.err.join("\n"), /line 3:/);
                 assert.match(timeWriteIo.err.join("\n"), pattern);
                 assert.equal(redisCommands.length, 0);
-                assert.equal(multiExecCalls.length, 0);
+                assert.equal(recordCalls.length, 0);
             }
 
-            // 1f. Failed /multi-exec transaction leaves neither record nor audit entry stored.
-            failTx = true;
+            // 1f. A failed transaction leaves neither record nor audit entry stored.
+            failRecord = true;
             redisCommands = [];
-            multiExecCalls = [];
+            recordCalls = [];
             revalidateCalls = [];
             const auditBeforeTxFail = lists.get(keys.audit)?.length ?? 0;
             const txFailIo = capture();
@@ -2750,12 +2723,12 @@ async function run() {
             assert.equal(hashes.get(keys.freeEntries)?.get("2"), undefined);
             assert.equal(lists.get(keys.audit)?.length ?? 0, auditBeforeTxFail);
             assert.equal(revalidateCalls.length, 0);
-            failTx = false;
+            failRecord = false;
 
             // 2. --write: applies closedAt (2027-01-03T02:00:00.000Z > 01:30:00Z so G2 & W4 excluded),
-            //    stores valid free entries + result (with --note) in one /multi-exec transaction + audit log, revalidates site.
+            //    stores valid free entries + result (with --note) in one step + audit log, revalidates site.
             redisCommands = [];
-            multiExecCalls = [];
+            recordCalls = [];
             revalidateCalls = [];
             const writeIo = capture();
             const writeAt = new Date("2027-01-03T02:00:00.000Z");
@@ -2783,22 +2756,22 @@ async function run() {
                 },
             );
             assert.equal(writeRes.exitCode, 0, writeIo.err.join("\n"));
-            assert.equal(multiExecCalls.length, 1);
-            assert.equal(multiExecCalls[0].length, 2);
-            assert.equal(multiExecCalls[0][0][0], "HSET");
-            assert.equal(multiExecCalls[0][0][1], keys.freeEntries);
-            assert.equal(multiExecCalls[0][0][2], "2");
-            assert.equal(multiExecCalls[0][1][0], "HSETNX");
-            assert.equal(multiExecCalls[0][1][1], keys.results);
-            assert.equal(multiExecCalls[0][1][2], "2");
+            assert.equal(recordCalls.length, 1);
+            assert.deepEqual(recordCalls[0].slice(2, 6), [
+                "2",
+                keys.freeEntries,
+                keys.results,
+                "2",
+            ]);
             assert.ok(redisCommands.some((c) => c[0] === "LPUSH" && c[1] === keys.audit));
             assert.equal(revalidateCalls.length, 1);
             assert.equal(revalidateCalls[0].auth, `Bearer ${revalidateToken}`);
             assert.deepEqual(revalidateCalls[0].body, { tags: ["genuary"] });
 
-            const storedFree = parseDayFreeEntries(
-                JSON.parse(hashes.get(keys.freeEntries)!.get("2")!),
-            );
+            const readFree = () =>
+                parseDayFreeEntries(JSON.parse(hashes.get(keys.freeEntries)!.get("2")!));
+            const storedWallets = () => readFree().entries.map((e) => e.address);
+            const storedFree = readFree();
             const storedResult = parseDrawResult(JSON.parse(hashes.get(keys.results)!.get("2")!));
             assert.ok(storedResult, "stored result passes parseDrawResult");
             assert.equal(storedFree.entries.length, 2);
@@ -2836,7 +2809,7 @@ async function run() {
             const auditCountBefore = lists.get(keys.audit)?.length ?? 0;
             const freeBefore = hashes.get(keys.freeEntries)?.get("2");
             redisCommands = [];
-            multiExecCalls = [];
+            recordCalls = [];
             revalidateCalls = [];
             const conflictIo = capture();
             const conflictRes = await mod.runDraw(
@@ -2861,14 +2834,14 @@ async function run() {
             );
             assert.equal(conflictRes.exitCode, 1);
             assert.match(conflictIo.err.join("\n"), /--overwrite/);
-            assert.equal(multiExecCalls.length, 0);
+            assert.equal(recordCalls.length, 0);
             assert.equal(hashes.get(keys.freeEntries)?.get("2"), freeBefore);
             assert.equal(lists.get(keys.audit)?.length ?? 0, auditCountBefore);
             assert.equal(revalidateCalls.length, 0);
 
-            // 4. --overwrite uses HSET in /multi-exec, prints old winner next to new winner, and records `before` in audit.
+            // 4. --overwrite replaces the result and keeps the stored free entries, prints old winner next to new winner, and records `before` in audit.
             redisCommands = [];
-            multiExecCalls = [];
+            recordCalls = [];
             revalidateCalls = [];
             const overwriteIo = capture();
             const overwriteRes = await mod.runDraw(
@@ -2893,19 +2866,83 @@ async function run() {
                 },
             );
             assert.equal(overwriteRes.exitCode, 0, overwriteIo.err.join("\n"));
-            assert.equal(multiExecCalls.length, 1);
-            assert.equal(multiExecCalls[0][0][0], "HSET");
-            assert.equal(multiExecCalls[0][1][0], "HSET");
+            assert.equal(recordCalls.length, 1);
             const overwriteText = overwriteIo.out.join("\n");
             assert.ok(
                 overwriteText.includes(`${firstWinner} -> ${overwriteRes.result?.winner}`),
                 overwriteText,
             );
             assert.equal(lists.get(keys.audit)?.length, auditCountBefore + 1);
+            assert.deepEqual(storedWallets(), [W2, W4, W3]);
             const latestAudit = JSON.parse(lists.get(keys.audit)![0]) as {
                 before: { result: FrozenDrawResult } | null;
             };
             assert.equal(latestAudit.before?.result.winner, firstWinner);
+
+            // 4b. With no --free-entries, a write draws from what the console stored and keeps it.
+            const inDecember = {
+                address: W2,
+                workUrl: "https://example.com/early",
+                receivedAt: "2026-12-27T15:30:00.000Z",
+            };
+            const seedFree = (...entries: (typeof inDecember)[]) => {
+                hashes.get(keys.results)!.delete("2");
+                hashes.get(keys.freeEntries)!.set("2", JSON.stringify({ entries }));
+            };
+            const drawStored = async (...flags: string[]) => {
+                const io = capture();
+                const res = await mod.runDraw(
+                    ["--day", "2", "--network", "mainnet", "--site", siteUrl, ...flags],
+                    {
+                        fetch: mockFetch,
+                        env,
+                        now: () => new Date("2027-01-03T03:30:00.000Z"),
+                        stdout: io.stdout,
+                        stderr: io.stderr,
+                    },
+                );
+                return { ...res, text: [...io.out, ...io.err].join("\n") };
+            };
+            seedFree(inDecember);
+            const storedDry = await drawStored();
+            assert.match(storedDry.text, /https:\/\/example\.com\/early/);
+            assert.ok(storedDry.result?.entrants?.some((e) => e.address === W2));
+            const storedWrite = await drawStored("--write");
+            assert.equal(storedWrite.exitCode, 0, storedWrite.text);
+            assert.deepEqual(storedWrite.freeEntries?.entries, [inDecember]);
+            assert.ok(storedWrite.result?.entrants?.some((e) => e.address === W2));
+            assert.equal(storedWrite.result?.winner, storedDry.result?.winner);
+
+            // 4c. A CSV adds to them, and a wallet in both keeps its stored entry.
+            seedFree(inDecember);
+            const both = await drawStored("--free-entries", csvPath, "--write");
+            assert.equal(both.exitCode, 0, both.text);
+            assert.deepEqual(storedWallets(), [W2, W4]);
+            assert.deepEqual(both.freeEntries?.entries[0], inDecember);
+
+            // 4d. An entry added while the draw runs stops the write, and stays.
+            seedFree(inDecember);
+            beforeRecord = () => {
+                const added = { ...inDecember, address: W3 };
+                hashes
+                    .get(keys.freeEntries)!
+                    .set("2", JSON.stringify({ entries: [inDecember, added] }));
+            };
+            const raced = await drawStored("--write");
+            beforeRecord = null;
+            assert.equal(raced.exitCode, 1);
+            assert.match(raced.text, /changed while this draw ran, so nothing was stored/);
+            assert.deepEqual(storedWallets(), [W2, W3]);
+            assert.equal(hashes.get(keys.results)!.get("2"), undefined);
+
+            // 4e. A stored entry past the cutoff is named, and nothing is drawn.
+            seedFree({ ...inDecember, receivedAt: "2027-01-03T00:00:00.000Z" });
+            const late = await drawStored("--write");
+            assert.equal(late.exitCode, 1);
+            assert.match(late.text, new RegExp(`stored ${W2}: received at or after Day 2 cutoff`));
+
+            seedFree(inDecember);
+            assert.equal((await drawStored("--write")).exitCode, 0);
 
             // 5. Verification run over the written day matches, including freeEntriesHash.
             redisCommands = [];
@@ -2925,7 +2962,10 @@ async function run() {
 
             // 6. Read-back mismatch exits non-zero for both result and free entries.
             for (const mode of ["result", "free"] as const) {
-                tamperReadBack = mode;
+                tamperReadBack = "none";
+                beforeRecord = () => {
+                    tamperReadBack = mode;
+                };
                 revalidateCalls = [];
                 const mismatchIo = capture();
                 const mismatchRes = await mod.runDraw(
@@ -2954,6 +2994,7 @@ async function run() {
                 assert.equal(revalidateCalls.length, 0);
             }
             tamperReadBack = "none";
+            beforeRecord = null;
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

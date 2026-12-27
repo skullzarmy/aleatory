@@ -604,9 +604,9 @@ async function run() {
         }
     });
 
-    await test("free-entry received time rejects before Jan 1 and at/after day cutoff", () => {
-        const beforeJan = validateFreeEntryReceivedAt(1, "2026-12-31T23:59:59Z");
-        assert.equal(beforeJan.ok, false);
+    await test("a free entry counts from any time before its day's cutoff, December included", () => {
+        const inDecember = validateFreeEntryReceivedAt(8, "2026-12-27T15:30:00Z");
+        assert.deepEqual(inDecember, { ok: true, iso: "2026-12-27T15:30:00.000Z" });
 
         const atCutoff = validateFreeEntryReceivedAt(1, "2027-01-02T00:00:00Z");
         assert.equal(atCutoff.ok, false);
