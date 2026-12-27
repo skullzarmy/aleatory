@@ -108,7 +108,7 @@
         "tailwind-merge": "3.7.3"
     },
     "devDependencies": {
-        "@biomejs/biome": "2.6.11",
+        "@biomejs/biome": "2.6.12",
         "@lhci/cli": "^0.18.0",
         "@netlify/plugin-nextjs": "5.16.13",
         "@tailwindcss/postcss": "4.3.5",
