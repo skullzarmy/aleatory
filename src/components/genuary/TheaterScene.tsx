@@ -32,11 +32,14 @@ const STUCK_MS = 25_000;
 export function TheaterScene<T extends Draw>({
     scene,
     visible,
+    overStill = false,
     onShown,
     onFailed,
 }: {
     scene: T;
     visible: boolean;
+    /** A still stands in for it, so it goes up only once it says it has drawn. */
+    overStill?: boolean;
     onShown: (scene: T) => void;
     onFailed: (scene: T) => void;
 }) {
@@ -60,6 +63,7 @@ export function TheaterScene<T extends Draw>({
             return () => window.clearTimeout(late);
         }
         const reveal = window.setTimeout(() => {
+            if (overStill) return;
             if (threw.current) report.current.onFailed(scene);
             else report.current.onShown(scene);
         }, REVEAL_MS);
@@ -68,7 +72,7 @@ export function TheaterScene<T extends Draw>({
             window.clearTimeout(reveal);
             window.clearTimeout(stuck);
         };
-    }, [ready, drawn, scene]);
+    }, [ready, drawn, scene, overStill]);
 
     return (
         <div

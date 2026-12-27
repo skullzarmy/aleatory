@@ -28,7 +28,7 @@ import type { Said } from "@/lib/genuary-wrapped";
 import { PieceLink } from "./PieceLink";
 import { Control, StageDialog, useWakeLock } from "./StageDialog";
 import { StillWall } from "./StillWall";
-import { FOCUS } from "./style";
+import { FOCUS, headlineSize } from "./style";
 import { TheaterScene, type Draw } from "./TheaterScene";
 import { FLIP_MS, TILE_MS, useWrappedShow } from "./useWrappedShow";
 import { WrappedShare } from "./WrappedShare";
@@ -152,6 +152,11 @@ function Stage({
 
     const scene = scenes[at] as StoryScene | undefined;
     const over = scene === undefined;
+    const line = scene
+        ? say(scene.line)
+        : own
+          ? "That was your Genuary."
+          : `That was ${label}'s Genuary.`;
 
     function onKeyDown(e: KeyboardEvent) {
         if (e.key === "ArrowRight" && !over) show.next();
@@ -299,12 +304,11 @@ function Stage({
                     }
                 >
                     <div key={at} className="wrapped-line">
-                        <p className="max-w-[18ch] text-balance break-words text-[clamp(2.5rem,11.5vw,3.75rem)] font-bold leading-[0.95] tracking-[-0.035em] sm:max-w-[20ch] sm:text-7xl lg:text-8xl">
-                            {scene
-                                ? say(scene.line)
-                                : own
-                                  ? "That was your Genuary."
-                                  : `That was ${label}'s Genuary.`}
+                        <p
+                            style={headlineSize(line, over ? 5 : 2.5)}
+                            className="max-w-[20ch] text-balance break-words font-bold leading-[0.98] tracking-[-0.035em]"
+                        >
+                            {line}
                         </p>
                         <p
                             className={`mt-4 break-words text-lg font-semibold sm:text-2xl ${over ? "text-[#ff7a55]" : "text-white/90"}`}

@@ -7,6 +7,7 @@ import type { WrappedStory } from "@/lib/genuary-wrapped-read";
 import { ALBUM_BUTTON } from "./album";
 import { ByViewer } from "./ByViewer";
 import { StillWall } from "./StillWall";
+import { headlineSize } from "./style";
 
 /** Runs artwork, so it and everything it needs wait for the press. */
 const WrappedShow = dynamic(() => import("./WrappedShow").then((m) => m.WrappedShow), {
@@ -27,7 +28,7 @@ export function WrappedOpening({ story }: { story: WrappedStory }) {
     const button = useRef<HTMLButtonElement>(null);
     const { wallet, label, wall } = story;
     return (
-        <div className="relative flex min-h-[32rem] items-end overflow-hidden rounded-3xl border border-white/20 bg-black text-white sm:min-h-[36rem]">
+        <div className="relative flex min-h-[32rem] items-end overflow-hidden sm:items-stretch rounded-3xl border border-white/20 bg-black text-white sm:min-h-[36rem]">
             <div aria-hidden className="absolute inset-0">
                 <StillWall
                     pieces={wall}
@@ -40,8 +41,11 @@ export function WrappedOpening({ story }: { story: WrappedStory }) {
                     className="wrapped-drift hidden h-full w-full sm:flex"
                 />
             </div>
-            <div className="relative w-full space-y-5 bg-[linear-gradient(to_top,#000,rgb(0_0_0/0.78)_calc(100%-7rem),transparent)] px-5 pb-7 pt-36 sm:px-10 sm:pb-10">
-                <h1 className="max-w-[16ch] text-balance break-words text-5xl font-bold leading-[0.95] tracking-[-0.035em] sm:text-7xl lg:text-8xl">
+            <div className="relative flex w-full flex-col items-start justify-end gap-5 bg-[linear-gradient(to_top,#000,rgb(0_0_0/0.78)_calc(100%-7rem),transparent)] px-5 pb-7 pt-36 sm:bg-[linear-gradient(to_right,rgb(0_0_0/0.88),rgb(0_0_0/0.8)_68%,transparent)] sm:px-10 sm:pb-10">
+                <h1
+                    style={headlineSize(`${label}'s Genuary 2027`, 4.5)}
+                    className="max-w-[16ch] text-balance break-words font-bold leading-[0.98] tracking-[-0.035em]"
+                >
                     <ByViewer
                         wallet={wallet}
                         own="Your Genuary 2027"
