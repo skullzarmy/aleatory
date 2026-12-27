@@ -176,7 +176,7 @@ export function ClaimCard({
             <div className="order-first min-w-0 space-y-5">
                 <h2
                     id="claim-heading"
-                    className="text-balance text-3xl font-bold tracking-tight sm:text-4xl lg:text-5xl lg:leading-[1.08]"
+                    className={`text-balance break-words text-3xl font-bold tracking-tight sm:text-4xl ${mine ? "lg:text-5xl lg:leading-[1.08]" : ""}`}
                 >
                     {heading}
                 </h2>
