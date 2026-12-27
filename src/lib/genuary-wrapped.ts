@@ -56,6 +56,34 @@ export interface Wrapped {
     } | null;
 }
 
+type Collects = Pick<CupCountResult, "counted" | "excluded">;
+
+/** What the count read as collected. A wallet the Cup leaves out still collected its month. */
+const collectsIn = (count: Collects) => [
+    ...count.counted,
+    ...count.excluded.filter((r) => r.code === "ineligible"),
+];
+
+/** What the whole month came to. */
+export interface MonthTotals {
+    readonly pieces: number;
+    readonly artists: number;
+    /** Wallets that collected another artist's entry. */
+    readonly collectors: number;
+}
+
+export function monthTotals(entries: readonly WrappedEntry[], count: Collects): MonthTotals {
+    const creatorsOf = new Map(entries.map((e) => [e.address, e.creators]));
+    const collected = collectsIn(count).filter(
+        (r) => creatorsOf.get(r.generator)?.includes(r.wallet) === false,
+    );
+    return {
+        pieces: entries.length,
+        artists: new Set(entries.flatMap((e) => e.creators)).size,
+        collectors: new Set(collected.map((r) => r.wallet)).size,
+    };
+}
+
 /** The one with the most pieces, and at least two. A tie goes to whoever came first. */
 function most(by: ReadonlyMap<string, ReadonlyMap<string, WrappedPiece>>) {
     let top: { wallet: string; pieces: WrappedPiece[] } | null = null;
@@ -99,11 +127,9 @@ export function wrapped(input: {
     ) => {
         to.set(whose, (to.get(whose) ?? new Map<string, WrappedPiece>()).set(piece.key, piece));
     };
-    // A wallet the Cup leaves out still collected its month.
-    const collects = [
-        ...count.counted,
-        ...count.excluded.filter((r) => r.code === "ineligible"),
-    ].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp) || a.opId - b.opId);
+    const collects = collectsIn(count).sort(
+        (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp) || a.opId - b.opId,
+    );
     for (const row of collects) {
         const entry = entryOf.get(row.generator);
         if (!entry || entry.creators.includes(row.wallet)) continue;
@@ -176,6 +202,7 @@ export type WrappedSceneKind = "first" | "made" | "fan" | "collected" | "artist"
 export interface WrappedScene {
     readonly kind: WrappedSceneKind;
     readonly line: Said;
+    /** Empty where the line says it all. */
     readonly small: Said;
     readonly pieces: readonly WrappedPiece[];
     /** The wallet the line is about, when it is somebody else. */
@@ -294,9 +321,13 @@ export function wrappedScenes(
             small: same(
                 cup.won
                     ? `${CUP_PRIZE} XTZ. Winner take all.`
-                    : `Out of ${plural(cup.of, "collector")}${
-                          cup.final ? "" : `. Final count on ${finalCountDate}`
-                      }`,
+                    : [
+                          // The size of the field flatters the top half of it.
+                          ...(cup.rank * 2 <= cup.of
+                              ? [`Out of ${plural(cup.of, "collector")}`]
+                              : []),
+                          ...(cup.final ? [] : [`Final count on ${finalCountDate}`]),
+                      ].join(". "),
             ),
             pieces: spread(collected.pieces.length > 0 ? collected.pieces : art, 24),
         });

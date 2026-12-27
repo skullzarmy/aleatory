@@ -9,7 +9,7 @@ import type { CupExcludedRow, CupStandingRow, CupTransactionRow } from "./genuar
 import type { Collect } from "./genuary-stamp-ledger";
 import { stampCard, type StampEntry } from "./genuary-stamps";
 import { spread, wallRows } from "./genuary-wall";
-import { bestLine, wrapped, wrappedScenes, type Wrapped } from "./genuary-wrapped";
+import { bestLine, monthTotals, wrapped, wrappedScenes, type Wrapped } from "./genuary-wrapped";
 
 const ALICE = "tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb";
 const BOB = "tz1aSkwEot3L2kmUvcoxzjMomb9mvBNuzFK6";
@@ -114,7 +114,7 @@ test("a month with everything in it is told in order", () => {
         "alice.tez collected 2 pieces. By 1 artist",
         "alice.tez couldn't get enough of bob.tez. 2 pieces collected",
         "3 days straight. Day 1 to Day 3",
-        "2nd in the Collector's Cup. Out of 2 collectors. Final count on February 8, 2027",
+        "2nd in the Collector's Cup. Final count on February 8, 2027",
     ]);
     const own = told(m).map((s) => s.line.own);
     assert.equal(own[1], "You made this.");
@@ -123,6 +123,31 @@ test("a month with everything in it is told in order", () => {
     assert.deepEqual(
         m.art.map((p) => p.key),
         ["A:0", "M", "B:0"],
+    );
+});
+
+test("the size of the Cup's field is for the top half of it", () => {
+    const cup = (rank: number, final: boolean) =>
+        told(
+            month(ALICE, {
+                entries: [entry("A", 1, [BOB])],
+                counted: [row(ALICE, "A")],
+                standings: [1, 2, 3, 4].map((r) => standing(r, r === rank ? ALICE : CAROL)),
+                final,
+            }),
+        ).at(-1)?.small.own;
+    assert.equal(cup(2, false), "Out of 4 collectors. Final count on February 8, 2027");
+    assert.equal(cup(3, false), "Final count on February 8, 2027");
+    assert.equal(cup(3, true), "");
+});
+
+test("the whole month counts a juror's collecting and leaves out an artist's own piece", () => {
+    assert.deepEqual(
+        monthTotals([entry("A", 1, [BOB]), entry("B", 2, [BOB, CAROL])], {
+            counted: [row(ALICE, "A"), row(ALICE, "B"), row(BOB, "A")],
+            excluded: [out(row(CAROL, "A"), "ineligible"), out(row(BOB, "B"), "self")],
+        }),
+        { pieces: 2, artists: 2, collectors: 2 },
     );
 });
 

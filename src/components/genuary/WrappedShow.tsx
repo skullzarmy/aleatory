@@ -28,7 +28,7 @@ import type { Said } from "@/lib/genuary-wrapped";
 import { PieceLink } from "./PieceLink";
 import { Control, StageDialog, useWakeLock } from "./StageDialog";
 import { StillWall } from "./StillWall";
-import { FOCUS, headlineSize } from "./style";
+import { FOCUS, headlineSize, SCRIM } from "./style";
 import { TheaterScene, type Draw } from "./TheaterScene";
 import { FLIP_MS, TILE_MS, useWrappedShow } from "./useWrappedShow";
 import { WrappedShare } from "./WrappedShare";
@@ -157,6 +157,7 @@ function Stage({
         : own
           ? "That was your Genuary."
           : `That was ${label}'s Genuary.`;
+    const small = scene ? say(scene.small) : best;
 
     function onKeyDown(e: KeyboardEvent) {
         if (e.key === "ArrowRight" && !over) show.next();
@@ -291,7 +292,7 @@ function Stage({
                 className={`pointer-events-none absolute inset-x-0 bottom-0 px-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:px-10 sm:pb-10 ${
                     over
                         ? "flex max-h-full flex-col justify-end overflow-y-auto pt-28"
-                        : "bg-[linear-gradient(to_top,#000,rgb(0_0_0/0.78)_calc(100%-7rem),transparent)] pt-32"
+                        : `${SCRIM} pt-32`
                 }`}
             >
                 {/* Always in the page, so each new line in it is read out. */}
@@ -305,16 +306,18 @@ function Stage({
                 >
                     <div key={at} className="wrapped-line">
                         <p
-                            style={headlineSize(line, over ? 5 : 2.5)}
-                            className="max-w-[20ch] text-balance break-words font-bold leading-[0.98] tracking-[-0.035em]"
+                            style={over ? headlineSize(line, 5, 48) : headlineSize(line, 2.5)}
+                            className="max-w-5xl text-balance break-words font-bold leading-[0.98] tracking-[-0.035em]"
                         >
                             {line}
                         </p>
-                        <p
-                            className={`mt-4 break-words text-lg font-semibold sm:text-2xl ${over ? "text-[#ff7a55]" : "text-white/90"}`}
-                        >
-                            {scene ? say(scene.small) : best}
-                        </p>
+                        {small && (
+                            <p
+                                className={`mt-4 break-words text-lg font-semibold sm:text-2xl ${over ? "text-[#ff7a55]" : "text-white/90"}`}
+                            >
+                                {small}
+                            </p>
+                        )}
                     </div>
                 </div>
                 {scene && credit && scene.kind !== "first" && (

@@ -138,25 +138,3 @@ export function GenuaryTodayCard({
         </section>
     );
 }
-
-/** Closing banner card shown from February 1, 2027 UTC onward. */
-export function GenuaryClosingCard() {
-    return (
-        <section
-            aria-labelledby="genuary-closing-heading"
-            className="mx-auto max-w-7xl px-4 pt-8 sm:pt-10"
-        >
-            <div className="rounded-2xl border border-genuary/40 bg-card-background p-6 shadow-sm sm:p-8 lg:p-10">
-                <h1
-                    id="genuary-closing-heading"
-                    className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl"
-                >
-                    Genuary 2027 is complete.
-                </h1>
-                <p className="mt-2 text-base text-muted-foreground sm:text-lg">
-                    Thank you to every artist who made something.
-                </p>
-            </div>
-        </section>
-    );
-}

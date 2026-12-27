@@ -83,7 +83,7 @@ export default async function WrappedPage({ params }: { params: Params }) {
                 )}
 
                 {best ? (
-                    <div className="grid gap-10 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-12">
+                    <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-12">
                         <section aria-labelledby="wrapped-facts-heading">
                             <h2 id="wrapped-facts-heading" className="sr-only">
                                 The month in a list
@@ -105,13 +105,18 @@ export default async function WrappedPage({ params }: { params: Params }) {
                                             <p className="break-words text-lg font-semibold tracking-tight text-foreground sm:text-xl">
                                                 <ByViewer wallet={address} {...scene.line} />
                                             </p>
-                                            <p className="mt-1 break-words text-sm text-muted-foreground">
-                                                {scene.kind === "first" ? (
-                                                    <PieceLink piece={scene.pieces[0]} />
-                                                ) : (
-                                                    <ByViewer wallet={address} {...scene.small} />
-                                                )}
-                                            </p>
+                                            {scene.small.own && (
+                                                <p className="mt-1 break-words text-sm text-muted-foreground">
+                                                    {scene.kind === "first" ? (
+                                                        <PieceLink piece={scene.pieces[0]} />
+                                                    ) : (
+                                                        <ByViewer
+                                                            wallet={address}
+                                                            {...scene.small}
+                                                        />
+                                                    )}
+                                                </p>
+                                            )}
                                         </div>
                                         {scene.about && (
                                             <Link

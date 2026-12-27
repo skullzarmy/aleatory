@@ -10,13 +10,13 @@ import { CollectorsCupBand } from "@/components/genuary/CollectorsCupBand";
 import { PrizeBand } from "@/components/genuary/PrizeBand";
 import { PrizesSection } from "@/components/genuary/PrizesSection";
 import { StampCardBand } from "@/components/genuary/StampCardBand";
-import { WrappedBand } from "@/components/genuary/WrappedBand";
 import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
 import { DayGrid } from "@/components/genuary/DayGrid";
+import { GenuaryClosing } from "@/components/genuary/GenuaryClosing";
 import { GenuaryFaq } from "@/components/genuary/GenuaryFaq";
 import { GlobeSection } from "@/components/genuary/GlobeSection";
 import { GenuaryHero } from "@/components/genuary/GenuaryHero";
-import { GenuaryClosingCard, GenuaryTodayCard } from "@/components/genuary/GenuaryTodayCard";
+import { GenuaryTodayCard } from "@/components/genuary/GenuaryTodayCard";
 import { GenuaryInMemoryBadge } from "@/components/genuary/GenuaryTribute";
 import { HowToEnter } from "@/components/genuary/HowToEnter";
 import { JuryPicks } from "@/components/genuary/JuryPicks";
@@ -57,6 +57,7 @@ import {
     revealedThroughDay,
     safePublicRead,
 } from "@/lib/genuary-store";
+import { monthTotals } from "@/lib/genuary-wrapped";
 import { resolveNames } from "@/lib/identity";
 import { shortAddress } from "@/lib/utils";
 
@@ -523,9 +524,15 @@ export default async function GenuaryPage({
         return (
             <div className="pb-16 sm:pb-20">
                 {storeUnavailable && <EventStoreUnavailableNotice />}
-                <GenuaryClosingCard />
+                <GenuaryClosing
+                    entries={snapshot.entries}
+                    totals={
+                        entriesUnread || !cupState || isCupUnread(cupState)
+                            ? null
+                            : monthTotals(snapshot.entries, cupState.data)
+                    }
+                />
                 <Chapter>
-                    <WrappedBand entries={snapshot.entries} />
                     <StampCardBand opens={claimOpens} ended claiming={claimsAreOpen()} />
                 </Chapter>
                 <Chapter>
