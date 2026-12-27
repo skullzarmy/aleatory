@@ -22,7 +22,7 @@ export function headlineSize(
     const longest = Math.max(...line.split(" ").map((word) => word.length));
     const most = line.length > 30 ? 4.75 : 6;
     return {
-        fontSize: `min(${most}rem, 12vw, calc((min(100vw, ${widestRem}rem) - ${insetRem}rem) / ${(longest * 0.58).toFixed(2)}))`,
+        fontSize: `min(${most}rem, 12vw, calc((min(100vw, ${widestRem}rem) - ${insetRem}rem) / ${(longest * 0.6).toFixed(2)}))`,
     };
 }
 

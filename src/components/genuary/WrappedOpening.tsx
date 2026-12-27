@@ -45,7 +45,7 @@ export function WrappedOpening({ story }: { story: WrappedStory }) {
                 className={`relative flex w-full flex-col items-start justify-end gap-5 ${SCRIM} px-5 pb-7 pt-36 sm:px-10 sm:pb-10`}
             >
                 <h1
-                    style={headlineSize(`${label}'s Genuary 2027`, 4.5)}
+                    style={headlineSize(`${label}'s Genuary\u00a02027`, 4.5)}
                     className="max-w-5xl break-words font-bold leading-[0.98] tracking-[-0.035em]"
                 >
                     <ByViewer wallet={wallet} own="Your" others={`${label}'s`} />{" "}
