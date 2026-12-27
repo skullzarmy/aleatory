@@ -539,7 +539,7 @@ export function IneligibleScreen({
                             required
                             value={reason}
                             onChange={(e) => setReason(e.target.value)}
-                            placeholder="Aleatory staff, committee member, household, etc."
+                            placeholder="Aleatory staff, household, etc."
                             className="field mt-1"
                         />
                     </div>
