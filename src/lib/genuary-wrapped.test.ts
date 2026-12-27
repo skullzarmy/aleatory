@@ -1,14 +1,15 @@
 /**
- * Genuary Wrapped: what a month adds up to, the line it leads with, the facts
- * around it and the picture of its stamps.
+ * Genuary Wrapped: what a month adds up to, the screens it is told in, the one
+ * line it comes down to, and how its stills fill a wall.
  *
  * Run: npx tsx src/lib/genuary-wrapped.test.ts
  */
 import assert from "node:assert/strict";
 import type { CupExcludedRow, CupStandingRow, CupTransactionRow } from "./genuary-cup-core.mjs";
 import type { Collect } from "./genuary-stamp-ledger";
-import { sampleStampCard, stampCard, type StampEntry } from "./genuary-stamps";
-import { stampPile, wrapped, wrappedFacts, wrappedHeadline, type Wrapped } from "./genuary-wrapped";
+import { stampCard, type StampEntry } from "./genuary-stamps";
+import { spread, wallRows } from "./genuary-wall";
+import { bestLine, wrapped, wrappedScenes, type Wrapped } from "./genuary-wrapped";
 
 const ALICE = "tz1VSUr8wwNhLAzempoch5d6hLRiTh8Cjcjb";
 const BOB = "tz1aSkwEot3L2kmUvcoxzjMomb9mvBNuzFK6";
@@ -74,21 +75,73 @@ function month(
     const { entries = [], collects = {}, counted = [], excluded = [], standings = [] } = input;
     return wrapped({
         card: stampCard({ wallet, windowStartIso: START, entries, emailedDays: [], collects }),
-        windowStartIso: START,
         entries,
         count: { counted, excluded, standings },
         countIsFinal: input.final ?? false,
+        winner: input.final ? (standings[0]?.wallet ?? null) : null,
     });
 }
 
-test("counts pieces, artists and the artist collected most", () => {
-    const entries = [entry("A", 1, [BOB]), entry("B", 2, [CAROL]), entry("C", 3, [BOB])];
+const nameOf = (wallet: string) =>
+    ({ [ALICE]: "alice.tez", [BOB]: "bob.tez", [CAROL]: "carol.tez" })[wallet] ?? wallet;
+const told = (m: Wrapped) =>
+    wrappedScenes(m, { label: nameOf(m.wallet), nameOf, finalCountDate: "February 8, 2027" });
+const lines = (m: Wrapped) => told(m).map((s) => `${s.line.others} ${s.small.others}`);
+const everyDay = Array.from({ length: 31 }, (_, i) => entry(`E${i}`, i + 1, [ALICE]));
+
+test("a month with everything in it is told in order", () => {
+    const entries = [entry("M", 2, [ALICE]), entry("A", 1, [BOB]), entry("B", 3, [BOB])];
+    const collects = {
+        A: { tokenId: "0", seed: "a", at: at(1) },
+        B: { tokenId: "0", seed: "b", at: at(3) },
+    };
     const m = month(ALICE, {
         entries,
-        counted: [row(ALICE, "A"), row(ALICE, "A", "1"), row(ALICE, "B"), row(ALICE, "C")],
+        collects,
+        counted: [
+            row(ALICE, "A"),
+            row(ALICE, "B", "0", 3),
+            row(CAROL, "M", "0", 2),
+            row(CAROL, "M", "1", 2),
+            row(BOB, "M", "2", 2),
+        ],
+        standings: [standing(1, CAROL), standing(2, ALICE)],
     });
-    assert.deepEqual(m.collected, { pieces: 4, artists: 2 });
-    assert.deepEqual(m.favorite, { artist: BOB, pieces: 3 });
+    assert.deepEqual(lines(m), [
+        "It started here. A #1 by bob.tez, Day 1",
+        "alice.tez made this. 3 collected by 2 wallets",
+        "carol.tez is alice.tez's biggest fan. 2 pieces collected",
+        "alice.tez collected 2 pieces. By 1 artist",
+        "alice.tez couldn't get enough of bob.tez. 2 pieces collected",
+        "3 days straight. Day 1 to Day 3",
+        "2nd in the Collector's Cup. Out of 2 collectors. Final count on February 8, 2027",
+    ]);
+    const own = told(m).map((s) => s.line.own);
+    assert.equal(own[1], "You made this.");
+    assert.equal(own[2], "carol.tez is your biggest fan.");
+    assert.equal(told(m)[2].small.own, "2 of your pieces");
+    assert.deepEqual(
+        m.art.map((p) => p.key),
+        ["A:0", "M", "B:0"],
+    );
+});
+
+test("one collected piece is a story of its own, and none is no story", () => {
+    const m = month(ALICE, { entries: [entry("A", 1, [BOB])], counted: [row(ALICE, "A")] });
+    assert.deepEqual(lines(m), ["It started here. A #1 by bob.tez, Day 1"]);
+    assert.equal(bestLine(m, nameOf), "Collected 1 piece.");
+    const none = month(ALICE, { entries: [entry("A", 1, [BOB])] });
+    assert.deepEqual(told(none), []);
+    assert.equal(bestLine(none, nameOf), null);
+});
+
+test("a maker nobody collected still made it", () => {
+    const m = month(ALICE, { entries: [entry("M", 4, [ALICE])] });
+    assert.deepEqual(lines(m), [
+        "It started here. M, Day 4",
+        "alice.tez made this. On Tezos forever.",
+    ]);
+    assert.equal(bestLine(m, nameOf), "Made 1 piece.");
 });
 
 test("a piece bought back counts once, and one piece alone makes no favorite", () => {
@@ -96,7 +149,7 @@ test("a piece bought back counts once, and one piece alone makes no favorite", (
         entries: [entry("A", 1, [BOB])],
         counted: [row(ALICE, "A"), row(ALICE, "A")],
     });
-    assert.equal(m.collected.pieces, 1);
+    assert.equal(m.collected.pieces.length, 1);
     assert.equal(m.favorite, null);
 });
 
@@ -118,8 +171,13 @@ test("a wallet that sits out the Cup keeps its month, and its own pieces stay ou
             out(row(ALICE, "MINE"), "ineligible"),
         ],
     });
-    assert.deepEqual(m.collected, { pieces: 2, artists: 1 });
+    assert.deepEqual(
+        m.collected.pieces.map((p) => p.key),
+        ["A:0", "A:1"],
+    );
     assert.equal(m.cup, null);
+    assert.ok(!told(m).some((s) => s.kind === "cup"));
+    assert.ok(told(m).length > 2);
 });
 
 test("an artist sees what others collected, each wallet once", () => {
@@ -128,8 +186,8 @@ test("an artist sees what others collected, each wallet once", () => {
         counted: [row(ALICE, "A"), row(ALICE, "B"), row(CAROL, "A", "1")],
         excluded: [out(row(BOB, "A", "2"), "own-generator")],
     });
-    assert.deepEqual(m.made, { entries: 2, pieces: 3, collectors: 2 });
-    assert.deepEqual(m.collected, { pieces: 0, artists: 0 });
+    assert.deepEqual([m.made.pieces, m.made.collectors, m.fan?.wallet], [3, 2, ALICE]);
+    assert.deepEqual(m.collected, { pieces: [], artists: 0 });
 });
 
 test("a streak takes making or collecting on the day itself", () => {
@@ -138,81 +196,63 @@ test("a streak takes making or collecting on the day itself", () => {
         entry("G2", 2, [BOB]),
         entry("M3", 3, [ALICE]),
         entry("L4", 4, [BOB]),
+        entry("M6", 6, [ALICE]),
     ];
     const collects = {
         G2: { tokenId: "0", seed: "s2", at: at(2) },
         L4: { tokenId: "0", seed: "s4", at: at(9) },
     };
-    const m = month(ALICE, { entries, collects });
-    assert.equal(m.card.stampedDays, 4);
-    assert.equal(m.streak, 3);
-});
-
-test("a wallet finishes where the Cup stands it", () => {
-    const m = month(CAROL, { standings: [standing(1, BOB), standing(2, CAROL)] });
-    assert.deepEqual(m.cup, { rank: 2, of: 2, final: false });
-});
-
-test("the headline picks the rarest thing the month did", () => {
-    const everyDay = Array.from({ length: 31 }, (_, i) => entry(`E${i}`, i + 1, [ALICE]));
-    const won = { standings: [standing(1, ALICE)], final: true };
-    assert.equal(
-        wrappedHeadline(month(ALICE, { entries: everyDay, ...won }))?.line,
-        "days. 31 pieces. Every single one.",
+    const { days, from, pieces } = month(ALICE, { entries, collects }).streak;
+    assert.deepEqual([days, from], [3, 1]);
+    assert.deepEqual(
+        pieces.map((p) => p.key),
+        ["M1", "G2:0", "M3"],
     );
+});
+
+test("the Cup says who won once the count is final", () => {
+    const entries = [entry("A", 1, [BOB])];
+    const counted = [row(ALICE, "A")];
+    const standings = [standing(1, ALICE), standing(2, CAROL)];
+    const cup = (over: object) =>
+        told(month(ALICE, { entries, counted, standings, ...over })).at(-1);
+    assert.equal(cup({})?.line.own, "1st in the Collector's Cup.");
+    assert.equal(cup({ final: true })?.line.own, "You won the Collector's Cup.");
+    assert.equal(cup({ final: true })?.small.own, "400 XTZ. Winner take all.");
+});
+
+test("the best line is the rarest thing the month did", () => {
+    const best = (input: Parameters<typeof month>[1]) => bestLine(month(ALICE, input), nameOf);
+    const won = { standings: [standing(1, ALICE)], final: true };
+    assert.equal(best({ entries: everyDay, ...won }), "Won the Collector's Cup.");
+    assert.equal(best({ entries: everyDay }), "31 days. 31 pieces. Every single one.");
     assert.equal(
-        wrappedHeadline(month(ALICE, { entries: [...everyDay, entry("E31", 1, [ALICE])] }))?.line,
-        "days. Every single one.",
+        best({ entries: [...everyDay, entry("E31", 1, [ALICE])] }),
+        "31 days. Every single one.",
         "with a second piece on a day, the count of pieces is another number",
     );
-    const five = everyDay.slice(0, 5);
-    assert.deepEqual(wrappedHeadline(month(ALICE, { entries: five, ...won })), {
-        figure: "1st",
-        line: "in the Collector's Cup",
-        saidBy: ["cup"],
-    });
+    const some = (n: number) => everyDay.slice(0, n);
     assert.equal(
-        wrappedHeadline(month(ALICE, { entries: five, ...won, final: false }))?.line,
-        "in the Collector's Cup so far",
+        best({ entries: some(9), ...won, final: false }),
+        "1st in the Collector's Cup so far.",
     );
-    assert.equal(wrappedHeadline(month(ALICE, { entries: five }))?.line, "days in a row");
-    assert.equal(
-        wrappedHeadline(month(ALICE, { entries: five.slice(0, 1) }))?.line,
-        "of 31 days stamped",
-    );
-    assert.equal(wrappedHeadline(month(ALICE, {})), null);
+    assert.equal(best({ entries: some(9) }), "9 days straight.");
+    assert.equal(best({ entries: some(6) }), "Made 6 pieces.");
 });
 
-test("facts say only what happened, in the singular when it happened once", () => {
-    const names = { favoriteName: "bob.tez", finalCountDate: "February 8, 2027" };
-    const m = month(ALICE, {
-        entries: [entry("M", 1, [ALICE]), entry("A", 1, [BOB])],
-        counted: [row(BOB, "M"), row(ALICE, "A")],
-        standings: [standing(1, BOB), standing(2, ALICE)],
-    });
-    const facts = Object.fromEntries(wrappedFacts(m, names).map((f) => [f.key, f]));
-    assert.deepEqual(Object.keys(facts), ["days", "made", "collected", "cup"]);
-    assert.equal(facts.made.value, "1 entry");
-    assert.equal(facts.made.detail, "1 piece collected by 1 wallet");
-    assert.equal(facts.collected.detail, "By 1 artist");
-    assert.equal(facts.cup.value, "2nd of 2");
-    assert.equal(facts.cup.detail, "Final count on February 8, 2027");
-    assert.deepEqual(wrappedFacts(month(ALICE, {}), names), []);
-});
-
-test("the pile holds every stamp inside its frame and never changes", () => {
-    const card = sampleStampCard();
-    const pile = stampPile(card, 540, 530);
-    assert.equal(pile, stampPile(card, 540, 530));
-    const placed = [...pile.matchAll(/<svg x="([\d.-]+)" y="([\d.-]+)" width="([\d.]+)" height/g)]
-        // A stamp's own drawings are placed too, in its 100 by 100 box.
-        .filter((m) => pile.slice(m.index - 40, m.index).includes("rotate("));
-    assert.equal(placed.length, card.madeCount + card.collectedCount);
-    for (const [, x, y, size] of placed) {
-        assert.ok(Number(x) >= 0 && Number(x) + Number(size) <= 540.1);
-        assert.ok(Number(y) >= 0 && Number(y) + Number(size) <= 530.1);
+test("a wall takes every still once, in order, in rows as even as they come", () => {
+    for (let n = 1; n <= 48; n++) {
+        const items = Array.from({ length: n }, (_, i) => i);
+        for (const aspect of [0.46, 1, 1.9]) {
+            const rows = wallRows(items, aspect);
+            assert.deepEqual(rows.flat(), items);
+            const sizes = rows.map((r) => r.length);
+            assert.ok(Math.min(...sizes) > 0 && Math.max(...sizes) - Math.min(...sizes) <= 1);
+        }
     }
-    assert.ok(!stampPile({ ...card, days: [] }, 540, 530).includes("<g"));
+    assert.deepEqual(wallRows([], 1), []);
+    assert.deepEqual(spread([1, 2, 3, 4, 5], 3), [1, 3, 5]);
+    assert.deepEqual(spread([1, 2], 3), [1, 2]);
 });
 
 console.log(`\n${passed} passed`);

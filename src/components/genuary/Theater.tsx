@@ -7,7 +7,6 @@ import {
     useEffect,
     useRef,
     useState,
-    type ComponentProps,
     type KeyboardEvent,
     type RefObject,
 } from "react";
@@ -23,52 +22,13 @@ import {
 } from "lucide-react";
 import { useFullscreen } from "@/components/useFullscreen";
 import type { TheaterEntry } from "@/lib/genuary-theater";
+import { Control, StageDialog, useWakeLock } from "./StageDialog";
 import { FOCUS } from "./style";
 import { TheaterScene } from "./TheaterScene";
 import { useTheater } from "./useTheater";
 
 /** How long the caption and controls stay up after a change or a movement. */
 const AWAKE_MS = 5_000;
-
-/** Keeps the screen on while the show runs, where the browser allows it. */
-function useWakeLock() {
-    useEffect(() => {
-        let lock: WakeLockSentinel | null = null;
-        let done = false;
-        async function hold() {
-            if (document.hidden || !("wakeLock" in navigator)) return;
-            try {
-                lock = await navigator.wakeLock.request("screen");
-                if (done) void lock.release();
-            } catch {
-                /* refused on low battery, and the show goes on */
-            }
-        }
-        void hold();
-        // The browser drops the lock whenever the tab is hidden.
-        const onVisibility = () => void hold();
-        document.addEventListener("visibilitychange", onVisibility);
-        return () => {
-            done = true;
-            document.removeEventListener("visibilitychange", onVisibility);
-            void lock?.release().catch(() => {});
-        };
-    }, []);
-}
-
-function Control({ label, children, ...props }: { label: string } & ComponentProps<"button">) {
-    return (
-        <button
-            type="button"
-            aria-label={label}
-            title={label}
-            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white aria-pressed:bg-white aria-pressed:text-black"
-            {...props}
-        >
-            {children}
-        </button>
-    );
-}
 
 function Stage({
     entries,
@@ -317,37 +277,14 @@ export function Theater({
                 </div>
             </div>
 
-            <DialogPrimitive.Portal>
-                {/* Holds the page still behind the show. */}
-                <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black" />
-                <DialogPrimitive.Content
-                    // A control holding focus keeps the controls up, so the stage takes it.
-                    onOpenAutoFocus={(e) => {
-                        e.preventDefault();
-                        stageRef.current?.focus();
-                    }}
-                    onCloseAutoFocus={(e) => {
-                        e.preventDefault();
-                        opener.current?.focus();
-                    }}
-                    // Escape leaves full screen first, and the theater on the next press.
-                    onEscapeKeyDown={(e) => {
-                        if (!document.fullscreenElement) return;
-                        e.preventDefault();
-                        void document.exitFullscreen().catch(() => {});
-                    }}
-                    className="fixed inset-0 z-50 bg-black focus:outline-none"
-                >
-                    <DialogPrimitive.Title className="sr-only">
-                        Genuary 2027 theater
-                    </DialogPrimitive.Title>
-                    <DialogPrimitive.Description className="sr-only">
-                        Every Genuary entry running live, one after another. The left and right
-                        arrows change the piece, the space bar holds it, and Escape leaves.
-                    </DialogPrimitive.Description>
-                    <Stage ref={stageRef} entries={entries} shuffled={mode === "shuffle"} />
-                </DialogPrimitive.Content>
-            </DialogPrimitive.Portal>
+            <StageDialog
+                title="Genuary 2027 theater"
+                description="Every Genuary entry running live, one after another. The left and right arrows change the piece, the space bar holds it, and Escape leaves."
+                stageRef={stageRef}
+                opener={opener}
+            >
+                <Stage ref={stageRef} entries={entries} shuffled={mode === "shuffle"} />
+            </StageDialog>
         </DialogPrimitive.Root>
     );
 }

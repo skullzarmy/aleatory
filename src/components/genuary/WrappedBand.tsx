@@ -1,9 +1,18 @@
 import Link from "next/link";
-import { stampPile } from "@/lib/genuary-wrapped";
-import { sampleStampCard } from "@/lib/genuary-stamps";
+import { spread } from "@/lib/genuary-wall";
+import { StillWall } from "./StillWall";
 
 /** The way into Wrapped from `/genuary`, once the event is over. */
-export function WrappedBand() {
+export function WrappedBand({
+    entries,
+}: {
+    /** The event's entries, whose covers make the wall. */
+    entries: readonly { readonly address: string; readonly coverUrl?: string }[];
+}) {
+    const wall = spread(
+        entries.flatMap((e) => (e.coverUrl ? [{ key: e.address, imageUrl: e.coverUrl }] : [])),
+        12,
+    );
     return (
         <section
             aria-labelledby="genuary-wrapped-heading"
@@ -18,8 +27,7 @@ export function WrappedBand() {
                         Your Genuary Wrapped is here
                     </h2>
                     <p className="text-sm leading-relaxed text-[#d5d9e2] sm:text-base">
-                        See your streaks, your favorite artist and where you finished in the
-                        Collector&apos;s Cup.
+                        See the art you made and collected, played back.
                     </p>
                     <Link
                         href="/genuary/wrapped"
@@ -28,11 +36,15 @@ export function WrappedBand() {
                         See my Wrapped
                     </Link>
                 </div>
-                <div
-                    aria-hidden
-                    className="[&>svg]:block [&>svg]:h-auto [&>svg]:w-full"
-                    dangerouslySetInnerHTML={{ __html: stampPile(sampleStampCard(), 760, 300) }}
-                />
+                {wall.length > 0 && (
+                    <div aria-hidden className="overflow-hidden rounded-xl">
+                        <StillWall
+                            pieces={wall}
+                            aspect={2}
+                            className="wrapped-drift aspect-[2/1]"
+                        />
+                    </div>
+                )}
             </div>
         </section>
     );

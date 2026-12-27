@@ -525,7 +525,7 @@ export default async function GenuaryPage({
                 {storeUnavailable && <EventStoreUnavailableNotice />}
                 <GenuaryClosingCard />
                 <Chapter>
-                    <WrappedBand />
+                    <WrappedBand entries={snapshot.entries} />
                     <StampCardBand opens={claimOpens} ended claiming={claimsAreOpen()} />
                 </Chapter>
                 <Chapter>

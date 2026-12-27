@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { StillWall } from "@/components/genuary/StillWall";
 import { WalletFinder } from "@/components/genuary/WalletFinder";
 import { BRAND } from "@/lib/config";
 import { getGenuaryClockState } from "@/lib/genuary";
 import { getCupWindowDates, isWrappedOpen } from "@/lib/genuary-cup-visibility";
-import { sampleStampCard } from "@/lib/genuary-stamps";
+import { theaterPlaylist } from "@/lib/genuary-playlist";
 import { getGenuaryNow, getGenuaryWindowStartIso } from "@/lib/genuary-store";
-import { stampPile } from "@/lib/genuary-wrapped";
+import { spread } from "@/lib/genuary-wall";
 
 export const dynamic = "force-dynamic";
 
-const DESCRIPTION = "Your whole Genuary in one picture, ready to share.";
+const DESCRIPTION = "Your whole Genuary, played back in the art you made and collected.";
 
 export const metadata: Metadata = {
     alternates: { canonical: "/genuary/wrapped" },
@@ -24,11 +25,16 @@ export const metadata: Metadata = {
     },
 };
 
-export default function GenuaryWrappedPage() {
+export default async function GenuaryWrappedPage() {
     const open = isWrappedOpen();
     const windowStartIso = getGenuaryWindowStartIso();
     const opens = getCupWindowDates(windowStartIso).windowEndDate;
     const live = getGenuaryClockState(getGenuaryNow().getTime(), windowStartIso).phase === "live";
+    const entries = await theaterPlaylist().catch(() => []);
+    const wall = spread(
+        entries.flatMap((e) => (e.coverUrl ? [{ key: e.address, imageUrl: e.coverUrl }] : [])),
+        24,
+    );
     return (
         <div className="mx-auto max-w-6xl space-y-12 px-4 py-10 sm:py-14">
             <div className="grid gap-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-end lg:gap-12">
@@ -40,8 +46,8 @@ export default function GenuaryWrappedPage() {
                         Genuary Wrapped
                     </h1>
                     <p className="text-base leading-relaxed text-foreground sm:text-lg">
-                        Your streaks. Your favorite artist. Your Collector&apos;s Cup finish. Your
-                        whole January, in one picture made to share.
+                        Your first piece. Your favorite artist. Your biggest fan. Your whole
+                        January, played back.
                     </p>
                 </header>
                 {open ? (
@@ -70,11 +76,23 @@ export default function GenuaryWrappedPage() {
                     </div>
                 )}
             </div>
-            <div
-                aria-hidden
-                className="overflow-hidden rounded-3xl border border-white/20 bg-[#15171b] p-4 sm:p-8 [&>svg]:block [&>svg]:h-auto [&>svg]:w-full"
-                dangerouslySetInnerHTML={{ __html: stampPile(sampleStampCard(), 1040, 420) }}
-            />
+            {wall.length > 0 && (
+                <div
+                    aria-hidden
+                    className="overflow-hidden rounded-3xl border border-white/20 bg-black"
+                >
+                    <StillWall
+                        pieces={wall}
+                        aspect={0.8}
+                        className="wrapped-drift aspect-[4/5] sm:hidden"
+                    />
+                    <StillWall
+                        pieces={wall}
+                        aspect={2.4}
+                        className="wrapped-drift hidden aspect-[12/5] sm:flex"
+                    />
+                </div>
+            )}
         </div>
     );
 }

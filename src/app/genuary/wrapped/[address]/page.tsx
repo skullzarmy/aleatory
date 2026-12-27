@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowRight, Download } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { Avatar } from "@/components/account/Avatar";
 import { ByViewer } from "@/components/genuary/ByViewer";
 import { CupAddressDisplay } from "@/components/genuary/CupAddressDisplay";
 import { OwnPageLink } from "@/components/genuary/OwnPageLink";
+import { PieceLink } from "@/components/genuary/PieceLink";
 import { FOCUS } from "@/components/genuary/style";
-import { WrappedPoster } from "@/components/genuary/WrappedPoster";
+import { WrappedOpening } from "@/components/genuary/WrappedOpening";
+import { WrappedShare } from "@/components/genuary/WrappedShare";
 import { LastGood } from "@/components/LastGood";
 import { ReadFailed } from "@/components/ReadFailed";
-import { ShareButtons } from "@/components/ShareButtons";
-import { BRAND, siteUrl } from "@/lib/config";
+import { siteUrl } from "@/lib/config";
 import { isWrappedOpen } from "@/lib/genuary-cup-visibility";
 import { readWrapped } from "@/lib/genuary-wrapped-read";
 import { resolveName } from "@/lib/identity";
@@ -27,7 +28,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
     if (!isAddress(address)) return { title: "Wrapped not found" };
     const label = (await resolveName(address).catch(() => null)) ?? shortAddress(address);
     const title = `${label}'s Genuary Wrapped`;
-    const description = `See ${label}'s whole Genuary 2027 on ${BRAND.name} in one picture.`;
+    const description = `${label}'s whole Genuary, played back in the art they made and collected.`;
     return {
         title,
         description,
@@ -48,33 +49,32 @@ export default async function WrappedPage({ params }: { params: Params }) {
     if (!isWrappedOpen()) redirect(`/genuary/stamps/${address}`);
     const story = await readWrapped(address).catch(() => null);
     if (!story) return <ReadFailed />;
-    const { name, label, headline, facts, month, degraded } = story;
+    const { name, best, scenes, degraded } = story;
 
     return (
         <LastGood>
             <div className="mx-auto max-w-6xl space-y-8 px-4 py-10 sm:space-y-10 sm:py-12">
-                <header className="space-y-3">
-                    <p className="font-mono text-xs font-semibold uppercase tracking-widest text-genuary">
-                        Genuary 2027 · Wrapped
-                    </p>
+                {best ? (
+                    <WrappedOpening story={story} />
+                ) : (
                     <h1 className="break-words text-2xl font-bold tracking-tight text-foreground sm:text-4xl">
-                        {label}&apos;s Genuary Wrapped
+                        {story.label}&apos;s Genuary Wrapped
                     </h1>
-                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                        <CupAddressDisplay
-                            address={address}
-                            name={name}
-                            linkTarget="wallet"
-                            withAvatar
-                        />
-                        <OwnPageLink
-                            shown={address}
-                            path="/genuary/wrapped"
-                            own="See my Wrapped"
-                            start="Find my Wrapped"
-                        />
-                    </div>
-                </header>
+                )}
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <CupAddressDisplay
+                        address={address}
+                        name={name}
+                        linkTarget="wallet"
+                        withAvatar
+                    />
+                    <OwnPageLink
+                        shown={address}
+                        path="/genuary/wrapped"
+                        own="See my Wrapped"
+                        start="Find my Wrapped"
+                    />
+                </div>
 
                 {degraded && (
                     <p role="status" className="text-sm text-muted-foreground">
@@ -82,96 +82,60 @@ export default async function WrappedPage({ params }: { params: Params }) {
                     </p>
                 )}
 
-                {headline ? (
-                    <>
-                        <WrappedPoster story={story} />
+                {best ? (
+                    <div className="grid gap-10 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-12">
                         <section aria-labelledby="wrapped-facts-heading">
                             <h2 id="wrapped-facts-heading" className="sr-only">
-                                The month in numbers
+                                The month in a list
                             </h2>
-                            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                                {facts.map((fact) => (
+                            <ul className="divide-y divide-border">
+                                {scenes.map((scene) => (
                                     <li
-                                        key={fact.key}
-                                        className="flex min-w-0 items-center gap-4 rounded-2xl border border-border bg-card-background p-5"
+                                        key={scene.kind}
+                                        className="flex items-center gap-4 py-4 first:pt-0"
                                     >
-                                        {fact.key === "favorite" && month.favorite && (
+                                        {scene.about && (
                                             <Avatar
-                                                address={month.favorite.artist}
+                                                address={scene.about.wallet}
                                                 size={48}
-                                                fallback={fact.value}
+                                                fallback={scene.about.name}
                                             />
                                         )}
                                         <div className="min-w-0">
-                                            <h3 className="text-sm font-semibold text-genuary">
-                                                {fact.label}
-                                            </h3>
-                                            <p className="mt-1 break-words text-2xl font-bold tracking-tight text-foreground">
-                                                {fact.key === "favorite" && month.favorite ? (
-                                                    <Link
-                                                        href={`/wallet/${month.favorite.artist}`}
-                                                        className={`rounded underline decoration-genuary/60 underline-offset-4 hover:text-genuary ${FOCUS}`}
-                                                    >
-                                                        {fact.value}
-                                                    </Link>
-                                                ) : (
-                                                    fact.value
-                                                )}
+                                            <p className="break-words text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+                                                <ByViewer wallet={address} {...scene.line} />
                                             </p>
-                                            <p className="mt-1 text-sm text-muted-foreground">
-                                                {fact.ownDetail ? (
-                                                    <ByViewer
-                                                        wallet={address}
-                                                        own={fact.ownDetail}
-                                                        others={fact.detail}
-                                                    />
+                                            <p className="mt-1 break-words text-sm text-muted-foreground">
+                                                {scene.kind === "first" ? (
+                                                    <PieceLink piece={scene.pieces[0]} />
                                                 ) : (
-                                                    fact.detail
+                                                    <ByViewer wallet={address} {...scene.small} />
                                                 )}
                                             </p>
                                         </div>
+                                        {scene.about && (
+                                            <Link
+                                                href={`/wallet/${scene.about.wallet}`}
+                                                aria-label={scene.about.name}
+                                                className={`ml-auto inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-genuary hover:opacity-80 ${FOCUS}`}
+                                            >
+                                                <ArrowRight className="h-5 w-5" aria-hidden />
+                                            </Link>
+                                        )}
                                     </li>
                                 ))}
                             </ul>
                         </section>
-                        <section
-                            aria-labelledby="wrapped-share-heading"
-                            className="max-w-xl space-y-3"
-                        >
+                        <section aria-labelledby="wrapped-share-heading" className="space-y-3">
                             <h2
                                 id="wrapped-share-heading"
                                 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
                             >
                                 Show it off
                             </h2>
-                            <ShareButtons
-                                url={`${siteUrl()}/genuary/wrapped/${address}`}
-                                text={`${label}'s Genuary Wrapped: ${headline.figure} ${headline.line}`}
-                                hashtags={["#genuary", "#genuary2027"]}
-                            />
-                            <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
-                                <a
-                                    href={`/genuary/wrapped/${address}/opengraph-image`}
-                                    download="genuary-2027-wrapped.png"
-                                    className={`inline-flex min-h-[44px] items-center gap-2 rounded text-sm font-semibold text-genuary underline underline-offset-4 hover:opacity-80 ${FOCUS}`}
-                                >
-                                    <Download className="h-4 w-4" aria-hidden />
-                                    Save image
-                                </a>
-                                <Link
-                                    href={`/genuary/stamps/${address}`}
-                                    className={`inline-flex min-h-[44px] items-center gap-2 rounded text-sm font-semibold text-genuary underline underline-offset-4 hover:opacity-80 ${FOCUS}`}
-                                >
-                                    <ByViewer
-                                        wallet={address}
-                                        own="See my stamp card"
-                                        others="See the stamp card"
-                                    />
-                                    <ArrowRight className="h-4 w-4" aria-hidden />
-                                </Link>
-                            </div>
+                            <WrappedShare story={story} />
                         </section>
-                    </>
+                    </div>
                 ) : (
                     <div className="rounded-2xl border border-dashed border-border bg-card-background p-8 text-center">
                         <p className="text-lg font-semibold text-foreground">No Genuary here yet</p>

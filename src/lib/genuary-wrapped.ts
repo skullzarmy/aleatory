@@ -1,250 +1,327 @@
 /**
- * Genuary Wrapped: one wallet's month, summed up once the event is over. It
- * reads what the event already keeps, the stamp card and the Collector's Cup
- * count, and saves nothing of its own.
+ * Genuary Wrapped: one wallet's month, told in the art it made and collected.
+ * It reads what the event already keeps, the entries, the stamp card's days and
+ * the Collector's Cup count, and saves nothing of its own.
  */
 import { GENUARY_DAYS } from "./genuary";
 import type { CupCountResult } from "./genuary-cup-core.mjs";
-import { ordinal } from "./genuary-cup-copy";
-import { hashSeed } from "./genuary-art";
-import { renderStamp, tiltOf } from "./genuary-stamp-art";
-import { earnedStamps, type EarnedStamp, type StampCard, type StampEntry } from "./genuary-stamps";
-import { computeParticipation } from "./genuary-streaks";
+import { CUP_PRIZE, ordinal } from "./genuary-cup-copy";
+import type { StampCard, StampEntry } from "./genuary-stamps";
+import { spread } from "./genuary-wall";
 import { plural } from "./utils";
+
+export type WrappedEntry = StampEntry & { readonly coverUrl?: string };
+
+/** Something the wallet made, or a piece it or somebody else collected. */
+export interface WrappedPiece {
+    readonly key: string;
+    readonly generator: string;
+    /** Null for an entry itself, which every run draws anew. */
+    readonly tokenId: string | null;
+    readonly name: string;
+    /** Wallets, in credit order. */
+    readonly creators: readonly string[];
+    readonly day: number;
+    readonly coverUrl: string | null;
+}
 
 export interface Wrapped {
     readonly wallet: string;
-    readonly card: StampCard;
-    /** Most days in a row with something made, or collected on the day itself. */
-    readonly streak: number;
-    /** Entries published, and what other wallets collected from them. */
     readonly made: {
-        readonly entries: number;
+        readonly entries: readonly WrappedPiece[];
+        /** What other wallets collected from them. */
         readonly pieces: number;
         readonly collectors: number;
     };
-    readonly collected: { readonly pieces: number; readonly artists: number };
+    readonly collected: { readonly pieces: readonly WrappedPiece[]; readonly artists: number };
+    /** Everything above in the order it happened. */
+    readonly art: readonly WrappedPiece[];
+    /** Whoever collected most from this wallet. Null below two pieces. */
+    readonly fan: { readonly wallet: string; readonly pieces: readonly WrappedPiece[] } | null;
     /** The artist this wallet collected most from. Null below two pieces. */
-    readonly favorite: { readonly artist: string; readonly pieces: number } | null;
-    readonly cup: { readonly rank: number; readonly of: number; readonly final: boolean } | null;
+    readonly favorite: { readonly artist: string; readonly pieces: readonly WrappedPiece[] } | null;
+    /** Most days in a row with something made, or collected on the day itself. */
+    readonly streak: {
+        readonly days: number;
+        readonly from: number;
+        readonly pieces: readonly WrappedPiece[];
+    };
+    /** Something made on every day of the month. */
+    readonly everyDay: boolean;
+    readonly cup: {
+        readonly rank: number;
+        readonly of: number;
+        readonly final: boolean;
+        readonly won: boolean;
+    } | null;
+}
+
+/** The one with the most pieces, and at least two. A tie goes to whoever came first. */
+function most(by: ReadonlyMap<string, ReadonlyMap<string, WrappedPiece>>) {
+    let top: { wallet: string; pieces: WrappedPiece[] } | null = null;
+    for (const [wallet, pieces] of by) {
+        if (pieces.size > Math.max(1, top?.pieces.length ?? 0)) {
+            top = { wallet, pieces: [...pieces.values()] };
+        }
+    }
+    return top;
 }
 
 export function wrapped(input: {
     readonly card: StampCard;
-    readonly windowStartIso: string;
-    readonly entries: readonly StampEntry[];
+    readonly entries: readonly WrappedEntry[];
     readonly count: Pick<CupCountResult, "counted" | "excluded" | "standings">;
     readonly countIsFinal: boolean;
+    /** Who the prize goes to, once the count is final. */
+    readonly winner: string | null;
 }): Wrapped {
-    const { card, count, windowStartIso } = input;
+    const { card, count } = input;
     const { wallet } = card;
-    const creatorsOf = new Map(input.entries.map((e) => [e.address, e.creators]));
+    const entryOf = new Map(input.entries.map((e) => [e.address, e]));
+    const pieceOf = (e: WrappedEntry, tokenId: string | null): WrappedPiece => ({
+        key: tokenId === null ? e.address : `${e.address}:${tokenId}`,
+        generator: e.address,
+        tokenId,
+        name: tokenId === null ? e.name : `${e.name} #${Number(tokenId) + 1}`,
+        creators: e.creators,
+        day: e.day,
+        coverUrl: e.coverUrl ?? null,
+    });
 
-    const mine = new Set<string>();
+    const mine = new Map<string, { piece: WrappedPiece; at: number }>();
     const fromMe = new Set<string>();
-    const myCollectors = new Set<string>();
-    const byArtist = new Map<string, Set<string>>();
+    const byCollector = new Map<string, Map<string, WrappedPiece>>();
+    const byArtist = new Map<string, Map<string, WrappedPiece>>();
+    const add = (
+        to: Map<string, Map<string, WrappedPiece>>,
+        whose: string,
+        piece: WrappedPiece,
+    ) => {
+        to.set(whose, (to.get(whose) ?? new Map<string, WrappedPiece>()).set(piece.key, piece));
+    };
     // A wallet the Cup leaves out still collected its month.
-    const collects = [...count.counted, ...count.excluded.filter((r) => r.code === "ineligible")];
+    const collects = [
+        ...count.counted,
+        ...count.excluded.filter((r) => r.code === "ineligible"),
+    ].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp) || a.opId - b.opId);
     for (const row of collects) {
-        const creators = creatorsOf.get(row.generator);
-        if (!creators || creators.includes(row.wallet)) continue;
-        const piece = `${row.generator}:${row.tokenId}`;
-        if (creators.includes(wallet)) {
-            fromMe.add(piece);
-            myCollectors.add(row.wallet);
+        const entry = entryOf.get(row.generator);
+        if (!entry || entry.creators.includes(row.wallet)) continue;
+        const piece = pieceOf(entry, row.tokenId);
+        if (entry.creators.includes(wallet)) {
+            fromMe.add(piece.key);
+            add(byCollector, row.wallet, piece);
         }
-        if (row.wallet !== wallet) continue;
-        mine.add(piece);
-        for (const artist of creators) {
-            byArtist.set(artist, (byArtist.get(artist) ?? new Set()).add(piece));
-        }
+        if (row.wallet !== wallet || mine.has(piece.key)) continue;
+        mine.set(piece.key, { piece, at: Date.parse(row.timestamp) });
+        for (const artist of entry.creators) add(byArtist, artist, piece);
     }
 
-    // A tie goes to the artist collected first, which is the order rows arrive in.
-    let favorite: Wrapped["favorite"] = null;
-    for (const [artist, pieces] of byArtist) {
-        if (pieces.size > Math.max(1, favorite?.pieces ?? 0)) {
-            favorite = { artist, pieces: pieces.size };
-        }
-    }
+    const entries = input.entries
+        .filter((e) => e.creators.includes(wallet))
+        .map((e) => ({ piece: pieceOf(e, null), at: Date.parse(e.sealedAt) }))
+        .sort((a, b) => a.at - b.at);
+    const art = [...entries, ...mine.values()].sort((a, b) => a.at - b.at).map((x) => x.piece);
 
-    const showedUp = card.days.filter((d) => d.made || d.collected?.gold).map((d) => d.day);
+    const shown = card.days.filter((d) => d.made || d.collected?.gold);
+    let run: typeof shown = [];
+    let longest: typeof shown = [];
+    for (const day of shown) {
+        run = run.at(-1)?.day === day.day - 1 ? [...run, day] : [day];
+        if (run.length > longest.length) longest = run;
+    }
+    const streakPieces = longest.flatMap(({ made, collected }) => {
+        const entry = entryOf.get(made?.generator ?? collected?.generator ?? "");
+        return entry ? [pieceOf(entry, made?.generator ? null : (collected?.tokenId ?? null))] : [];
+    });
+
+    const favorite = most(byArtist);
     const standing = count.standings.find((s) => s.wallet === wallet);
+    const won = input.countIsFinal && input.winner === wallet;
     return {
         wallet,
-        card,
-        streak: computeParticipation(wallet, showedUp, Date.parse(windowStartIso), windowStartIso)
-            .longestStreak,
         made: {
-            entries: input.entries.filter((e) => e.creators.includes(wallet)).length,
+            entries: entries.map((e) => e.piece),
             pieces: fromMe.size,
-            collectors: myCollectors.size,
+            collectors: byCollector.size,
         },
-        collected: { pieces: mine.size, artists: byArtist.size },
-        favorite,
-        cup: standing
-            ? { rank: standing.rank, of: count.standings.length, final: input.countIsFinal }
-            : null,
+        collected: { pieces: [...mine.values()].map((x) => x.piece), artists: byArtist.size },
+        art,
+        fan: most(byCollector),
+        favorite: favorite && { artist: favorite.wallet, pieces: favorite.pieces },
+        streak: { days: longest.length, from: longest[0]?.day ?? 0, pieces: streakPieces },
+        everyDay: card.madeCount === GENUARY_DAYS,
+        // A first place that was given up belongs to the next in line.
+        cup:
+            standing && (won || !input.countIsFinal || standing.rank > 1)
+                ? {
+                      rank: standing.rank,
+                      of: count.standings.length,
+                      final: input.countIsFinal,
+                      won,
+                  }
+                : null,
     };
 }
 
-export type WrappedFactKey = "days" | "streak" | "made" | "collected" | "favorite" | "cup";
-
-/** The one line a month comes down to. */
-export interface WrappedHeadline {
-    readonly figure: string;
-    readonly line: string;
-    /** Facts the line already gives, which a picture need not repeat. */
-    readonly saidBy: readonly WrappedFactKey[];
+/** A line as its owner reads it, and as everybody else does. */
+export interface Said {
+    readonly own: string;
+    readonly others: string;
 }
 
-/** Null for a wallet that sat the event out. */
-export function wrappedHeadline({ card, cup, made, streak }: Wrapped): WrappedHeadline | null {
-    if (card.madeCount === GENUARY_DAYS) {
-        return {
-            figure: `${GENUARY_DAYS}`,
-            line: `days.${made.entries === GENUARY_DAYS ? ` ${GENUARY_DAYS} pieces.` : ""} Every single one.`,
-            saidBy: ["days", "streak", "made"],
-        };
-    }
-    if (cup && cup.rank <= 3) {
-        return {
-            figure: ordinal(cup.rank),
-            line: `in the Collector's Cup${cup.final ? "" : " so far"}`,
-            saidBy: ["cup"],
-        };
-    }
-    if (streak >= 5) return { figure: `${streak}`, line: "days in a row", saidBy: ["streak"] };
-    if (card.stampedDays > 0) {
-        return {
-            figure: `${card.stampedDays}`,
-            line: `of ${GENUARY_DAYS} days stamped`,
-            saidBy: ["days"],
-        };
-    }
-    return null;
+export type WrappedSceneKind = "first" | "made" | "fan" | "collected" | "artist" | "streak" | "cup";
+
+/** One screen of the story: a line, a smaller one, and the art behind them. */
+export interface WrappedScene {
+    readonly kind: WrappedSceneKind;
+    readonly line: Said;
+    readonly small: Said;
+    readonly pieces: readonly WrappedPiece[];
+    /** The wallet the line is about, when it is somebody else. */
+    readonly about: { readonly wallet: string; readonly name: string } | null;
 }
 
-export interface WrappedFact {
-    readonly key: WrappedFactKey;
-    readonly label: string;
-    readonly value: string;
-    readonly detail: string;
-    /** The detail as the wallet's own page says it to its owner. */
-    readonly ownDetail?: string;
-}
+const same = (line: string): Said => ({ own: line, others: line });
+const EVERY_DAY = `${GENUARY_DAYS} days. ${GENUARY_DAYS} pieces. Every single one.`;
 
-/** Every fact worth its tile, in the order the page and the picture give them. */
-export function wrappedFacts(
+/** Live pieces one screen plays, and stills one wall holds. */
+const PLAYED = 3;
+export const WALL_MOST = 48;
+
+/** Every screen that is true of this month and worth its place, in order. */
+export function wrappedScenes(
     w: Wrapped,
-    { favoriteName, finalCountDate }: { favoriteName: string | null; finalCountDate: string },
-): WrappedFact[] {
-    const { card, made, collected, favorite, cup, streak } = w;
-    const facts: WrappedFact[] = [];
-    if (card.stampedDays > 0) {
-        facts.push({
-            key: "days",
-            label: "Stamp card",
-            value: `${card.stampedDays} of ${GENUARY_DAYS} days`,
-            detail: `${card.madeCount} made, ${card.collectedCount} collected, ${card.goldCount} gold`,
-        });
-    }
-    if (streak >= 2) {
-        facts.push({
-            key: "streak",
-            label: "Longest streak",
-            value: `${streak} days`,
-            detail: "Showing up day after day",
-        });
-    }
-    if (made.entries > 0) {
-        facts.push({
-            key: "made",
-            label: "Made",
-            value: plural(made.entries, "entry", "entries"),
-            detail:
+    {
+        label,
+        nameOf,
+        finalCountDate,
+    }: { label: string; nameOf: (wallet: string) => string; finalCountDate: string },
+): WrappedScene[] {
+    const { made, collected, fan, favorite, streak, cup, art } = w;
+    const scenes: WrappedScene[] = [];
+    const add = (scene: Omit<WrappedScene, "about">, about?: string) =>
+        scenes.push({ ...scene, about: about ? { wallet: about, name: nameOf(about) } : null });
+
+    if (art.length === 0) return [];
+    const [first] = art;
+    const by = first.tokenId === null ? "" : ` by ${first.creators.map(nameOf).join(" and ")}`;
+    add({
+        kind: "first",
+        line: same("It started here."),
+        small: same(`${first.name}${by}, Day ${first.day}`),
+        pieces: [first],
+    });
+
+    const n = made.entries.length;
+    if (n > 0) {
+        add({
+            kind: "made",
+            line:
+                w.everyDay && n === GENUARY_DAYS
+                    ? same(EVERY_DAY)
+                    : n === 1
+                      ? { own: "You made this.", others: `${label} made this.` }
+                      : { own: `You made ${n} pieces.`, others: `${label} made ${n} pieces.` },
+            small: same(
                 made.pieces > 0
-                    ? `${plural(made.pieces, "piece")} collected by ${plural(made.collectors, "wallet")}`
-                    : "On Tezos forever",
+                    ? `${made.pieces} collected by ${plural(made.collectors, "wallet")}`
+                    : "On Tezos forever.",
+            ),
+            // From the latest back, since the story has just shown where it began.
+            pieces: spread([...made.entries].reverse(), PLAYED),
         });
     }
-    if (collected.pieces > 0) {
-        facts.push({
-            key: "collected",
-            label: "Collected",
-            value: plural(collected.pieces, "piece"),
-            detail: `By ${plural(collected.artists, "artist")}`,
+    if (fan) {
+        const name = nameOf(fan.wallet);
+        add(
+            {
+                kind: "fan",
+                line: {
+                    own: `${name} is your biggest fan.`,
+                    others: `${name} is ${label}'s biggest fan.`,
+                },
+                small: {
+                    own: `${fan.pieces.length} of your pieces`,
+                    others: `${fan.pieces.length} pieces collected`,
+                },
+                pieces: spread(fan.pieces, 2),
+            },
+            fan.wallet,
+        );
+    }
+    const c = collected.pieces.length;
+    if (c >= 2) {
+        add({
+            kind: "collected",
+            line: { own: `You collected ${c} pieces.`, others: `${label} collected ${c} pieces.` },
+            small: same(`By ${plural(collected.artists, "artist")}`),
+            pieces: spread(collected.pieces, WALL_MOST),
         });
     }
-    if (favorite && favoriteName) {
-        facts.push({
-            key: "favorite",
-            label: "Favorite artist",
-            value: favoriteName,
-            detail: `${plural(favorite.pieces, "piece")} collected`,
-            ownDetail: `You collected ${favorite.pieces} of their pieces`,
+    if (favorite) {
+        const name = nameOf(favorite.artist);
+        add(
+            {
+                kind: "artist",
+                line: {
+                    own: `You couldn't get enough of ${name}.`,
+                    others: `${label} couldn't get enough of ${name}.`,
+                },
+                small: same(`${favorite.pieces.length} pieces collected`),
+                pieces: spread([...favorite.pieces].reverse(), PLAYED),
+            },
+            favorite.artist,
+        );
+    }
+    if (streak.days >= 3 && streak.pieces.length > 0) {
+        add({
+            kind: "streak",
+            line: same(`${streak.days} days straight.`),
+            small: same(`Day ${streak.from} to Day ${streak.from + streak.days - 1}`),
+            pieces: streak.pieces,
         });
     }
     if (cup) {
-        facts.push({
-            key: "cup",
-            label: "Collector's Cup",
-            value: `${ordinal(cup.rank)} of ${cup.of}`,
-            detail: cup.final ? "Final count" : `Final count on ${finalCountDate}`,
+        add({
+            kind: "cup",
+            line: cup.won
+                ? {
+                      own: "You won the Collector's Cup.",
+                      others: `${label} won the Collector's Cup.`,
+                  }
+                : same(`${ordinal(cup.rank)} in the Collector's Cup.`),
+            small: same(
+                cup.won
+                    ? `${CUP_PRIZE} XTZ. Winner take all.`
+                    : `Out of ${plural(cup.of, "collector")}${
+                          cup.final ? "" : `. Final count on ${finalCountDate}`
+                      }`,
+            ),
+            pieces: spread(collected.pieces.length > 0 ? collected.pieces : art, 24),
         });
     }
-    return facts;
+    return scenes;
 }
 
-/**
- * All of a card's stamps thrown on the table, as one SVG: overlapping, each a
- * little off straight, gold on top. Seeds decide the scatter, so a wallet's
- * picture is the same everywhere it is drawn.
- */
-export function stampPile(card: StampCard, width: number, height: number): string {
-    const stamps = earnedStamps(card);
-    const open = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`;
-    if (stamps.length === 0) return `${open}</svg>`;
-
-    // The grid that leaves each stamp the most room.
-    const roomIn = (c: number) => Math.min(width / c, height / Math.ceil(stamps.length / c));
-    let columns = 1;
-    for (let c = 2; c <= stamps.length; c++) if (roomIn(c) > roomIn(columns)) columns = c;
-    const cell = { w: width / columns, h: height / Math.ceil(stamps.length / columns) };
-    const room = roomIn(columns);
-    // A big pile overlaps freely; in a small one every day and star can be read.
-    const crowd = Math.min(1, stamps.length / 20);
-    const placed = stamps.map((stamp, i) => {
-        const row = Math.floor(i / columns);
-        // A short last row is centered under the ones above it.
-        const inRow = Math.min(columns, stamps.length - row * columns);
-        const nudge = (salt: string) =>
-            ((hashSeed(`${salt}:${stamp.kind}:${stamp.seed}`) % 1000) / 1000 - 0.5) *
-            room *
-            (0.05 + 0.11 * crowd);
-        const size = room * (stamp.kind === "made" ? 0.92 : 0.94 + 0.16 * crowd);
-        return {
-            stamp,
-            size,
-            x: (width - inRow * cell.w) / 2 + ((i % columns) + 0.5) * cell.w + nudge("x"),
-            y: (row + 0.5) * cell.h + nudge("y"),
-        };
-    });
-    const layer = ({ gold, kind }: EarnedStamp) => (gold ? 2 : kind === "made" ? 1 : 0);
-    placed.sort((a, b) => layer(a.stamp) - layer(b.stamp));
-
-    const r = (n: number) => Math.round(n * 10) / 10;
-    const drawn = placed.map(({ stamp, size, x, y }) => {
-        // Kept inside the picture at any tilt, whose corners reach furthest.
-        const reach = size * 0.57;
-        const cx = Math.min(Math.max(x, reach), width - reach);
-        const cy = Math.min(Math.max(y, reach), height - reach);
-        const art = renderStamp(stamp).replace(
-            "<svg ",
-            `<svg x="${r(cx - size / 2)}" y="${r(cy - size / 2)}" width="${r(size)}" height="${r(size)}" `,
-        );
-        return `<g transform="rotate(${tiltOf(stamp.seed, 9)} ${r(cx)} ${r(cy)})">${art}</g>`;
-    });
-    return `${open}${drawn.join("")}</svg>`;
+/** The one line a month comes down to. Null for a wallet with no art in it. */
+export function bestLine(w: Wrapped, nameOf: (wallet: string) => string): string | null {
+    const { cup, made, collected, favorite, streak } = w;
+    if (w.art.length === 0) return null;
+    const entries = made.entries.length;
+    const pieces = collected.pieces.length;
+    if (cup?.won) return "Won the Collector's Cup.";
+    if (w.everyDay) {
+        return entries === GENUARY_DAYS ? EVERY_DAY : `${GENUARY_DAYS} days. Every single one.`;
+    }
+    if (cup && cup.rank <= 3) {
+        return `${ordinal(cup.rank)} in the Collector's Cup${cup.final ? "" : " so far"}.`;
+    }
+    if (streak.days >= 7) return `${streak.days} days straight.`;
+    if (entries >= 5) return `Made ${entries} pieces.`;
+    if (pieces >= 5) return `Collected ${pieces} pieces.`;
+    if (favorite) return `Couldn't get enough of ${nameOf(favorite.artist)}.`;
+    return entries > 0
+        ? `Made ${plural(entries, "piece")}.`
+        : `Collected ${plural(pieces, "piece")}.`;
 }
