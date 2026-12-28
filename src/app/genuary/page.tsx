@@ -414,7 +414,7 @@ export default async function GenuaryPage({
                         ) : (
                             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                                 <p className="text-sm text-foreground">
-                                    No entries this day. Its draw prize rolled into{" "}
+                                    No eligible entrants this day. Its draw prize rolled into{" "}
                                     {selectedDay < GENUARY_DAYS
                                         ? `Day ${selectedDay + 1}.`
                                         : "the grand prize."}
