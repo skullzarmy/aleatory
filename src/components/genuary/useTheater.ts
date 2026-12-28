@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLive } from "@/components/LiveRefresh";
+import { isBlankOrSolidBlack } from "@/lib/checks";
 import { fetchGenerator } from "@/lib/generator";
 import { nextEntry, type TheaterEntry } from "@/lib/genuary-theater";
 import { randomValues } from "@/lib/params";
@@ -123,6 +124,13 @@ export function useTheater(initial: readonly TheaterEntry[], startShuffled: bool
         [go],
     );
 
+    const onPicture = useCallback((scene: Scene, picture: string) => {
+        void isBlankOrSolidBlack(picture).then((blank) => {
+            if (blank) return;
+            setScenes((s) => s.map((x) => (x.key === scene.key ? { ...x, picture } : x)));
+        });
+    }, []);
+
     // The curtain goes up once, and nothing in flight outlives the theater.
     useEffect(() => {
         void go(1);
@@ -190,5 +198,6 @@ export function useTheater(initial: readonly TheaterEntry[], startShuffled: bool
         toggleShuffle: useCallback(() => setShuffle((s) => !s), []),
         onShown,
         onFailed,
+        onPicture,
     };
 }
