@@ -95,7 +95,7 @@ function Stage({
                             <img
                                 src={src}
                                 alt=""
-                                className="h-full w-full scale-110 object-cover blur-2xl"
+                                className="h-full w-full scale-125 object-cover blur-2xl"
                             />
                         )}
                     </div>
