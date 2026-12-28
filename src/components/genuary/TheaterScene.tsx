@@ -17,6 +17,8 @@ export interface Draw {
 
 export interface Scene extends Draw {
     readonly entry: TheaterEntry;
+    /** This draw as an image, once it has one to give. */
+    readonly picture?: string;
 }
 
 /** Longest a piece may take to say it has drawn before the curtain goes up anyway. */
@@ -35,6 +37,7 @@ export function TheaterScene<T extends Draw>({
     overStill = false,
     onShown,
     onFailed,
+    onPicture,
 }: {
     scene: T;
     visible: boolean;
@@ -42,6 +45,7 @@ export function TheaterScene<T extends Draw>({
     overStill?: boolean;
     onShown: (scene: T) => void;
     onFailed: (scene: T) => void;
+    onPicture?: (scene: T, picture: string) => void;
 }) {
     const { deps, ready, error } = useDeps(scene.code);
     const [drawn, setDrawn] = useState(false);
@@ -89,7 +93,12 @@ export function TheaterScene<T extends Draw>({
                     liveClock
                     maxDpr={scene.maxDpr}
                     decorative
-                    onReady={() => setDrawn(true)}
+                    wantImage={onPicture !== undefined}
+                    onReady={({ image }) => {
+                        setDrawn(true);
+                        // The piece writes this message, so nothing but pixels gets through.
+                        if (image?.startsWith("data:image/png;base64,")) onPicture?.(scene, image);
+                    }}
                     onError={() => {
                         threw.current = true;
                     }}

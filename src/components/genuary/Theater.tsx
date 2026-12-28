@@ -23,7 +23,7 @@ import {
 import { useFullscreen } from "@/components/useFullscreen";
 import type { TheaterEntry } from "@/lib/genuary-theater";
 import { Control, StageDialog, useWakeLock } from "./StageDialog";
-import { FOCUS } from "./style";
+import { FOCUS, SCRIM } from "./style";
 import { TheaterScene } from "./TheaterScene";
 import { useTheater } from "./useTheater";
 
@@ -79,15 +79,28 @@ function Stage({
             onKeyDown={onKeyDown}
             className={`relative outline-none h-full w-full overflow-hidden bg-black ${up ? "" : "cursor-none"}`}
         >
-            {shown?.entry.coverUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                    key={shown.entry.address}
-                    src={shown.entry.coverUrl}
-                    alt=""
-                    className="absolute inset-0 h-full w-full scale-110 object-cover opacity-30 blur-2xl"
-                />
-            )}
+            {/* The version on stage, blurred. The cover shows another one, so it only fills in. */}
+            {show.scenes.map((scene) => {
+                const src = scene.picture ?? scene.entry.coverUrl;
+                return (
+                    <div
+                        key={scene.key}
+                        aria-hidden
+                        className={`absolute inset-0 transition-opacity duration-700 motion-reduce:transition-none ${
+                            scene.key === shown?.key ? "opacity-80" : "opacity-0"
+                        }`}
+                    >
+                        {src && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                                src={src}
+                                alt=""
+                                className="h-full w-full scale-125 object-cover blur-2xl"
+                            />
+                        )}
+                    </div>
+                );
+            })}
 
             {/* Square, like the viewport every piece is specified and captured in. */}
             <div className="absolute inset-0 flex items-center justify-center">
@@ -103,6 +116,7 @@ function Stage({
                             visible={scene.key === shown?.key}
                             onShown={show.onShown}
                             onFailed={show.onFailed}
+                            onPicture={show.onPicture}
                         />
                     ))}
                 </div>
@@ -123,16 +137,16 @@ function Stage({
 
             <div
                 onPointerMove={wake}
-                className="group pointer-events-none absolute inset-x-0 bottom-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-16 text-white sm:px-6"
+                className="group pointer-events-none absolute inset-x-0 bottom-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-28 text-white sm:px-6"
             >
                 <div
                     aria-hidden
-                    className={`absolute inset-0 bg-gradient-to-t from-black via-black/85 to-transparent [@media(min-aspect-ratio:3/2)]:hidden ${fade}`}
+                    className={`absolute inset-0 ${SCRIM} [@media(min-aspect-ratio:3/2)]:hidden ${fade}`}
                 />
                 <div className="relative flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
                     {/* On a wide screen the credit stands beside the piece, so it stays up. */}
                     <div
-                        className={`min-w-0 [@media(min-aspect-ratio:3/2)]:pointer-events-auto [@media(min-aspect-ratio:3/2)]:max-w-[calc((100vw-100dvh)/2-2.5rem)] [@media(min-aspect-ratio:3/2)]:opacity-100 ${fade}`}
+                        className={`min-w-0 [@media(min-aspect-ratio:3/2)]:pointer-events-auto [@media(min-aspect-ratio:3/2)]:-mb-3 [@media(min-aspect-ratio:3/2)]:-ml-3 [@media(min-aspect-ratio:3/2)]:max-w-[calc((100vw-100dvh)/2-1rem)] [@media(min-aspect-ratio:3/2)]:rounded-2xl [@media(min-aspect-ratio:3/2)]:bg-black/70 [@media(min-aspect-ratio:3/2)]:p-3 [@media(min-aspect-ratio:3/2)]:opacity-100 ${fade}`}
                     >
                         {shown && (
                             <>
