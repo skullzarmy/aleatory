@@ -125,7 +125,7 @@ function Pick({
                             const entry = entryByAddress.get(generator);
                             return (
                                 <li key={generator} className="min-w-0 space-y-3">
-                                    {entry?.generatorSummary ? (
+                                    {entry ? (
                                         <GeneratorCard
                                             generator={entry.generatorSummary}
                                             showGenuaryBadge={false}
@@ -135,7 +135,7 @@ function Pick({
                                             href={`/generator/${generator}`}
                                             className="block rounded-lg border border-border bg-muted/40 p-3 text-sm font-medium text-foreground hover:border-genuary"
                                         >
-                                            {entry?.name ?? shortAddress(generator)}
+                                            {shortAddress(generator)}
                                         </Link>
                                     )}
                                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">

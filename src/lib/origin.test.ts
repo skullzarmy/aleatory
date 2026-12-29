@@ -62,6 +62,8 @@ const MADE_BY: Record<string, string> = {
 
 let down: "none" | "contracts" | "router" = "none";
 let listed: string[] = [];
+/** On chain, and not yet in the indexer. */
+let unread = "";
 
 /** 403 fails at once. The statuses worth retrying are covered in tzkt.ts. */
 const refused = () => new Response("", { status: 403 });
@@ -69,6 +71,9 @@ const refused = () => new Response("", { status: 403 });
 globalThis.fetch = (async (input: string | URL | Request) => {
     const url = new URL(input instanceof Request ? input.url : input);
     const path = url.pathname;
+    if (path.includes("/context/contracts/")) {
+        return new Response("", { status: path.includes(unread || "none") ? 200 : 404 });
+    }
     if (path === `/v1/contracts/${ROUTER}/storage`) {
         if (down === "router") return refused();
         return Response.json({ factories: [FACTORY, RETIRED], marketplace: MARKET });
@@ -111,6 +116,7 @@ const outcome = (read: Promise<unknown>) =>
 
 async function run() {
     const { fetchGenerator } = await import("./generator");
+    const { isSettling } = await import("./router");
     const { fetchPiece, decodeCode } = await import("./piece");
     const { fetchListingPage } = await import("./market");
     const { resetRedisClientForTesting: clearCache } = await import("./cache");
@@ -128,6 +134,19 @@ async function run() {
     await expect("made by a retired factory", "Older", "shown");
     await expect("made by anything else", "Foreign", "absent");
     await expect("no such contract", "Nothing", "absent");
+
+    console.log("\nWhat reads as settling when it is not a generator yet\n");
+    unread = address("Fresh");
+    for (const [name, wanted] of [
+        ["Fresh", true],
+        ["Ours", true],
+        ["Foreign", false],
+        ["Nothing", false],
+    ] as const) {
+        const got = await isSettling(address(name));
+        check(`${name}: ${wanted ? "settling" : "not a generator"}`, got === wanted, `got ${got}`);
+    }
+    check("a wallet is not a generator", !(await isSettling(ARTIST)));
 
     console.log("\nWhen the indexer fails\n");
     down = "contracts";

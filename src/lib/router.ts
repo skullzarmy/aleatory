@@ -1,4 +1,4 @@
-import { CONTRACTS, tzktApi } from "./config";
+import { CONTRACTS, rpcUrl, tzktApi } from "./config";
 import { readStorageHistory } from "./genuary-entry-read.mjs";
 import { fetchOrigin, fetchOriginators, indexerFetch, indexerJson } from "./tzkt";
 import { cacheWrap } from "./cache";
@@ -170,6 +170,22 @@ export async function madeByFactories(generators: string[]): Promise<Set<string>
         knownFactories(),
     ]);
     return new Set([...creators].filter(([, by]) => factories.includes(by)).map(([a]) => a));
+}
+
+/**
+ * Whether a contract that did not read as a generator is one still on its way:
+ * our factories made it a moment ago, or the chain has it and the indexer has
+ * yet to.
+ */
+export async function isSettling(address: string): Promise<boolean> {
+    if (!address.startsWith("KT1")) return false;
+    const by = (await fetchOriginators([address])).get(address);
+    if (by) return (await knownFactories()).includes(by);
+    const res = await fetch(
+        `${rpcUrl()}/chains/main/blocks/head/context/contracts/${address}/balance`,
+        { cache: "no-store" },
+    );
+    return res.ok;
 }
 
 /** Where a new listing or offer goes. */

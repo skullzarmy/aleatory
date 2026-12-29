@@ -43,6 +43,12 @@ import {
     type PublishStage,
     type UploadProgress,
 } from "@/lib/publish";
+import { generatorFromDeploy } from "@/lib/ops";
+
+const MAIN_LINK =
+    "inline-flex min-h-[44px] items-center rounded-md bg-alea-600 px-4 py-2 text-sm font-medium text-white hover:bg-alea-700";
+const OTHER_LINK =
+    "inline-flex min-h-[44px] items-center rounded-md border border-border px-4 py-2 text-sm font-medium hover:bg-accent";
 
 /**
  * Deploy a generator. Everything here except the price and the edition size is
@@ -637,6 +643,11 @@ export function DeployForm({ providers, draft }: { providers: Provider[]; draft?
                 setUpload,
             );
             setDone(result);
+            if (!result.generator) {
+                generatorFromDeploy(result.hash)
+                    .then((generator) => setDone({ ...result, generator }))
+                    .catch(() => {});
+            }
             if (hasGenuaryTag(tags)) followPublish(address, result.generator || result.hash);
         } catch (e) {
             setError(e instanceof Error ? e.message : "The wallet refused it.");
@@ -652,9 +663,19 @@ export function DeployForm({ providers, draft }: { providers: Provider[]; draft?
                 <h2 className="text-lg font-semibold">{name} is on chain</h2>
                 <p className="text-sm">
                     {startPaused
-                        ? "It is paused, so nothing can mint until you open it."
-                        : "It is open for minting."}
+                        ? "It's paused. Open it for minting from Manage generators whenever you're ready."
+                        : "It's open for minting."}
                 </p>
+                <div className="flex flex-wrap gap-3">
+                    {done.generator && (
+                        <Link href={`/generator/${done.generator}`} className={MAIN_LINK}>
+                            See your generator
+                        </Link>
+                    )}
+                    <Link href="/manage" className={done.generator ? OTHER_LINK : MAIN_LINK}>
+                        Manage generators
+                    </Link>
+                </div>
                 <StampMadeLine />
                 <dl className="space-y-1 text-xs">
                     {/* Empty when this run only finished an upload a previous
@@ -683,21 +704,17 @@ export function DeployForm({ providers, draft }: { providers: Provider[]; draft?
                 <p className="text-xs text-muted-foreground">
                     Your source is stored in the contract itself, so the piece will always render.
                 </p>
+                <p className="text-xs text-muted-foreground">
+                    You can always find it in your wallet menu, under Manage generators.
+                </p>
                 <a
                     href={tzktLink(done.hash || done.generator)}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-block rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent"
+                    className="inline-block text-sm underline underline-offset-4 hover:no-underline"
                 >
                     Watch it settle
                 </a>
-                <p className="text-xs text-muted-foreground">
-                    Once it settles, the generator appears under{" "}
-                    <a href="/manage" className="underline hover:text-foreground">
-                        your generators
-                    </a>
-                    .
-                </p>
 
                 {done.generator && (
                     <div className="space-y-2 border-t border-success/40 pt-4">

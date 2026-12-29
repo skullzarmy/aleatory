@@ -16,6 +16,7 @@ import { ReadFailed } from "@/components/ReadFailed";
 import { GeneratorJsonLd } from "@/components/JsonLd";
 import { isAddress } from "@/lib/tzkt";
 import { unconfirmedCount } from "@/lib/collab";
+import { isSettling } from "@/lib/router";
 import { CollektGalleryModal } from "@/components/gallery/CollektGalleryModal";
 import { GenuaryEntryNote } from "@/components/genuary/GenuaryEntryBadge";
 import { getCachedGenuaryEntriesNonBlocking } from "@/lib/genuary-chain";
@@ -93,7 +94,20 @@ export default async function GeneratorPage({ params }: { params: Params }) {
         return <ReadFailed />;
     }
     const [generator, pieces, market] = read;
-    if (!generator) return notFound();
+    if (!generator) {
+        if (!(await isSettling(address).catch(() => false))) return notFound();
+        return (
+            <div className="mx-auto max-w-2xl px-4 py-16 text-center">
+                <LiveRefresh seconds={5} />
+                <h1 className="text-xl font-semibold tracking-tight">
+                    Your generator is settling on chain.
+                </h1>
+                <p className="mt-3 text-sm text-muted-foreground" role="status">
+                    This page fills in by itself in a moment.
+                </p>
+            </div>
+        );
+    }
     const listed = market.total;
     const prices = new Map(
         market.listings.map((l) => [`${l.generator}:${l.tokenId}`, l.priceMutez] as const),

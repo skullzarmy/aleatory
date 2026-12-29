@@ -102,7 +102,7 @@ export const GENUARY_AWARDS: readonly GenuaryAwardSchedule[] = [
 ] as const;
 
 export const GENUARY_FREE_ENTRY_COPY =
-    "Free entry to the daily draw: email genuary27@aleatory.art with the subject \"Genuary Day N\", your Tezos address and a link to a work you made for that day's theme, before that day's cutoff (00:00 UTC the next day). One free entry per person per event day. Free entries are drawn exactly like published entries. Weekly picks and the grand prize are judged on published work.";
+    "Skip the publishing cost: email us your piece instead and you're in that day's draw, with the same odds as a published one. Send it to genuary27@aleatory.art with the subject \"Genuary Day N\", your Tezos address and a link to the work you made for that day's theme, before 00:00 UTC the next day. One email entry per person per day. Weekly picks and the grand prize go to published work.";
 
 export const GENUARY_DAILY_DRAW_COPY =
     "Each day's winner is drawn at random from all valid entries for that UTC day, including free entries received by email. The winner is posted here once the draw is recorded.";

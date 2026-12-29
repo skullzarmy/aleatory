@@ -168,6 +168,18 @@ async function run() {
         assert.ok(documents().length <= 10, `${documents().length} for documents`);
     });
 
+    await test("a piece keeps its card while its sale is paused", async () => {
+        const month = madeUpMonth(20, 6);
+        for (const g of month) g.paused = true;
+        await begin(month, 33);
+        const { entries } = await site.fetchGenuaryEntries();
+        assert.ok(entries.some((e) => e.coverUrl));
+        for (const { address, name, coverUrl, generatorSummary: card } of entries) {
+            assert.deepEqual([card.address, card.name, card.coverUrl], [address, name, coverUrl]);
+            assert.ok(card.artists?.length && card.paused, name);
+        }
+    });
+
     await test("a new entry is in the next scan, and a day's close fixes it as it stood", async () => {
         const [piece] = madeUpMonth(1, 5);
         const noon = levelAt(START + 4.5 * DAY);

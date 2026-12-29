@@ -421,14 +421,13 @@ test("dayCutoffIso produces Jan N+1 00:00 UTC and Feb 1 for day 31", () => {
     assert.throws(() => dayCutoffIso(32), RangeError);
 });
 
-test("showRules flag is on and free-entry copy matches official wording", () => {
+test("showRules flag is on and the email entry says what to send", () => {
     assert.equal(GENUARY.showRules, true);
     assert.equal(GENUARY.rules.href, "/genuary/rules");
     assert.equal(GENUARY.rules.prefix, "No purchase necessary.");
     assert.equal(GENUARY.rules.linkLabel, "See the official rules.");
     assert.ok(GENUARY_FREE_ENTRY_COPY.includes('with the subject "Genuary Day N",'));
-    assert.ok(GENUARY_FREE_ENTRY_COPY.includes("One free entry per person per event day."));
-    assert.ok(!GENUARY_FREE_ENTRY_COPY.includes("One free entry per address per day."));
+    assert.ok(GENUARY_FREE_ENTRY_COPY.includes("One email entry per person per day."));
 });
 
 test("rehearsal window shifts day cutoffs, entry days, clock state, and award schedules", () => {
