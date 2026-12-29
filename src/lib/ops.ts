@@ -1,5 +1,5 @@
 /** Every write this app makes, and so every signature it can ask for. */
-import type { DAppClient, TezosOperationType } from "@tezos-x/octez.connect-sdk";
+import type { AccountInfo, DAppClient, TezosOperationType } from "@tezos-x/octez.connect-sdk";
 import { rpcUrl, tzktApi } from "./config";
 import { addresses, allFactories, currentFactory, currentMarketplace } from "./router";
 import { indexerFetch } from "./tzkt";
@@ -856,16 +856,92 @@ export async function appendCode(
     await yieldToMain();
     const account = await client.getActiveAccount();
     if (!account) throw new Error("No wallet is connected.");
-    const gas = await simulateAppendGas(generator, p.entrypoint, p.value, account.address);
+    const gas = await simulateAppendGas(generator, p.entrypoint, p.value, account);
     const limits: Limits = { gas, storage: size + 100, bytes: size + 500 };
     onWillSign?.();
     await yieldToMain();
     return send(client, generator, p.entrypoint, p.value, 0, limits);
 }
 
+/** Room for the reveal, well inside what a simulated call leaves free under
+ *  the block limit. */
+const REVEAL_GAS = 10_000;
+
+const NEVER_SENT =
+    "This wallet has never sent anything, so it can't publish this yet. Send a little XTZ from it to any address, then publish again.";
+
 /**
- * What `append_code` is about to cost, from a live simulation. A dummy
- * signature is enough: `simulateOperation` does not check it.
+ * Run one call against the node without signing it. A dummy signature is
+ * enough: `simulateOperation` does not check it.
+ *
+ * A wallet that has never sent anything has no public key on chain, and the
+ * node refuses its operations until one reveals it. The wallet puts that
+ * reveal in front of what it signs, so the simulation does too.
+ *
+ * The reveal pays gas for the size of everything sent with it. Wallets built
+ * on Taquito give it a fixed amount, and the node refuses the whole operation
+ * when a large generator needs more, so that is caught here, before the wallet
+ * asks to sign. A tz4 reveal needs a proof only the wallet can make.
+ */
+export async function simulateCall(
+    account: Pick<AccountInfo, "address" | "publicKey">,
+    call: { destination: string; entrypoint: string; value: unknown; gas: number; storage: number },
+): Promise<OperationMetadata | undefined> {
+    const { TezosToolkit, getRevealGasLimit } = await import("@taquito/taquito");
+    const rpc = new TezosToolkit(rpcUrl()).rpc;
+    const source = account.address;
+
+    const [contract, managerKey, header, chainId] = await Promise.all([
+        rpc.getContract(source),
+        rpc.getManagerKey(source),
+        rpc.getBlockHeader(),
+        rpc.getChainId(),
+    ]);
+    if (!managerKey && (!account.publicKey || source.startsWith("tz4"))) {
+        throw new Error(NEVER_SENT);
+    }
+
+    const transaction = {
+        kind: "transaction",
+        gas_limit: String(call.gas),
+        storage_limit: String(call.storage),
+        amount: "0",
+        destination: call.destination,
+        parameters: { entrypoint: call.entrypoint, value: call.value },
+    };
+    const reveal = {
+        kind: "reveal",
+        gas_limit: String(REVEAL_GAS),
+        storage_limit: "0",
+        public_key: account.publicKey,
+    };
+    const contents = (managerKey ? [transaction] : [reveal, transaction]).map((op, i) => ({
+        ...op,
+        source,
+        fee: "0",
+        counter: String(Number(contract.counter) + 1 + i),
+    }));
+
+    const result = await rpc.simulateOperation({
+        operation: {
+            branch: header.hash,
+            contents: contents as never,
+            signature:
+                "edsigtXomBKi5CTRf5cjATJWSyaRvhfYNHqSUGrn4SdbYRcGwQrUGjzEfQDTuqHhuA8b2d8NarZjz8TRf65WkpQmo423BtomS8Q",
+        },
+        chain_id: chainId,
+    });
+
+    const metadata = (result.contents as unknown as { metadata?: OperationMetadata }[]).map(
+        (op) => op.metadata,
+    );
+    const firstGas = Number(metadata[0]?.operation_result?.consumed_milligas ?? 0) / 1000;
+    if (!managerKey && firstGas > getRevealGasLimit(source)) throw new Error(NEVER_SENT);
+    return metadata.at(-1);
+}
+
+/**
+ * What `append_code` is about to cost, from a live simulation.
  *
  * `provisional` is for the trial run only, sized off the live ceiling so the
  * simulation itself cannot run out and truncate the real number.
@@ -874,45 +950,18 @@ async function simulateAppendGas(
     generator: string,
     entrypoint: string,
     value: unknown,
-    source: string,
+    account: AccountInfo,
 ): Promise<number> {
-    const { TezosToolkit } = await import("@taquito/taquito");
-    const tezos = new TezosToolkit(rpcUrl());
-    const rpc = tezos.rpc;
-
-    const [account, header, chainId, ceiling] = await Promise.all([
-        rpc.getContract(source),
-        rpc.getBlockHeader(),
-        rpc.getChainId(),
-        hardGasCeiling(),
-    ]);
-    const provisional = Math.floor(ceiling * 0.9);
-
-    const result = await rpc.simulateOperation({
-        operation: {
-            branch: header.hash,
-            contents: [
-                {
-                    kind: "transaction",
-                    source,
-                    fee: "0",
-                    counter: String(Number(account.counter) + 1),
-                    gas_limit: String(provisional),
-                    storage_limit: "60000",
-                    amount: "0",
-                    destination: generator,
-                    parameters: { entrypoint, value },
-                } as never,
-            ],
-            signature:
-                "edsigtXomBKi5CTRf5cjATJWSyaRvhfYNHqSUGrn4SdbYRcGwQrUGjzEfQDTuqHhuA8b2d8NarZjz8TRf65WkpQmo423BtomS8Q",
-        },
-        chain_id: chainId,
+    const provisional = Math.floor((await hardGasCeiling()) * 0.9);
+    const metadata = await simulateCall(account, {
+        destination: generator,
+        entrypoint,
+        value,
+        gas: provisional,
+        storage: 60_000,
     });
 
-    const op = (
-        result.contents[0] as unknown as { metadata?: { operation_result?: OperationResult } }
-    ).metadata?.operation_result;
+    const op = metadata?.operation_result;
     if (!op || op.status !== "applied") {
         throw new Error(
             `Could not price this chunk: the chain's own simulation reported ${op?.status ?? "no result"}.`,
@@ -947,56 +996,31 @@ interface OperationMetadata {
  * metadata is unusually large: `storage_exhausted` on chain, mid-origination,
  * after the wallet has already asked to sign.
  *
- * Same dummy-signature simulation as `simulateAppendGas`, read for
- * `paid_storage_size_diff` instead of gas: the outer transaction's own diff
- * plus every internal operation's (the origination lands as one of those).
+ * Same simulation as `simulateAppendGas`, read for `paid_storage_size_diff`
+ * instead of gas: the outer transaction's own diff plus every internal
+ * operation's (the origination lands as one of those).
  */
 async function simulateDeployStorage(
     factory: string,
     entrypoint: string,
     value: unknown,
-    source: string,
+    account: AccountInfo,
 ): Promise<number> {
-    const { TezosToolkit } = await import("@taquito/taquito");
-    const tezos = new TezosToolkit(rpcUrl());
-    const rpc = tezos.rpc;
-
-    const [account, header, chainId, gasCeilingValue, storageCeilingValue] = await Promise.all([
-        rpc.getContract(source),
-        rpc.getBlockHeader(),
-        rpc.getChainId(),
+    const [gasCeilingValue, storageCeilingValue] = await Promise.all([
         hardGasCeiling(),
         hardStorageCeiling(),
     ]);
-    const provisionalGas = Math.floor(gasCeilingValue * 0.9);
-
-    const result = await rpc.simulateOperation({
-        operation: {
-            branch: header.hash,
-            contents: [
-                {
-                    kind: "transaction",
-                    source,
-                    fee: "0",
-                    counter: String(Number(account.counter) + 1),
-                    gas_limit: String(provisionalGas),
-                    // The protocol's own ceiling, not a guess above it: this run
-                    // is for pricing only, sized so it cannot itself run out and
-                    // truncate the real number, but a storage_limit over the
-                    // ceiling is refused before the simulation even runs.
-                    storage_limit: String(storageCeilingValue),
-                    amount: "0",
-                    destination: factory,
-                    parameters: { entrypoint, value },
-                } as never,
-            ],
-            signature:
-                "edsigtXomBKi5CTRf5cjATJWSyaRvhfYNHqSUGrn4SdbYRcGwQrUGjzEfQDTuqHhuA8b2d8NarZjz8TRf65WkpQmo423BtomS8Q",
-        },
-        chain_id: chainId,
+    const metadata = await simulateCall(account, {
+        destination: factory,
+        entrypoint,
+        value,
+        gas: Math.floor(gasCeilingValue * 0.9),
+        // The protocol's own ceiling, not a guess above it: this run is for
+        // pricing only, sized so it cannot itself run out and truncate the
+        // real number, but a storage_limit over the ceiling is refused before
+        // the simulation even runs.
+        storage: storageCeilingValue,
     });
-
-    const metadata = (result.contents[0] as unknown as { metadata?: OperationMetadata }).metadata;
     const op = metadata?.operation_result;
     if (!op || op.status !== "applied") {
         const errors = [
@@ -1120,7 +1144,7 @@ export async function deployGenerator(
         factory,
         parameter.entrypoint,
         parameter.value,
-        account.address,
+        account,
     );
     const limits: Limits = {
         gas: 60_000,
