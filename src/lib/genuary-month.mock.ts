@@ -41,6 +41,8 @@ export interface MadeUpGenerator {
     alias: string | null;
     /** Sealed its code when it was deployed, and has nothing of collaborations. */
     old: boolean;
+    /** The artist has paused its sale. */
+    paused?: boolean;
     deployed: number;
     /** Every call it took, in order, and who made the ones where it matters. */
     calls: { level: number; entrypoint: string; by?: string }[];
@@ -349,13 +351,13 @@ export class MadeUpTzkt {
         const calls = upTo(g.calls, level).map((c) => c.entrypoint);
         const creators = upTo(g.creators, level).at(-1);
         row.storage = {
-            sale: { paused: false, price: "1000000", edition_size: "0" },
+            sale: { paused: g.paused ?? false, price: "1000000", edition_size: "0" },
             art: g.old ? {} : { code_sealed: true },
             collab: g.old ? undefined : { confirmed: creators?.confirmed },
             administrator: creators?.administrator,
         };
         row["storage.administrator"] = creators?.administrator;
-        row["storage.sale.paused"] = false;
+        row["storage.sale.paused"] = g.paused ?? false;
         row["storage.sale.price"] = "1000000";
         if (!g.old) {
             row["storage.art.code_sealed"] =

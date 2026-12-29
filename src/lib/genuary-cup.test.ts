@@ -1526,7 +1526,21 @@ async function run() {
                     picks: picks as never,
                     payouts: {},
                     entryByAddress: new Map([
-                        [G_ONE, { address: G_ONE, name: "Two hands", creators: [W_ALICE, W_BOB] }],
+                        [
+                            G_ONE,
+                            {
+                                creators: [W_ALICE, W_BOB],
+                                generatorSummary: {
+                                    address: G_ONE,
+                                    name: "Two hands",
+                                    coverUrl: "/api/img/two-hands",
+                                    minted: 1,
+                                    editionSize: 10,
+                                    paused: true,
+                                    sealed: true,
+                                },
+                            },
+                        ],
                     ]) as never,
                 }),
             );
@@ -1552,6 +1566,8 @@ async function run() {
             },
         });
         assert.ok(tie.includes("It&#x27;s a tie! They split the prize."));
+        assert.ok(tie.includes("two-hands"), "a winner with its sale paused shows its art");
+        assert.match(tie, /Paused.*Two hands/);
         for (const artist of [W_ALICE, W_BOB, W_CREATOR]) {
             assert.ok(tie.includes(`/wallet/${artist}`), artist);
         }

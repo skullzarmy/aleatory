@@ -438,28 +438,14 @@ export default async function GenuaryPage({
                 {selectedEntries.length > 0 ? (
                     <div className="mt-6">
                         <AutoList className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-                            {selectedEntries.slice(0, showing).map((entry) => {
-                                const summary = entry.generatorSummary ?? {
-                                    address: entry.address,
-                                    name: entry.name,
-                                    artists: entry.creators,
-                                    coverUrl: entry.coverUrl,
-                                    coverOk: Boolean(entry.coverUrl),
-                                    minted: 0,
-                                    editionSize: 0,
-                                    firstActivity: entry.sealedAt,
-                                    paused: false,
-                                    sealed: true,
-                                };
-                                return (
-                                    <li key={entry.address}>
-                                        <GeneratorCard
-                                            generator={summary}
-                                            showGenuaryBadge={false}
-                                        />
-                                    </li>
-                                );
-                            })}
+                            {selectedEntries.slice(0, showing).map((entry) => (
+                                <li key={entry.address}>
+                                    <GeneratorCard
+                                        generator={entry.generatorSummary}
+                                        showGenuaryBadge={false}
+                                    />
+                                </li>
+                            ))}
                         </AutoList>
                         {selectedEntries.length > showing && (
                             <Link

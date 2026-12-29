@@ -7,7 +7,7 @@
 import { finishAfterResponse } from "./after-response";
 import { BLOCKED_GENERATORS } from "./blocklist";
 import { cacheWrap, peekCache } from "./cache";
-import { fetchLiveCatalog, type GeneratorSummary } from "./generator";
+import { fetchAllGenerators, type GeneratorSummary } from "./generator";
 import { dayCutoffIso, evaluateGenuaryEntry } from "./genuary";
 import {
     eventWindowEndIso,
@@ -53,7 +53,8 @@ export interface GenuaryChainEntry {
     readonly tags: string[];
     readonly creators: string[];
     readonly coverUrl?: string;
-    readonly generatorSummary?: GeneratorSummary;
+    /** The piece's card: the catalog's, or what the scan knows when it has none. */
+    readonly generatorSummary: GeneratorSummary;
 }
 
 export interface GenuaryExcludedEntry {
@@ -205,6 +206,8 @@ function buildSnapshotFromCandidates(
             continue;
         }
         const summary = summaryByAddr.get(c.address);
+        const creators = c.creators.length > 0 ? c.creators : (summary?.artists ?? []);
+        const coverUrl = summary?.coverUrl || c.coverUrl;
         entries.push({
             address: c.address,
             name: summary?.name || c.name,
@@ -214,9 +217,22 @@ function buildSnapshotFromCandidates(
             tags: Array.isArray(c.tagsAtCutoff)
                 ? c.tagsAtCutoff.filter((t): t is string => typeof t === "string")
                 : [],
-            creators: c.creators.length > 0 ? c.creators : (summary?.artists ?? []),
-            coverUrl: summary?.coverUrl || c.coverUrl,
-            generatorSummary: summary,
+            creators,
+            coverUrl,
+            generatorSummary: summary
+                ? { ...summary, coverUrl }
+                : {
+                      address: c.address,
+                      name: c.name,
+                      artists: creators,
+                      coverUrl,
+                      coverOk: Boolean(coverUrl),
+                      minted: 0,
+                      editionSize: 0,
+                      firstActivity: c.sealedAt,
+                      paused: false,
+                      sealed: true,
+                  },
         });
     }
 
@@ -428,10 +444,11 @@ export async function fetchGenuaryEntries({
         ),
     ]);
 
-    const liveCatalog = await within(Date.now() + CATALOG_MS, () => fetchLiveCatalog()).catch(
-        () => ({ generators: [] as GeneratorSummary[] }),
-    );
-    const summaryByAddr = new Map(liveCatalog.generators.map((g) => [g.address, g]));
+    // Paused pieces too: a sale is the artist's to pause, and the piece is still an entry.
+    const catalog = await within(Date.now() + CATALOG_MS, () =>
+        fetchAllGenerators({ paused: true, sealed: true }),
+    ).catch((): GeneratorSummary[] => []);
+    const summaryByAddr = new Map(catalog.map((g) => [g.address, g]));
 
     return buildSnapshotFromCandidates(
         { ...raw, candidates: [...raw.candidates, ...notes.filter((n) => isAhead(n, raw))] },
