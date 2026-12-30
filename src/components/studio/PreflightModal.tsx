@@ -248,8 +248,8 @@ export function PreflightModal({
                             className="mt-0.5 rounded border-border accent-alea-600"
                         />
                         <span className="font-medium leading-relaxed text-foreground">
-                            I have checked my cover image and understand this cannot be changed
-                            later.
+                            I&apos;ve checked my cover image, and it&apos;s the one I want to
+                            publish with.
                         </span>
                     </label>
                 </div>

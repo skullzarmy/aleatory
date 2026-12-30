@@ -4,10 +4,12 @@ import { useEffect, useState } from "react";
 import {
     GENUARY,
     applyGenuaryPrefill,
+    formatDayTag,
     genuaryPublishNotes,
     getGenuaryClockState,
     hasGenuaryLookalikeTag,
     hasGenuaryTag,
+    parseGenuaryDay,
 } from "@/lib/genuary";
 
 interface ClientGenuaryClock {
@@ -45,6 +47,13 @@ function fetchClientClock(): Promise<ClientGenuaryClock> {
             .catch(() => DEFAULT_CLOCK);
     }
     return clockPromise;
+}
+
+/** The tags a draft starts with when it is opened from a Genuary page, as the checkbox adds them. */
+export async function genuaryStartingTags(): Promise<string[]> {
+    const { offsetMs, windowStartIso } = await fetchClientClock();
+    const now = new Date(Date.now() + offsetMs);
+    return applyGenuaryPrefill([], true, now, 10, null, windowStartIso).tags;
 }
 
 /** The event's clock, null until the server has said what it is. */
@@ -88,7 +97,11 @@ export function GenuaryEntryToggle({
 }) {
     const checked = hasGenuaryTag(tags);
     const [slotError, setSlotError] = useState<string | null>(null);
-    const [addedDayTag, setAddedDayTag] = useState<string | null>(null);
+    // A day tag already beside the entry tag goes with it when the box is unticked.
+    const [addedDayTag, setAddedDayTag] = useState<string | null>(() => {
+        const day = parseGenuaryDay(tags);
+        return day === null ? null : formatDayTag(day);
+    });
     const clock = useGenuaryClock();
 
     useEffect(() => {
@@ -149,19 +162,26 @@ export function GenuaryEntryToggle({
 }
 
 /**
- * Reminder shown in DeployForm and PreflightModal whenever a draft's tags mention Genuary.
+ * Reminder shown in DeployForm and PreflightModal whenever a draft's tags mention Genuary,
+ * and while the event runs, whenever they don't enter it.
  */
 export function GenuaryEntryReminder({ tags }: { tags: readonly string[] | undefined }) {
     const clock = useGenuaryClock();
     const lookalike = hasGenuaryLookalikeTag(tags);
-    if (!clock || !(lookalike || hasGenuaryTag(tags))) return null;
+    if (!clock) return null;
 
-    const { phase } = getGenuaryClockState(clock.nowMs, clock.windowStartIso);
+    const state = getGenuaryClockState(clock.nowMs, clock.windowStartIso);
+    let message = genuaryPublishNotes(clock.nowMs, clock.windowStartIso).publishCheck;
+    if (!hasGenuaryTag(tags)) {
+        if (state.phase === "live") {
+            message = lookalike
+                ? GENUARY.studio.lookalikeReminder
+                : `Making this for Genuary? Tick the Genuary 2027 entry box and it counts for Day ${state.day}.`;
+        } else if (!lookalike) return null;
+    }
     return (
         <aside className="rounded-lg border border-genuary/40 bg-genuary-soft/60 px-3.5 py-2.5 text-xs leading-relaxed text-foreground">
-            {lookalike && phase === "live"
-                ? GENUARY.studio.lookalikeReminder
-                : genuaryPublishNotes(clock.nowMs, clock.windowStartIso).publishCheck}
+            {message}
         </aside>
     );
 }

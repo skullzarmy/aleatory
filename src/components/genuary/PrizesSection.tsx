@@ -15,11 +15,11 @@ const LINK =
 
 /** What there is to win until the event ends, artists first and the Collector's Cup beside them. */
 export function PrizesSection({
-    live = false,
+    today = null,
     cup = null,
 }: {
-    /** The event is running, so there is a piece to make today. */
-    live?: boolean;
+    /** The live event day, when there is a piece to make today. */
+    today?: number | null;
     /** The collectors' half. The artists' half takes the full width without it. */
     cup?: ReactNode;
 }) {
@@ -77,8 +77,11 @@ export function PrizesSection({
                         </ul>
                     </div>
                     <div className="mt-auto pt-4">
-                        {live ? (
-                            <Link href="/studio/new" className={ALBUM_BUTTON}>
+                        {today !== null ? (
+                            <Link
+                                href={`/studio/new?genuary=${String(today).padStart(2, "0")}`}
+                                className={ALBUM_BUTTON}
+                            >
                                 Make today&apos;s piece
                             </Link>
                         ) : (

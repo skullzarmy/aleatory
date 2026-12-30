@@ -139,7 +139,8 @@ export function CupLeaderboardClient({
                                                     />
                                                 </td>
                                                 <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-foreground">
-                                                    {row.totalFormatted} ꜩ
+                                                    {row.totalFormatted}
+                                                    <span className="xtz">&nbsp;XTZ</span>
                                                 </td>
                                                 <td className="px-4 py-3 text-right font-mono tabular-nums text-muted-foreground">
                                                     {row.countedCount}
@@ -170,7 +171,8 @@ export function CupLeaderboardClient({
                                                 {isWinner ? " · Winner" : ""}
                                             </span>
                                             <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
-                                                {row.totalFormatted} ꜩ
+                                                {row.totalFormatted}
+                                                <span className="xtz">&nbsp;XTZ</span>
                                             </span>
                                         </div>
                                         <div className="mt-2 flex items-center justify-between gap-2">

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { AccountLink } from "@/components/account/AccountLink";
+import { DayTurn } from "@/components/genuary/DayTurn";
 import { GenuaryInMemoryBadge } from "@/components/genuary/GenuaryTribute";
 import { GENUARY, GENUARY_DAYS, dayCutoffIso, genuaryDayDate } from "@/lib/genuary";
 import { formatUtcLongDate, formatUtcMinute } from "@/lib/genuary-cup-visibility";
@@ -63,6 +64,7 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
 
     return (
         <div className="mx-auto max-w-4xl px-4 py-10 sm:py-12">
+            <DayTurn nowIso={now.toISOString()} />
             <Link
                 href={`/genuary?day=${String(day).padStart(2, "0")}#day-section`}
                 className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-genuary"

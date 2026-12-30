@@ -1231,8 +1231,8 @@ async function run() {
             }),
         );
         assert.ok(filledPodium.includes("alice.tez"));
-        assert.ok(filledPodium.includes("186.142 ꜩ"));
-        assert.ok(filledPodium.includes("142.31 ꜩ"));
+        assert.ok(filledPodium.includes(prize("186.142")));
+        assert.ok(filledPodium.includes(prize("142.31")));
         assert.equal(
             (filledPodium.match(/>Open</g) ?? []).length,
             1,
@@ -1302,9 +1302,9 @@ async function run() {
         assert.ok(bandRanked.includes(shortAddress(W_BOB)));
         assert.equal(bandRanked.includes(CUP_OPEN), false);
         // The prizes around it: artists first, one button, everything linked once.
-        const prizes = (live: boolean, cup: ReactNode = null) =>
-            renderToStaticMarkup(createElement(PrizesSection, { live, cup }));
-        const both = prizes(true, createElement("i", null, "the Cup"));
+        const prizes = (today: number | null, cup: ReactNode = null) =>
+            renderToStaticMarkup(createElement(PrizesSection, { today, cup }));
+        const both = prizes(1, createElement("i", null, "the Cup"));
         const order = [
             prize("3,400"),
             prize("3,000"),
@@ -1322,8 +1322,8 @@ async function run() {
             order.every((at, i) => at > (order[i - 1] ?? -1)),
             String(order),
         );
-        assert.match(prizes(false), /href="#how-to-enter"[^>]*>How to enter/);
-        const artistsOnly = prizes(true);
+        assert.match(prizes(null), /href="#how-to-enter"[^>]*>How to enter/);
+        const artistsOnly = prizes(1);
         assert.ok(artistsOnly.includes(prize("3,000")));
         assert.equal(/Cup|FAFOlab/.test(artistsOnly), false);
 
@@ -1476,6 +1476,7 @@ async function run() {
                 .filter((name) => name !== "Chapter" && name !== "EventStoreUnavailableNotice");
         };
         assert.deepEqual(parts('phase === "before") {', "const promptsPublished"), [
+            "DayTurn",
             "GenuaryHero",
             "PrizesSection",
             "CollectorsCupBand",
@@ -1500,6 +1501,7 @@ async function run() {
         ]);
         assert.deepEqual(parts(running, "function Chapter"), [
             "GenuaryTodayCard",
+            "DayTurn",
             "PrizeBand",
             "days",
             "HowToEnter",
