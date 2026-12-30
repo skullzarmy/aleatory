@@ -9,7 +9,7 @@
  * Run: npm test
  */
 
-import { missingTzipFields, patchTags, patchTzipFields } from "./tzip";
+import { missingTzipFields, patchCover, patchTags, patchTzipFields } from "./tzip";
 import { siteUrl } from "./config";
 
 let failures = 0;
@@ -220,6 +220,47 @@ console.log("\npatchTags\n");
     check(
         "a list of blank strings clears tags",
         Array.isArray(blankCleared.tags) && blankCleared.tags.length === 0,
+    );
+}
+
+console.log("\npatchCover\n");
+
+{
+    const cover = { uri: "ipfs://new", thumbUri: "ipfs://new-thumb", seed: "ooNew" };
+    const original = {
+        name: "Field Study",
+        description: "Ink on grid",
+        interfaces: ["TZIP-012", "TZIP-016"],
+        authors: ["tz1abc"],
+        displayUri: "ipfs://old",
+        thumbnailUri: "ipfs://old-thumb",
+        aleaCoverSeed: "ooOld",
+        tags: ["genuary27"],
+        somethingElse: { kept: [1, 2] },
+    };
+    const patched = patchCover(original, cover);
+    check(
+        "writes the picture, its thumbnail and its seed",
+        patched.displayUri === cover.uri &&
+            patched.thumbnailUri === cover.thumbUri &&
+            patched.aleaCoverSeed === cover.seed,
+    );
+    const { displayUri, thumbnailUri, aleaCoverSeed, ...rest } = original;
+    check(
+        "leaves every other field as it was, tags and unknown ones included",
+        JSON.stringify(patched) === JSON.stringify({ ...original, ...patched }) &&
+            Object.entries(rest).every(([k, v]) => patched[k] === v) &&
+            Object.keys(patched).length === Object.keys(original).length,
+    );
+    check(
+        "does not mutate the original",
+        original.displayUri === "ipfs://old" &&
+            [displayUri, thumbnailUri, aleaCoverSeed].every(Boolean),
+    );
+    const bare = patchCover({ name: "Uncovered" }, cover);
+    check(
+        "gives a cover to a generator published without one",
+        bare.displayUri === cover.uri && bare.name === "Uncovered",
     );
 }
 

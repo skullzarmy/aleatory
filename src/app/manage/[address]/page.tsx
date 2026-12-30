@@ -1,25 +1,29 @@
 "use client";
 
-import { use, useCallback, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useWallet } from "@/context/WalletContext";
 import { fetchGenerator, type Generator } from "@/lib/generator";
 import { fetchProviders, type Provider } from "@/lib/providers";
-import { fetchRawContent, hasEntrypoint } from "@/lib/tzkt";
+import { fetchRawContent, fetchRawContentLive, hasEntrypoint } from "@/lib/tzkt";
 import {
     authorsAreStale,
     missingTzipFields,
     patchAuthors,
+    patchCover,
     patchTags,
     patchTzipFields,
 } from "@/lib/tzip";
 import { cleanTags } from "@provider/metadata";
+import { CoverPicker } from "@/components/studio/CoverPicker";
 import { TagInput } from "@/components/studio/TagInput";
+import { useDeps } from "@/components/useDeps";
 import { useLive } from "@/components/LiveRefresh";
 import { tzktLink, objktManageLink, objktTokenLinkTemplate } from "@/lib/config";
 import { AccountLink } from "@/components/account/AccountLink";
 import { CopyField } from "@/components/CopyField";
 import { formatTez, parseTez, shortAddress } from "@/lib/utils";
+import { ipfsImageUrl } from "@/utils/ipfs";
 import {
     pushContent,
     setEditionSize,
@@ -44,7 +48,9 @@ export default function ManageGeneratorPage({ params }: { params: Promise<{ addr
     const reload = useCallback(async () => {
         setGenerator(await fetchGenerator(contract).catch(() => null));
         const supportsTzip = await hasEntrypoint(contract, "set_metadata").catch(() => false);
-        setContent(supportsTzip ? await fetchRawContent(contract).catch(() => null) : null);
+        const next = supportsTzip ? await fetchRawContent(contract).catch(() => null) : null;
+        // A read that failed keeps what is on screen, and a cover being picked with it.
+        setContent((held) => next ?? held);
     }, [contract]);
 
     useEffect(() => {
@@ -78,6 +84,27 @@ export default function ManageGeneratorPage({ params }: { params: Promise<{ addr
         } finally {
             setBusy(null);
         }
+    }
+
+    /**
+     * Patch the metadata document and write it back. It starts from the document
+     * on chain now, and holds the controls until the write is indexed: `content`
+     * is written whole, so a patch made from an older copy undoes the last one.
+     */
+    function patchContent(
+        id: string,
+        patch: (current: Record<string, unknown>) => Record<string, unknown>,
+    ) {
+        return run(id, async (client) => {
+            const next = JSON.stringify(patch(await fetchRawContentLive(contract)));
+            const signed = await pushContent(client, contract, next);
+            setNote({
+                kind: "ok",
+                text: `Signed. ${signed.hash.slice(0, 12)}… Waiting for it to land on chain, a few seconds.`,
+            });
+            await waitForContent(contract, next);
+            return signed;
+        });
     }
 
     if (generator === undefined) {
@@ -168,15 +195,7 @@ export default function ManageGeneratorPage({ params }: { params: Promise<{ addr
                             <button
                                 type="button"
                                 disabled={busy !== null}
-                                onClick={() =>
-                                    void run("tzip", (c) =>
-                                        pushContent(
-                                            c,
-                                            generator.address,
-                                            JSON.stringify(patchTzipFields(content)),
-                                        ),
-                                    )
-                                }
+                                onClick={() => void patchContent("tzip", patchTzipFields)}
                                 className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-60"
                             >
                                 {busy === "tzip" ? "Signing…" : "Push update"}
@@ -193,12 +212,8 @@ export default function ManageGeneratorPage({ params }: { params: Promise<{ addr
                                 type="button"
                                 disabled={busy !== null}
                                 onClick={() =>
-                                    void run("credits", (c) =>
-                                        pushContent(
-                                            c,
-                                            generator.address,
-                                            JSON.stringify(patchAuthors(content, credits)),
-                                        ),
+                                    void patchContent("credits", (current) =>
+                                        patchAuthors(current, credits),
                                     )
                                 }
                                 className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-60"
@@ -208,18 +223,22 @@ export default function ManageGeneratorPage({ params }: { params: Promise<{ addr
                         </Control>
                     )}
 
+                    <CoverControl
+                        generator={generator}
+                        content={content}
+                        busy={busy === "cover"}
+                        disabled={busy !== null}
+                        onSave={(cover) =>
+                            void patchContent("cover", (current) => patchCover(current, cover))
+                        }
+                    />
+
                     <TagsControl
                         initial={cleanTags(content.tags)}
                         busy={busy === "tags"}
                         disabled={busy !== null}
                         onSave={(tags) =>
-                            void run("tags", (c) =>
-                                pushContent(
-                                    c,
-                                    generator.address,
-                                    JSON.stringify(patchTags(content, tags)),
-                                ),
-                            )
+                            void patchContent("tags", (current) => patchTags(current, tags))
                         }
                     />
                 </div>
@@ -227,6 +246,7 @@ export default function ManageGeneratorPage({ params }: { params: Promise<{ addr
 
             {note && (
                 <p
+                    role="status"
                     className={`mt-6 rounded-md px-3 py-2 text-sm ${
                         note.kind === "ok"
                             ? "border border-success/40 bg-success/10"
@@ -448,6 +468,143 @@ function Control({
     );
 }
 
+interface Cover {
+    uri: string;
+    thumbUri: string;
+    seed: string;
+}
+
+function CoverControl({
+    generator,
+    content,
+    busy,
+    disabled,
+    onSave,
+}: {
+    generator: Generator;
+    content: Record<string, unknown>;
+    busy: boolean;
+    disabled: boolean;
+    onSave: (cover: Cover) => void;
+}) {
+    const text = (value: unknown) => (typeof value === "string" ? value : "");
+    const uri = text(content.displayUri) || text(content.thumbnailUri);
+    const thumbUri = text(content.thumbnailUri) || uri;
+    const seed = text(content.aleaCoverSeed);
+    const current = useMemo(
+        () => (uri && seed ? { uri, thumbUri, seed } : null),
+        [uri, thumbUri, seed],
+    );
+
+    const [open, setOpen] = useState(false);
+    const [picked, setPicked] = useState<Cover | null>(null);
+    useEffect(() => {
+        setOpen(false);
+        setPicked(null);
+    }, [uri]);
+
+    // Saving closes the picker and takes the focused button with it, so focus
+    // goes back to the button beside the cover that changed.
+    const toggleRef = useRef<HTMLButtonElement>(null);
+    const saving = useRef("");
+    useEffect(() => {
+        if (disabled || !uri || saving.current !== uri) return;
+        toggleRef.current?.focus();
+        saving.current = "";
+    }, [disabled, uri]);
+
+    const { deps, ready, error } = useDeps(open ? generator.code : "");
+    const drawable = generator.sealed && generator.code !== "";
+
+    return (
+        <Control
+            stack
+            title="Cover"
+            detail="The picture people see wherever your generator is listed. One signature changes it, and nothing else in your metadata changes."
+        >
+            <div className="flex items-center gap-4">
+                {uri ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                        src={ipfsImageUrl(thumbUri)}
+                        alt="Current cover"
+                        className="h-24 w-24 shrink-0 rounded-md border border-border bg-black object-cover"
+                    />
+                ) : (
+                    <span className="flex h-24 w-24 shrink-0 items-center justify-center rounded-md border border-dashed border-border px-2 text-center text-xs text-muted-foreground">
+                        No cover yet
+                    </span>
+                )}
+                {drawable ? (
+                    <button
+                        ref={toggleRef}
+                        type="button"
+                        disabled={disabled}
+                        aria-expanded={open}
+                        onClick={() => {
+                            setOpen(!open);
+                            setPicked(null);
+                        }}
+                        className="min-h-[42px] rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
+                    >
+                        {open ? "Cancel" : uri ? "Change cover" : "Choose a cover"}
+                    </button>
+                ) : (
+                    <p className="text-xs text-muted-foreground">
+                        {generator.sealed
+                            ? "A new cover is drawn from code stored on chain, and this generator keeps its code at an outside link."
+                            : "Finish publishing this generator to change its cover."}
+                    </p>
+                )}
+            </div>
+
+            {open && drawable && (
+                <fieldset
+                    disabled={disabled}
+                    aria-label="Choose a new cover"
+                    className="mt-4 min-w-0 space-y-4 border-t border-border pt-4"
+                >
+                    {error ? (
+                        <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs">
+                            {error}
+                        </p>
+                    ) : !ready ? (
+                        <p className="text-xs text-muted-foreground">Loading libraries…</p>
+                    ) : (
+                        <CoverPicker
+                            html={generator.code}
+                            params={generator.paramsSchema?.params ?? []}
+                            deps={deps}
+                            baseSeed={generator.address}
+                            initialCover={current}
+                            onCaptured={setPicked}
+                        />
+                    )}
+                    <div className="space-y-2">
+                        <button
+                            type="button"
+                            disabled={!picked || picked.uri === uri}
+                            onClick={() => {
+                                if (!picked) return;
+                                saving.current = picked.uri;
+                                onSave(picked);
+                            }}
+                            className="min-h-[42px] rounded-md bg-alea-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-alea-700 disabled:opacity-50"
+                        >
+                            {busy ? "Signing…" : "Save cover"}
+                        </button>
+                        <p className="text-xs text-muted-foreground">
+                            Aleatory shows the new cover within a few minutes, and objkt and other
+                            marketplaces pick it up on their own schedule. A fresh mint shows the
+                            cover you published with until its own image is ready.
+                        </p>
+                    </div>
+                </fieldset>
+            )}
+        </Control>
+    );
+}
+
 function TagsControl({
     initial,
     busy,
@@ -541,4 +698,15 @@ function Row({ label, value, mono }: { label: string; value: React.ReactNode; mo
             </dd>
         </div>
     );
+}
+
+/** Wait for the indexer to hold the document that was just signed. */
+async function waitForContent(generator: string, contentJson: string): Promise<void> {
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 2_000));
+        const current = await fetchRawContentLive(generator).catch(() => null);
+        if (JSON.stringify(current) === contentJson) return;
+    }
+    throw new Error("Signed, and still not on chain after a minute. This page keeps checking.");
 }

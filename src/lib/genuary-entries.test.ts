@@ -28,6 +28,7 @@ import {
     type MadeUpGenerator,
 } from "./genuary-month.mock";
 import { addBlockedGenerator, resetGenuaryStoreForTesting } from "./genuary-store";
+import { patchCover } from "./tzip";
 
 /** Time, running fast enough that the pace TzKT is asked at does not hold the test up. */
 const PACE = 40;
@@ -213,6 +214,55 @@ async function run() {
                 `day ${day}`,
             );
         }
+    });
+
+    await test("a new cover leaves an entry's day, tags and artist as they were", async () => {
+        const [piece] = madeUpMonth(1, 5);
+        const noon = levelAt(START + 4.5 * DAY);
+        const cutoff = levelAt(START + 5 * DAY);
+        const doc = {
+            name: "Piece",
+            tags: ["genuary27"],
+            displayUri: `ipfs://${"Qm".padEnd(46, "1")}`,
+        };
+        const swap = (level: number, digit: string) => {
+            piece.documents.push({
+                level,
+                doc: patchCover(doc, {
+                    uri: `ipfs://${"Qm".padEnd(46, digit)}`,
+                    thumbUri: `ipfs://${"Qm".padEnd(46, digit)}`,
+                    seed: "oo",
+                }),
+            });
+            piece.calls.push({ level, entrypoint: "set_metadata" });
+        };
+        Object.assign(piece, {
+            old: false,
+            deployed: noon,
+            calls: [],
+            documents: [{ level: noon, doc }],
+        });
+        const read = async (day: number) => {
+            setClock(START + day * DAY);
+            chain.head = levelAt(START + day * DAY);
+            return (await scan()).entries.map(({ address, day, tags, creators }) => ({
+                address,
+                day,
+                tags,
+                creators,
+            }));
+        };
+        await begin([piece], 4.6);
+        const before = await read(4.6);
+        assert.deepEqual(
+            before.map((e) => [e.day, e.tags]),
+            [[5, ["genuary27"]]],
+        );
+        // Once while the day is open, once after it has closed.
+        swap(levelAt(START + 4.7 * DAY), "2");
+        assert.deepEqual(await read(4.8), before);
+        swap(cutoff + 100, "3");
+        for (const day of [5.5, 12]) assert.deepEqual(await read(day), before, `day ${day}`);
     });
 
     await test("a blocked entry is out at once, with no scan between", async () => {

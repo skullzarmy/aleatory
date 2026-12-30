@@ -241,7 +241,8 @@ function Shell({ children }: { children: React.ReactNode }) {
         <div className="mx-auto max-w-3xl px-4 py-8">
             <h1 className="text-xl font-semibold tracking-tight">Your generators</h1>
             <p className="mb-6 mt-2 text-sm text-muted-foreground">
-                Change the price, pause sales, shrink an edition, or switch who renders your images.
+                Change the price or the cover, pause sales, shrink an edition, or switch who renders
+                your images.
             </p>
             {children}
         </div>
