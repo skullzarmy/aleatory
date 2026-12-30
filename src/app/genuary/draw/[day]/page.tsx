@@ -64,7 +64,6 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
 
     return (
         <div className="mx-auto max-w-4xl px-4 py-10 sm:py-12">
-            <DayTurn nowIso={now.toISOString()} />
             <Link
                 href={`/genuary?day=${String(day).padStart(2, "0")}#day-section`}
                 className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-genuary"
@@ -107,6 +106,7 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
 
             {!result ? (
                 <div className="mt-8 rounded-xl border border-border bg-card-background p-6 text-sm text-muted-foreground">
+                    <DayTurn nowIso={now.toISOString()} />
                     {now.getTime() < Date.parse(cutoff) ? (
                         <p>
                             {now.getTime() < opensMs
