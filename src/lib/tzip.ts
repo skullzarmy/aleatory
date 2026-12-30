@@ -55,6 +55,19 @@ export function patchTags(
     return { ...content, tags: cleanTags(tags) };
 }
 
+/** `content` with its cover replaced, under the keys a deploy writes it to. Everything else passes through untouched. */
+export function patchCover(
+    content: Record<string, unknown>,
+    cover: { uri: string; thumbUri: string; seed: string },
+): Record<string, unknown> {
+    return {
+        ...content,
+        displayUri: cover.uri,
+        thumbnailUri: cover.thumbUri,
+        aleaCoverSeed: cover.seed,
+    };
+}
+
 /** `content` with every field `missingTzipFields` would flag filled in. Everything else passes through untouched. */
 export function patchTzipFields(content: Record<string, unknown>): Record<string, unknown> {
     const interfaces = Array.isArray(content.interfaces) ? [...content.interfaces] : [];

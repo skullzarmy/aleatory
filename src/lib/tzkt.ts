@@ -1083,15 +1083,28 @@ export async function fetchGeneratorMeta(address: string): Promise<GeneratorMeta
  * with only that field changed.
  */
 export async function fetchRawContent(address: string): Promise<Record<string, unknown> | null> {
-    const row = await narrow<{ value?: string }>(
-        `/v1/contracts/${address}/bigmaps/metadata/keys/content`,
-        300,
-    );
+    return rawContentFrom(await narrow<{ value?: string }>(contentPath(address), 300));
+}
 
-    const raw = (row as { value?: string } | null)?.value;
-    if (!raw) return null;
+/**
+ * The same document past every cache, for patching and writing back. Throws
+ * when it cannot be read: a write has to start from what is on chain.
+ */
+export async function fetchRawContentLive(address: string): Promise<Record<string, unknown>> {
+    const doc = rawContentFrom(
+        await getLive<{ value?: string } | null>(contentPath(address)).catch(() => null),
+    );
+    if (!doc)
+        throw new Error("This generator's metadata could not be read. Try again in a moment.");
+    return doc;
+}
+
+const contentPath = (address: string) => `/v1/contracts/${address}/bigmaps/metadata/keys/content`;
+
+function rawContentFrom(row: { value?: string } | null): Record<string, unknown> | null {
+    if (!row?.value) return null;
     try {
-        return JSON.parse(bytesToString(raw)) as Record<string, unknown>;
+        return JSON.parse(bytesToString(row.value)) as Record<string, unknown>;
     } catch {
         return null;
     }
