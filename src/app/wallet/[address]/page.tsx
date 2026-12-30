@@ -182,7 +182,8 @@ export default async function WalletPage({
                                     className="text-sm font-medium text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
                                 >
                                     Collector&apos;s Cup: rank {cupStanding.rank} ·{" "}
-                                    {formatTez(Number(cupStanding.totalMutez))} ꜩ counted
+                                    {formatTez(Number(cupStanding.totalMutez))}
+                                    <span className="xtz">&nbsp;XTZ</span> counted
                                 </Link>
                             ) : null}
                         </div>

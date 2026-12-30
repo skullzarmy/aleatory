@@ -12,6 +12,7 @@ import { PrizesSection } from "@/components/genuary/PrizesSection";
 import { StampCardBand } from "@/components/genuary/StampCardBand";
 import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
 import { DayGrid } from "@/components/genuary/DayGrid";
+import { DayTurn } from "@/components/genuary/DayTurn";
 import { GenuaryClosing } from "@/components/genuary/GenuaryClosing";
 import { GenuaryFaq } from "@/components/genuary/GenuaryFaq";
 import { GlobeSection } from "@/components/genuary/GlobeSection";
@@ -134,6 +135,7 @@ export default async function GenuaryPage({
         return (
             <div className="pb-16 sm:pb-20">
                 {storeUnavailable && <EventStoreUnavailableNotice />}
+                <DayTurn nowIso={now.toISOString()} />
                 <GenuaryHero
                     windowStartIso={windowStartIso}
                     clockOffsetMs={clockOffsetMs}
@@ -471,7 +473,7 @@ export default async function GenuaryPage({
                             <p className="text-sm text-muted-foreground">
                                 No entries yet.{" "}
                                 <Link
-                                    href="/studio/new"
+                                    href={`/studio/new?genuary=${String(selectedDay).padStart(2, "0")}`}
                                     className="font-semibold text-foreground underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
                                 >
                                     Make the first one.
@@ -561,6 +563,7 @@ export default async function GenuaryPage({
                 initialNowIso={now.toISOString()}
                 entryCount={entriesUnread ? 0 : (entriesByDay.get(clock.day) ?? []).length}
             />
+            <DayTurn nowIso={now.toISOString()} />
             <PrizeBand
                 cup={
                     showCup && cupState
@@ -579,7 +582,7 @@ export default async function GenuaryPage({
             </Chapter>
             <Chapter>
                 <PrizesSection
-                    live
+                    today={clock.day}
                     cup={
                         showCup && cupState ? (
                             <CollectorsCupBand

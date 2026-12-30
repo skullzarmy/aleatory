@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { AccountLink } from "@/components/account/AccountLink";
+import { DayTurn } from "@/components/genuary/DayTurn";
 import { GenuaryInMemoryBadge } from "@/components/genuary/GenuaryTribute";
 import { GENUARY, GENUARY_DAYS, dayCutoffIso, genuaryDayDate } from "@/lib/genuary";
 import { formatUtcLongDate, formatUtcMinute } from "@/lib/genuary-cup-visibility";
@@ -105,6 +106,7 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
 
             {!result ? (
                 <div className="mt-8 rounded-xl border border-border bg-card-background p-6 text-sm text-muted-foreground">
+                    <DayTurn nowIso={now.toISOString()} />
                     {now.getTime() < Date.parse(cutoff) ? (
                         <p>
                             {now.getTime() < opensMs

@@ -103,7 +103,7 @@ export function GenuaryTodayCard({
 
                 <div className="mt-6 flex flex-wrap items-center gap-3">
                     <Link
-                        href="/studio/new"
+                        href={`/studio/new?genuary=${String(day).padStart(2, "0")}`}
                         className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-genuary px-5 py-2.5 text-sm font-semibold text-genuary-foreground transition-opacity hover:opacity-90"
                     >
                         <span>Make Day {day} in Studio</span>

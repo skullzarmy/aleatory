@@ -10,6 +10,7 @@ import {
     type CupLeaderboardRowView,
 } from "@/components/genuary/CupLeaderboardClient";
 import { CupPrize } from "@/components/genuary/CupStakes";
+import { DayTurn } from "@/components/genuary/DayTurn";
 import { BRAND, tzktLink } from "@/lib/config";
 import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
 import { activeCupWinner } from "@/lib/genuary-cup-core.mjs";
@@ -106,6 +107,7 @@ export default async function GenuaryCupPage() {
 
     return (
         <div className="mx-auto max-w-5xl space-y-12 px-4 py-10 sm:py-14">
+            <DayTurn nowIso={now.toISOString()} />
             {/* Header */}
             <header className="space-y-5 border-b border-border pb-8">
                 <div
@@ -148,7 +150,8 @@ export default async function GenuaryCupPage() {
                                     withAvatar
                                 />
                                 <span className="font-mono text-xs text-muted-foreground">
-                                    {formatTezFixed(Number(winner.totalMutez))} ꜩ counted
+                                    {formatTezFixed(Number(winner.totalMutez))}
+                                    <span className="xtz">&nbsp;XTZ</span> counted
                                 </span>
                                 <a
                                     href="/genuary/cup/result.json"

@@ -54,7 +54,7 @@ export function HowToEnter({
                         <p className="mt-3 text-base font-medium leading-snug text-foreground">
                             Make a generator in{" "}
                             <Link
-                                href="/studio"
+                                href={`/studio/new?genuary=${dayTag.replace("day-", "")}`}
                                 className="underline decoration-genuary/60 underline-offset-4 hover:text-genuary"
                             >
                                 {BRAND.name} Studio

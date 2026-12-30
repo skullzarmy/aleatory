@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ReadFailed } from "@/components/ReadFailed";
+import { DayTurn } from "@/components/genuary/DayTurn";
 import { Theater } from "@/components/genuary/Theater";
 import { BRAND } from "@/lib/config";
 import { getGenuaryClockState } from "@/lib/genuary";
@@ -26,7 +27,8 @@ export const metadata: Metadata = {
 
 export default async function GenuaryTheaterPage() {
     const windowStartIso = getGenuaryWindowStartIso();
-    const clock = getGenuaryClockState(getGenuaryNow().getTime(), windowStartIso);
+    const now = getGenuaryNow();
+    const clock = getGenuaryClockState(now.getTime(), windowStartIso);
     const entries = await theaterPlaylist().catch(() => null);
     if (!entries) return <ReadFailed />;
 
@@ -49,6 +51,7 @@ export default async function GenuaryTheaterPage() {
                 <Theater entries={entries} ended={clock.phase === "after"} />
             ) : (
                 <div className="rounded-2xl border border-dashed border-border bg-card-background p-8 text-center sm:p-12">
+                    <DayTurn nowIso={now.toISOString()} />
                     <p className="text-lg font-semibold text-foreground">
                         {clock.phase === "before"
                             ? `The show starts ${getCupWindowDates(windowStartIso).startDate} at 00:00 UTC.`

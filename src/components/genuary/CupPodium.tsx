@@ -110,7 +110,8 @@ export function CupPodium({
                                             isFirst ? "text-lg" : "text-base"
                                         }`}
                                     >
-                                        {entry.totalFormatted} ꜩ
+                                        {entry.totalFormatted}
+                                        <span className="xtz">&nbsp;XTZ</span>
                                     </p>
                                 </div>
                             ) : (

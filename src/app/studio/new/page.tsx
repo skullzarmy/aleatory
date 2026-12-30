@@ -7,7 +7,8 @@ import { getKind, RUNTIME_KINDS } from "@/lib/runtimes";
 import { templateFor, templateParamsFor, templateParamsReadBy } from "@/lib/templates";
 import { packageFromFile, packageFromHtml, type PackagedProject } from "@/lib/project";
 import { detectKind, detectParams } from "@/lib/detect";
-import { newDraft, saveDraft } from "@/lib/draft";
+import { genuaryStartingTags } from "@/components/studio/GenuaryEntryToggle";
+import { type Draft, newDraft, saveDraft } from "@/lib/draft";
 import type { ParamSpec } from "@/lib/params";
 
 /**
@@ -56,13 +57,18 @@ export default function NewGeneratorPage() {
     // because everything shown about it is still up for correction.
     const [opened, setOpened] = useState<Held | null>(null);
 
+    async function openDraft(draft: Draft) {
+        const forGenuary = new URLSearchParams(window.location.search).has("genuary");
+        await saveDraft(forGenuary ? { ...draft, tags: await genuaryStartingTags() } : draft);
+        router.push(`/studio/${draft.id}`);
+    }
+
     async function start(name: string, html: string, params = templateParamsFor(kindId)) {
         setBusy(true);
         setError(null);
         try {
             const draft = newDraft(name, kindId, packageFromHtml(html), params);
-            await saveDraft(draft);
-            router.push(`/studio/${draft.id}`);
+            await openDraft(draft);
         } catch (e) {
             setBusy(false);
             setError(e instanceof Error ? e.message : "Could not open that.");
@@ -120,8 +126,7 @@ export default function NewGeneratorPage() {
                     ? []
                     : templateParamsReadBy(held.project.html, kindId),
             );
-            await saveDraft(draft);
-            router.push(`/studio/${draft.id}`);
+            await openDraft(draft);
         } catch (e) {
             setBusy(false);
             setError(e instanceof Error ? e.message : "Could not open that.");

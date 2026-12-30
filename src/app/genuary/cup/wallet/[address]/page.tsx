@@ -74,7 +74,7 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
     } else if (isIneligible) {
         summaryLine = "Not eligible for the Cup";
     } else if (standing) {
-        summaryLine = `Rank ${standing.rank} of ${data.standings.length} · ${formatTezFixed(Number(standing.totalMutez))} ꜩ counted`;
+        summaryLine = `Rank ${standing.rank} of ${data.standings.length} · ${formatTezFixed(Number(standing.totalMutez))} XTZ counted`;
     } else {
         summaryLine = "No counted collecting for this wallet yet.";
     }
@@ -183,10 +183,12 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
                                                 </Link>
                                             </td>
                                             <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs tabular-nums text-foreground">
-                                                {formatTezFixed(Number(tx.amountMutez))} ꜩ
+                                                {formatTezFixed(Number(tx.amountMutez))}
+                                                <span className="xtz">&nbsp;XTZ</span>
                                             </td>
                                             <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs tabular-nums text-muted-foreground">
-                                                {formatTezFixed(Number(tx.feesMutez))} ꜩ
+                                                {formatTezFixed(Number(tx.feesMutez))}
+                                                <span className="xtz">&nbsp;XTZ</span>
                                             </td>
                                             <td className="px-4 py-3 text-xs capitalize text-muted-foreground">
                                                 {tx.kind}
@@ -226,8 +228,10 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
                                         </Link>
                                     </p>
                                     <p className="font-mono text-foreground">
-                                        Amount: {formatTezFixed(Number(tx.amountMutez))} ꜩ · Fees:{" "}
-                                        {formatTezFixed(Number(tx.feesMutez))} ꜩ
+                                        Amount: {formatTezFixed(Number(tx.amountMutez))}
+                                        <span className="xtz">&nbsp;XTZ</span> · Fees:{" "}
+                                        {formatTezFixed(Number(tx.feesMutez))}
+                                        <span className="xtz">&nbsp;XTZ</span>
                                     </p>
                                 </li>
                             ))}
@@ -304,10 +308,12 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
                                                 </Link>
                                             </td>
                                             <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs tabular-nums text-foreground">
-                                                {formatTezFixed(Number(ex.amountMutez))} ꜩ
+                                                {formatTezFixed(Number(ex.amountMutez))}
+                                                <span className="xtz">&nbsp;XTZ</span>
                                             </td>
                                             <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs tabular-nums text-muted-foreground">
-                                                {formatTezFixed(Number(ex.feesMutez))} ꜩ
+                                                {formatTezFixed(Number(ex.feesMutez))}
+                                                <span className="xtz">&nbsp;XTZ</span>
                                             </td>
                                             <td className="px-4 py-3 text-xs text-muted-foreground">
                                                 {ex.reason}
@@ -335,7 +341,8 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
                                             <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                                         </a>
                                         <span className="font-mono text-foreground">
-                                            {formatTezFixed(Number(ex.amountMutez))} ꜩ
+                                            {formatTezFixed(Number(ex.amountMutez))}
+                                            <span className="xtz">&nbsp;XTZ</span>
                                         </span>
                                     </div>
                                     <p className="text-foreground">
@@ -347,7 +354,8 @@ export default async function GenuaryCupWalletPage({ params }: { params: Params 
                                         </Link>
                                     </p>
                                     <p className="font-mono text-muted-foreground">
-                                        Fees: {formatTezFixed(Number(ex.feesMutez))} ꜩ
+                                        Fees: {formatTezFixed(Number(ex.feesMutez))}
+                                        <span className="xtz">&nbsp;XTZ</span>
                                     </p>
                                     <p className="text-muted-foreground">{ex.reason}</p>
                                 </li>
