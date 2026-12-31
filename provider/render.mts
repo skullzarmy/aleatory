@@ -144,18 +144,21 @@ function harness(seed: string, params: Record<string, unknown>): string {
     ready: finish
   };
 
-  // A piece refused WebGL by a browser that has none for any canvas. Its
-  // picture is never published, so the capture ends here. A canvas already
-  // drawing in 2D is refused in every browser, which is why a fresh one is
-  // asked, once.
+  // A piece refused WebGL by a browser that has none. Its picture is never
+  // published, so the capture ends here. Every browser refuses a canvas that
+  // is already drawing another way, and one that asked for more than software
+  // WebGL, so those two are told apart: by remembering the canvases in use,
+  // and by asking a fresh one, once.
   var askCanvas = window.HTMLCanvasElement && HTMLCanvasElement.prototype.getContext;
+  var inUse = new WeakSet();
   var hasWebgl;
   [window.HTMLCanvasElement, window.OffscreenCanvas].forEach(function (Canvas) {
     if (!Canvas) return;
     var getContext = Canvas.prototype.getContext;
     Canvas.prototype.getContext = function (type) {
       var context = getContext.apply(this, arguments);
-      if (!context && /^(webgl2?|experimental-webgl)$/.test(type)) {
+      if (context) inUse.add(this);
+      else if (!inUse.has(this) && /^(webgl2?|experimental-webgl)$/.test(type)) {
         if (hasWebgl === undefined) {
           hasWebgl = !!askCanvas.call(document.createElement("canvas"), "webgl");
         }
