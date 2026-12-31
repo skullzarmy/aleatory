@@ -17,6 +17,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { assembleDocument } from "../src/lib/document-core.js";
+import { capture, openLab } from "./lab.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -43,6 +44,12 @@ const SIZE = 1000;
  * viewer or the renderer is the one waiting on it.
  */
 const CAPTURE_TIMEOUT_MS = 22_000;
+
+/**
+ * Browser Run's own request ceiling is ~100s; staying above it lets
+ * Cloudflare's 422 / selector error return before the client aborts.
+ */
+const REQUEST_TIMEOUT_MS = CAPTURE_TIMEOUT_MS + 90_000;
 
 export interface RenderInput {
     /** The generator, decoded. Already has its libraries inlined if it needs any. */
@@ -137,6 +144,33 @@ function harness(seed: string, params: Record<string, unknown>): string {
     ready: finish
   };
 
+  // A piece refused WebGL by a browser that has none. Its picture is never
+  // published, so the capture ends here. Every browser refuses a canvas that
+  // is already drawing another way, and one that asked for more than software
+  // WebGL, so those two are told apart: by remembering the canvases in use,
+  // and by asking a fresh one, once.
+  var askCanvas = window.HTMLCanvasElement && HTMLCanvasElement.prototype.getContext;
+  var inUse = new WeakSet();
+  var hasWebgl;
+  [window.HTMLCanvasElement, window.OffscreenCanvas].forEach(function (Canvas) {
+    if (!Canvas) return;
+    var getContext = Canvas.prototype.getContext;
+    Canvas.prototype.getContext = function (type) {
+      var context = getContext.apply(this, arguments);
+      if (context) inUse.add(this);
+      else if (!inUse.has(this) && /^(webgl2?|experimental-webgl)$/.test(type)) {
+        if (hasWebgl === undefined) {
+          hasWebgl = !!askCanvas.call(document.createElement("canvas"), "webgl");
+        }
+        if (!hasWebgl) {
+          document.documentElement.setAttribute("data-alea-no-webgl", "1");
+          finish();
+        }
+      }
+      return context;
+    };
+  });
+
   // A piece that never signals is captured on the ceiling rather than never.
   setTimeout(function () {
     autoCaptured = true;
@@ -217,6 +251,25 @@ function autoCapturedFrom(contentHtml: string): boolean {
     return m[1] === "1";
 }
 
+/** True when the piece asked for WebGL and the browser had none to give. */
+function refusedWebgl(contentHtml: string): boolean {
+    return /data-alea-no-webgl="1"/.test(contentHtml);
+}
+
+/**
+ * The same document again, in a lab session, which has WebGL. Refused there
+ * too, this throws: the piece stays pending and the next pass tries it again.
+ */
+async function renderInLab(html: string, config: RenderConfig): Promise<RenderResult> {
+    const { png, root } = await capture(openLab(config, REQUEST_TIMEOUT_MS), html, {
+        size: SIZE,
+        readyMs: CAPTURE_TIMEOUT_MS,
+        limitMs: REQUEST_TIMEOUT_MS,
+    });
+    if (refusedWebgl(root)) throw new Error("the piece needs WebGL and the lab session has none");
+    return { png, features: featuresFrom(root), autoCaptured: autoCapturedFrom(root) };
+}
+
 /** Extract a short, account-free reason from Browser Run's `errors` array. */
 export function formatBrowserErrors(errors: unknown): string {
     if (!Array.isArray(errors) || errors.length === 0) return "";
@@ -231,6 +284,7 @@ export function formatBrowserErrors(errors: unknown): string {
 
 /** Render one piece. Returns the PNG bytes and whatever traits it reported. */
 export async function render(input: RenderInput, config: RenderConfig): Promise<RenderResult> {
+    const html = buildDocument(input);
     const res = await fetch(`${API}/${config.accountId}/browser-rendering/snapshot`, {
         method: "POST",
         headers: {
@@ -238,7 +292,7 @@ export async function render(input: RenderInput, config: RenderConfig): Promise<
             "content-type": "application/json",
         },
         body: JSON.stringify({
-            html: buildDocument(input),
+            html,
             // Both in one call: the page's HTML, for the features attribute,
             // and the screenshot, in the same browser session /screenshot
             // alone would have opened. No second render, no added cost.
@@ -250,9 +304,7 @@ export async function render(input: RenderInput, config: RenderConfig): Promise<
             gotoOptions: { waitUntil: "domcontentloaded", timeout: CAPTURE_TIMEOUT_MS },
             screenshotOptions: { type: "png", omitBackground: false },
         }),
-        // Browser Run's own request ceiling is ~100s; staying above it lets
-        // Cloudflare's 422 / selector error return before the client aborts.
-        signal: AbortSignal.timeout(CAPTURE_TIMEOUT_MS + 90_000),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -285,6 +337,7 @@ export async function render(input: RenderInput, config: RenderConfig): Promise<
             );
         }
         const content = json.result?.content ?? "";
+        if (refusedWebgl(content)) return renderInLab(html, config);
         return {
             png: Uint8Array.from(Buffer.from(b64, "base64")),
             features: featuresFrom(content),

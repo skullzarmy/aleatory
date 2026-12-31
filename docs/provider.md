@@ -368,6 +368,18 @@ If you run your own provider: Browser Run is Cloudflare's, and which GPU
 backend it renders with is their infrastructure choice, not something this
 spec pins. Observed as of this writing, not guaranteed to stay true:
 
+- WebGL is drawn in a second browser. Since December 14, 2026 the browsers
+  behind the REST endpoint answer null to a piece that asks for WebGL, so
+  `provider/render.mts` draws that piece again in a Browser Run
+  [lab session](https://developers.cloudflare.com/browser-run/features/lab/),
+  which still has it. It uses the same account and token. Cloudflare calls lab
+  sessions experimental and can change them at any time.
+- A piece that gets no WebGL there either is left pending and tried again, so
+  a blank image is never published for it. The log says `the piece needs WebGL
+  and the lab session has none`, or `the lab session would not open`.
+- Lab sessions count against Browser Run's session limits: a new browser every
+  20 seconds and 10 minutes a day on Workers Free, 3 a second on Workers Paid.
+- Drawing a WebGL piece needs Node 22 or newer.
 - A shader-heavy piece can render measurably differently depending on
   whether the backend is a real GPU or software rendering (SwiftShader) —
   differences of up to roughly 100 tonal levels in shader-heavy regions have
@@ -422,4 +434,5 @@ beyond the agent, no wallet with funds, no database, and no library store: a
 declared library is fetched and verified per render, and cached by its digest.
 
 Rendering goes through Cloudflare Browser Run's REST endpoint, which takes the
-document directly. There is no worker to deploy and no public URL to guard.
+document directly, and a lab session for a piece that needs WebGL. There is no
+worker to deploy and no public URL to guard.
