@@ -15,6 +15,7 @@ one, and [ALEATORY-001 §5](../docs/interface.md) for what conformance requires.
 |---|---|
 | `provider.ts` | The work: find pieces needing rendering, draw, pin, publish. |
 | `render.ts` | The harness. Installs `$alea`, seeds it, freezes the clock, blocks the network, captures. |
+| `lab.mts` | The second browser, for a piece that needs WebGL. |
 | `libraries.ts` | Resolving a piece's declared libraries and verifying them by hash. |
 | `metadata.ts` | The TZIP-21 document a piece carries. One builder, so a published document and the studio's preview agree. |
 | `claims.ts` | The Genuary 2027 stamp card minter, which our own daemon runs beside its queue. `turns.mts` lets pieces and cards share the agent's key, pieces first. See [stamp-card.md](../docs/stamp-card.md). |

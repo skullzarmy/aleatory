@@ -17,7 +17,7 @@
         "router": "npx tsx contract/router.ts",
         "deploy:collection": "npx tsx contract/deploy-collection.ts",
         "test:metadata": "npx tsx provider/metadata.test.ts",
-        "test:provider": "npx tsx provider/provider.test.mts && npx tsx provider/claims.test.mts",
+        "test:provider": "npx tsx provider/provider.test.mts && npx tsx provider/lab.test.mts && npx tsx provider/claims.test.mts",
         "build:icons": "npx tsx scripts/build-icons.mts",
         "build:stamp-card": "npx tsx scripts/build-stamp-card.mts",
         "build:social": "npx tsx scripts/build-social.mts",
