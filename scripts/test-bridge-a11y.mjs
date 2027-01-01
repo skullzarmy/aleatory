@@ -1104,12 +1104,12 @@ try {
             const clickText = (text) =>
                 cdp.eval(`(async () => {
                     const all = [...document.querySelectorAll('button')].filter(b => b.offsetParent);
-                    all.find(b => b.textContent?.trim().startsWith(${JSON.stringify(text)}))?.click();
+                    all.find(b => b.textContent?.trim().startsWith('${text}'))?.click();
                     await new Promise(r => setTimeout(r, 250));
                 })()`);
             const lastRow = `[...document.querySelectorAll('[role="group"][aria-describedby^="param-"]')].at(-1)`;
             const fieldIn = (label) =>
-                `[...${lastRow}.querySelectorAll('label')].find(l => l.querySelector('span')?.textContent === ${JSON.stringify(label)})?.querySelector('input')`;
+                `[...${lastRow}.querySelectorAll('label')].find(l => l.querySelector('span')?.textContent === '${label}')?.querySelector('input')`;
             const press = async (key, code) => {
                 for (const type of ["keyDown", "keyUp"])
                     await cdp.send("Input.dispatchKeyEvent", {
