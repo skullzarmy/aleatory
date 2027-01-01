@@ -9,7 +9,7 @@ import { SeedGrid } from "./SeedGrid";
 import { Checks } from "./Checks";
 import { PreflightModal } from "./PreflightModal";
 import { Cost } from "./Cost";
-import { ParamsPanel } from "./ParamsPanel";
+import { ParamsPanel, useParamRows } from "./ParamsPanel";
 import { MetadataPanel } from "./MetadataPanel";
 import { LibraryPicker } from "./LibraryPicker";
 import { BridgeStudioBar, StudioTour, StudioTourBanner } from "./StudioTour";
@@ -78,6 +78,7 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
         kind,
         detailsStatus,
     } = useStudioWorkspace(initial);
+    const declaration = useParamRows(params, (next) => setHtml(withParams(draft.html, next)));
     const [tool, setTool] = useState<Tool>("preview");
     const [showPreflight, setShowPreflight] = useState(false);
     const [bridgeContext, setBridgeContext] = useState(false);
@@ -190,6 +191,20 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
         return () => wide.removeEventListener("change", snap);
     }, []);
 
+    // The draft still holds the last valid declaration, so publishing now would
+    // publish a value the artist is in the middle of replacing.
+    const handlePublish = () => {
+        if (declaration.errors.length === 0) {
+            setShowPreflight(true);
+            return;
+        }
+        setTool("params");
+        window.setTimeout(
+            () => document.querySelector<HTMLElement>("[data-param-errors]")?.focus(),
+            0,
+        );
+    };
+
     const handlePreflightPassed = useCallback(async () => {
         await persistNow({ preflightPassedHtml: draft.html });
         setShowPreflight(false);
@@ -274,7 +289,7 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
 
                     <button
                         type="button"
-                        onClick={() => setShowPreflight(true)}
+                        onClick={handlePublish}
                         className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-alea-600 px-4 py-2 text-sm font-medium text-white hover:bg-alea-700 coarse-touch-target"
                     >
                         Publish
@@ -462,10 +477,8 @@ export function Workspace({ draft: initial }: { draft: Draft }) {
                                 <div className="mt-4">
                                     <ParamsPanel
                                         specs={params}
+                                        declaration={declaration}
                                         values={resolveParams(params, values)}
-                                        onSpecsChange={(next) =>
-                                            setHtml(withParams(draft.html, next))
-                                        }
                                         onValuesChange={setValues}
                                     />
                                 </div>

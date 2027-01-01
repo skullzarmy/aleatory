@@ -131,6 +131,13 @@ console.log("\nParameter resolution");
         { id: "tint", label: "Tint", type: "color" as const, default: "#336699" },
     ];
 
+    for (const key of ["min", "max", "step", "default"] as const)
+        check(
+            `a cleared ${key} is not a valid declaration`,
+            validateSchema([{ ...specs[0], [key]: NaN }]).length > 0,
+            "the studio writes a valid set into the document and nothing else",
+        );
+
     check("clamps above the maximum", resolveParams(specs, { density: 99 }).density === 1);
     check("clamps below the minimum", resolveParams(specs, { density: -99 }).density === 0);
     check("snaps to the step grid", resolveParams(specs, { density: 0.6 }).density === 0.5);
