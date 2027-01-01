@@ -93,7 +93,7 @@
         "@taquito/taquito": "^25.2.0",
         "@taquito/utils": "^25.2.0",
         "@tezos-x/octez.connect-sdk": "^5.0.6",
-        "@uiw/react-codemirror": "^4.25.16",
+        "@uiw/react-codemirror": "^4.25.19",
         "@upstash/redis": "^1.41.1",
         "blakejs": "^1.2.1",
         "class-variance-authority": "^0.7.1",
