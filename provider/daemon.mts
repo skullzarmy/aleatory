@@ -13,6 +13,7 @@
  */
 import dotenv from "dotenv";
 import { createServer } from "node:http";
+import type { CardMinter } from "./claims.mts";
 dotenv.config();
 
 const {
@@ -20,6 +21,7 @@ const {
     contractActivities,
     generatorsServed,
     factoriesIgnored,
+    nodeNetwork,
     pendingIn,
     prepare,
     commit,
@@ -28,9 +30,6 @@ const {
 } = await import("./provider.mts");
 const { renderConfigFromEnv } = await import("./render.mts");
 const { heartbeat } = await import("./heartbeat.ts");
-// Only the provider with the line of claims loads the minter. Every other one
-// runs without it, whatever its network and whether or not `sharp` loads there.
-const minter = process.env.UPSTASH_REDIS_REST_URL ? await import("./claims.mts") : null;
 const { agentTurns } = await import("./turns.mts");
 const {
     keyFor,
@@ -94,8 +93,35 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
     });
 }
 
-/** The Genuary stamp card minter, on the provider that has the line of claims. */
-const cards = minter?.startCardMinter(log, () => stopping);
+/**
+ * The Genuary stamp card minter, on the provider that has the line of claims.
+ * Every other one runs without it.
+ */
+let cards = null as CardMinter | null;
+/** What keeps the minter from starting. */
+let cardsHeld = null as string | null;
+
+/**
+ * Loads the minter on the network the provider's own node is on, whatever the
+ * environment calls it. The site's code reads the network as it loads, so the
+ * node is asked first. One that has yet to answer holds up the cards and no piece.
+ */
+async function startCards() {
+    while (!stopping) {
+        try {
+            process.env.NEXT_PUBLIC_TEZOS_NETWORK = await nodeNetwork();
+            const { startCardMinter } = await import("./claims.mts");
+            cards = startCardMinter(log, () => stopping);
+            cardsHeld = null;
+            return;
+        } catch (e) {
+            cardsHeld = e instanceof Error ? e.message : String(e);
+            log(`cards: ${cardsHeld}, looking again in ${IDLE_MS / 1000}s`);
+            await new Promise((r) => setTimeout(r, IDLE_MS));
+        }
+    }
+}
+if (process.env.UPSTASH_REDIS_REST_URL) void startCards();
 
 /**
  * The wait between passes, woken early by a signal or a push. Most of this
@@ -374,15 +400,15 @@ while (!stopping) {
         // served.length, not scanned: an all-stuck pass leaves scanned at 0 too,
         // while an all-idle pass skipped unchanged generators cleanly.
         const blind = served.length > 0 && unchanged === 0 && scanFailed === scanned;
-        const cardProblem = cards?.problem();
+        // Said and not down: pieces are rendering, which is what the monitor watches.
+        const cardProblem = cardsHeld ?? cards?.problem();
         beat({
-            status: blind || cardProblem ? "down" : "up",
+            status: blind ? "down" : "up",
             msg: blind
                 ? `every scan failed (${scanned} generators)`
-                : cardProblem
-                  ? `stamp cards: ${cardProblem}`
-                  : `${scanned} scanned, ${unchanged} idle, ${scanFailed} scan failed, ` +
-                    `${published} published, ${failed} failed, ${stuck} stuck (skipped)`,
+                : (cardProblem ? `stamp cards: ${cardProblem}; ` : "") +
+                  `${scanned} scanned, ${unchanged} idle, ${scanFailed} scan failed, ` +
+                  `${published} published, ${failed} failed, ${stuck} stuck (skipped)`,
             ping: Date.now() - startedAt,
         });
         if (stuck > 0) {

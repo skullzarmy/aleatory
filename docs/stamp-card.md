@@ -148,10 +148,12 @@ contracts were deployed with (`TEZOS_WALLET_PRIV_KEY`, `ALEA_ADMIN_ADDRESS`,
    restart the daemon:
 
 ```
-NEXT_PUBLIC_TEZOS_NETWORK=mainnet
 UPSTASH_REDIS_REST_URL=<the site's>
 UPSTASH_REDIS_REST_TOKEN=<the site's>
 ```
+
+The network is the one the provider's own node is on (`TEZOS_RPC`), which the daemon
+asks for, so no setting names it.
 
 The daemon logs `minting stamp cards from KT1… as tz1…, line
 genuary27:mainnet:production:` when it is ready, weeks ahead of the event if you
@@ -160,9 +162,8 @@ like. The `line` must be the production site's, which it is unless
 
 ### Rehearsing it on shadownet
 
-The same three steps with `--network shadownet` and
-`NEXT_PUBLIC_TEZOS_NETWORK=shadownet`. An environment file written for mainnet
-names a mainnet node, so export these over it first:
+The same three steps with `--network shadownet`. An environment file written for
+mainnet names a mainnet node, so export these over it first:
 
 ```
 export PUBLIC_TEZOS_NETWORK=shadownet
@@ -177,7 +178,8 @@ preview.
 
 ## Keeping it going
 
-A claim that cannot go out reports through the heartbeat monitor as down, with the
-reason: too little tez, the daily ceiling, a paused contract, another minter
-named, or a card that keeps failing. Send tez to the agent's address to top it up.
-Nothing else needs doing: the line is kept, and the next pass goes on with it.
+A claim that cannot go out says why in the daemon's log and in the message of its
+heartbeat, which stays up while pieces render: too little tez, the daily ceiling, a
+paused contract, another minter named, or a card that keeps failing. Send tez to the
+agent's address to top it up. Nothing else needs doing: the line is kept, and the next
+pass goes on with it.
