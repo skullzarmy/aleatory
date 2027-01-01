@@ -1,7 +1,8 @@
 /**
  * Responsive layout, keyboard/interactive, and axe-core WCAG 2.2 AA audit
  * for The Bridge (/bridge/*), Genuary doc routes, the Genuary stamp card and
- * theater, and Studio's Bridge tour and parameter fields.
+ * theater, the picture on generator and piece pages, and Studio's Bridge tour
+ * and parameter fields.
  *
  * Run against an existing `npm run build`:
  *   npm run test:bridge-a11y
@@ -185,9 +186,16 @@ try {
             "https://isolated.aleatory.art",
         ]);
 
+        // Set while a check holds the page's scripts and answers its images itself.
+        let settling = null;
+
         // Serve isolate/index.html to iframe requests without binding any operator dev port.
         cdp.onRequestPaused = async ({ requestId, request }) => {
             try {
+                if (settling) {
+                    await settling(requestId, request);
+                    return;
+                }
                 const origin = new URL(request.url).origin;
                 if (!ALLOWED_ISOLATE_ORIGINS.has(origin)) {
                     await cdp.send("Fetch.continueRequest", { requestId });
@@ -208,12 +216,11 @@ try {
                 // Request may have been cancelled on navigation.
             }
         };
-        await cdp.send("Fetch.enable", {
-            patterns: [
-                { urlPattern: "http://localhost:4321/*" },
-                { urlPattern: "https://isolated.aleatory.art/*" },
-            ],
-        });
+        const isolatePatterns = [
+            { urlPattern: "http://localhost:4321/*" },
+            { urlPattern: "https://isolated.aleatory.art/*" },
+        ];
+        await cdp.send("Fetch.enable", { patterns: isolatePatterns });
 
         async function setViewportAndTheme(width, height, theme) {
             await cdp.send("Emulation.setDeviceMetricsOverride", {
@@ -368,6 +375,85 @@ try {
             })()`);
             if (cut.length > 0) violations.push(`THEME cut off at ${w}: ${cut.join(", ")}`);
         }
+
+        // 1c. A cached picture settles before React attaches its handlers. Scripts are
+        // held until it has, as on a soft refresh, and it must still show.
+        const PICTURED = "KT1AVe3wUpYCTdixPFT7WmimXRFnnRBw6v7h";
+        const PIXEL =
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        const until = async (read, timeoutMs) => {
+            const start = Date.now();
+            let value = await read();
+            while (!value && Date.now() - start < timeoutMs) {
+                await new Promise((r) => setTimeout(r, 100));
+                value = await read();
+            }
+            return value;
+        };
+        const chainAnswers = await fetch(`https://api.shadownet.tzkt.io/v1/contracts/${PICTURED}`, {
+            signal: AbortSignal.timeout(10_000),
+        }).then(
+            (res) => res.ok,
+            () => false,
+        );
+        if (!chainAnswers) console.log("pictures: skipped, the chain is out of reach");
+        for (const [path, firstAnswer] of chainAnswers
+            ? [
+                  [`/generator/${PICTURED}`, 200],
+                  [`/generator/${PICTURED}`, 502],
+                  [`/piece/${PICTURED}/0`, 200],
+              ]
+            : []) {
+            const held = [];
+            let holding = true;
+            let answer = firstAnswer;
+            settling = async (requestId, request) => {
+                if (!request.url.includes("/api/img/")) {
+                    if (holding) held.push(requestId);
+                    else await cdp.send("Fetch.continueRequest", { requestId });
+                    return;
+                }
+                await cdp.send("Fetch.fulfillRequest", {
+                    requestId,
+                    responseCode: answer,
+                    responseHeaders: [{ name: "content-type", value: "image/png" }],
+                    body: answer === 200 ? PIXEL : "",
+                });
+            };
+            await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
+            await cdp.send("Fetch.enable", {
+                patterns: [
+                    { urlPattern: "*/_next/static/chunks/*", resourceType: "Script" },
+                    { urlPattern: "*/api/img/*" },
+                ],
+            });
+            await setViewportAndTheme(1440, 900, "light");
+            await cdp.send("Page.navigate", { url: `${BASE}${path}` });
+            const frame = `document.querySelector('main .aspect-square img.object-contain.transition-opacity')`;
+            const settled = await until(
+                () => cdp.eval(`location.pathname === '${path}' && Boolean(${frame}?.complete)`),
+                20_000,
+            );
+            answer = 200;
+            holding = false;
+            for (const requestId of held)
+                await cdp.send("Fetch.continueRequest", { requestId }).catch(() => {});
+            const shown = await until(
+                () =>
+                    cdp.eval(
+                        `Boolean(${frame}?.classList.contains('opacity-100')) && !${frame}.parentElement.querySelector('.pending-shimmer')`,
+                    ),
+                8_000,
+            );
+            console.log(`picture ${path} (${firstAnswer}):`, JSON.stringify({ settled, shown }));
+            if (!settled || !shown)
+                violations.push(
+                    `PICTURE ${path} (${firstAnswer}) failed: ${JSON.stringify({ settled, shown })}`,
+                );
+        }
+        settling = null;
+        await cdp.send("Network.setCacheDisabled", { cacheDisabled: false });
+        await cdp.send("Fetch.enable", { patterns: isolatePatterns });
 
         // 2. Verify /bridge/glossary 10 rows ("Learn it in Step N") and anchor scroll clearance
         await openPage("/bridge/glossary", 1440, 900, "dark", 600);
