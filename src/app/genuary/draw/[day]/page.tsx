@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { AccountLink } from "@/components/account/AccountLink";
 import { DayTurn } from "@/components/genuary/DayTurn";
-import { GenuaryInMemoryBadge } from "@/components/genuary/GenuaryTribute";
+import { DayThemeHeading } from "@/components/genuary/DayThemeHeading";
 import { GENUARY, GENUARY_DAYS, dayCutoffIso, genuaryDayDate } from "@/lib/genuary";
 import { formatUtcLongDate, formatUtcMinute } from "@/lib/genuary-cup-visibility";
 import {
@@ -73,24 +73,16 @@ export default async function GenuaryDrawPage({ params }: { params: Params }) {
             </Link>
 
             <header className="mt-5 border-b border-border pb-6">
-                <p className="font-mono text-xs font-semibold uppercase tracking-wider text-genuary">
+                <p className="mb-4 font-mono text-xs uppercase tracking-wider text-muted-foreground">
                     Genuary 2027 · Daily draw
                 </p>
-                <h1 className="mt-2 text-3xl font-bold tracking-tight text-foreground">
-                    Day {day}
-                    {prompt?.title ? `: ${prompt.title}` : ""}
-                </h1>
+                <DayThemeHeading as="h1" day={day} theme={prompt?.title} />
                 {prompt?.inMemoryOf && (
-                    <>
-                        <div className="mt-3">
-                            <GenuaryInMemoryBadge name={prompt.inMemoryOf} />
-                        </div>
-                        <p className="mt-3 text-sm leading-relaxed text-foreground">
-                            {GENUARY.tribute.explainer}
-                        </p>
-                    </>
+                    <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                        {GENUARY.tribute.explainer}
+                    </p>
                 )}
-                <p className="mt-2 text-sm text-muted-foreground">
+                <p className="mt-3 text-sm text-muted-foreground">
                     Closes {cutoffDay} at 00:00 UTC
                 </p>
             </header>

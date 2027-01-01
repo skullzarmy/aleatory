@@ -336,6 +336,8 @@ try {
         for (const [w, h] of viewports) {
             for (const theme of ["dark", "light"]) {
                 for (const path of [
+                    "/genuary",
+                    "/genuary/draw/1",
                     "/genuary/stamps",
                     EMPTY_CARD,
                     "/genuary/theater",
@@ -350,6 +352,21 @@ try {
                     }
                 }
             }
+        }
+
+        // Any of the 31 themes can be today's, and no word of one may be cut off on a phone.
+        const themes = JSON.parse(readFileSync("src/lib/genuary-themes.json", "utf8")).days;
+        for (const w of [320, 390]) {
+            await openPage("/genuary", w, 700, "light", 2000);
+            const cut = await cdp.eval(`(() => {
+                const h1 = document.querySelector('main h1');
+                if (!h1) return ['no heading'];
+                return ${JSON.stringify(themes.map((t) => t.title))}.filter((title) => {
+                    h1.textContent = title;
+                    return h1.scrollWidth > h1.clientWidth;
+                });
+            })()`);
+            if (cut.length > 0) violations.push(`THEME cut off at ${w}: ${cut.join(", ")}`);
         }
 
         // 2. Verify /bridge/glossary 10 rows ("Learn it in Step N") and anchor scroll clearance

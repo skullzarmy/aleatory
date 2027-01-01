@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowRight } from "lucide-react";
 import { GENUARY } from "@/lib/genuary";
-import { GenuaryInMemoryBadge } from "./GenuaryTribute";
 
 function formatRemaining(
     targetMs: number,
@@ -71,68 +70,70 @@ export function GenuaryTodayCard({
             aria-labelledby="genuary-today-heading"
             className="mx-auto max-w-7xl px-4 pt-8 sm:pt-10"
         >
-            <div className="rounded-2xl border border-genuary/40 bg-card-background p-6 shadow-sm sm:p-8 lg:p-10">
-                <p className="font-mono text-xs font-semibold uppercase tracking-wider text-genuary">
+            <div className="overflow-hidden rounded-2xl border border-border bg-card-background shadow-sm">
+                <p className="px-6 py-4 font-mono text-xs text-muted-foreground sm:px-8 lg:px-10">
                     Day {day} · {dateLabel}
                 </p>
 
-                {promptInMemoryOf && (
-                    <div className="mt-4">
-                        <GenuaryInMemoryBadge name={promptInMemoryOf} />
-                    </div>
-                )}
-
-                <h1
-                    id="genuary-today-heading"
-                    className="mt-3 text-3xl font-bold tracking-tight text-foreground sm:text-4xl lg:text-5xl"
-                >
-                    {promptTitle ?? `Day ${day}`}
-                </h1>
-
-                {promptCredit && (
-                    <p className="mt-2 text-sm text-muted-foreground sm:text-base">
-                        Theme by {promptCredit}
-                    </p>
-                )}
-
-                {promptInMemoryOf && (
-                    <p className="mt-4 max-w-3xl text-base leading-relaxed text-foreground sm:text-lg">
-                        {GENUARY.tribute.explainer}
-                    </p>
-                )}
-
-                <div className="mt-6 flex flex-wrap items-center gap-3">
-                    <Link
-                        href={`/studio/new?genuary=${String(day).padStart(2, "0")}`}
-                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-genuary px-5 py-2.5 text-sm font-semibold text-genuary-foreground transition-opacity hover:opacity-90"
+                {/* The event's color is the theme's alone here, so it is what gets read first. */}
+                <div className="bg-genuary px-6 py-7 text-genuary-foreground sm:px-8 sm:py-9 lg:px-10 lg:py-10">
+                    {promptTitle && (
+                        <p className="text-base font-semibold sm:text-lg">Today&apos;s theme</p>
+                    )}
+                    <h1
+                        id="genuary-today-heading"
+                        className="mt-1 text-balance text-[clamp(1.875rem,10vw,4.5rem)] font-bold leading-[1.05] tracking-tight"
                     >
-                        <span>Make Day {day} in Studio</span>
-                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                    </Link>
-
-                    <a
-                        href={`?day=${String(day).padStart(2, "0")}#day-section`}
-                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md border border-border px-4 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-                    >
-                        <span>
-                            See today&apos;s entries{entryCount > 0 ? ` (${entryCount})` : ""}
-                        </span>
-                        <ArrowDown className="h-4 w-4" aria-hidden="true" />
-                    </a>
+                        {promptTitle ?? `Day ${day}`}
+                    </h1>
                 </div>
 
-                <div className="mt-5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                    <span className="font-mono">{countdownText}</span>
-                    <button
-                        type="button"
-                        onClick={() => setAnnouncement(countdownText)}
-                        className="sr-only focus:not-sr-only focus:rounded focus:border focus:border-border focus:bg-background focus:px-2 focus:py-1 focus:text-foreground"
-                    >
-                        Announce time until this day closes
-                    </button>
-                    <span className="sr-only" aria-live="polite">
-                        {announcement}
-                    </span>
+                <div className="p-6 sm:p-8 lg:px-10">
+                    {promptCredit && (
+                        <p className="mb-5 text-sm text-muted-foreground">
+                            Theme by {promptCredit}
+                        </p>
+                    )}
+
+                    {promptInMemoryOf && (
+                        <p className="mb-6 max-w-3xl text-sm leading-relaxed text-muted-foreground">
+                            {GENUARY.tribute.explainer}
+                        </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-3">
+                        <Link
+                            href={`/studio/new?genuary=${String(day).padStart(2, "0")}`}
+                            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-foreground px-5 py-2.5 text-sm font-semibold text-background transition-opacity hover:opacity-90"
+                        >
+                            <span>Make Day {day} in Studio</span>
+                            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                        </Link>
+
+                        <a
+                            href={`?day=${String(day).padStart(2, "0")}#day-section`}
+                            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md border border-border px-4 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+                        >
+                            <span>
+                                See today&apos;s entries{entryCount > 0 ? ` (${entryCount})` : ""}
+                            </span>
+                            <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                        </a>
+                    </div>
+
+                    <div className="mt-5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                        <span className="font-mono">{countdownText}</span>
+                        <button
+                            type="button"
+                            onClick={() => setAnnouncement(countdownText)}
+                            className="sr-only focus:not-sr-only focus:rounded focus:border focus:border-border focus:bg-background focus:px-2 focus:py-1 focus:text-foreground"
+                        >
+                            Announce time until this day closes
+                        </button>
+                        <span className="sr-only" aria-live="polite">
+                            {announcement}
+                        </span>
+                    </div>
                 </div>
             </div>
         </section>
