@@ -208,6 +208,22 @@ async function run() {
         assert.deepEqual(await inTheater(), all);
     });
 
+    await test("a paused piece stays off show when the catalog does not answer", async () => {
+        const month = madeUpMonth(40, 8);
+        for (const [i, g] of month.entries()) g.paused = i % 2 === 0;
+        const isPaused = new Map(month.map((g) => [g.address, g.paused]));
+        await begin(month, 33);
+        // The catalog's is the one list of a factory's generators that asks for every field.
+        chain.fails = (path) =>
+            path.includes("creator=") && !path.includes("select=") ? 500 : null;
+        const { entries } = await site.fetchGenuaryEntries();
+        assert.ok(entries.some((e) => isPaused.get(e.address)));
+        assert.deepEqual(
+            site.onShow(entries).map((e) => e.address),
+            entries.flatMap((e) => (isPaused.get(e.address) ? [] : [e.address])),
+        );
+    });
+
     await test("a new entry is in the next scan, and a day's close fixes it as it stood", async () => {
         const [piece] = madeUpMonth(1, 5);
         const noon = levelAt(START + 4.5 * DAY);
