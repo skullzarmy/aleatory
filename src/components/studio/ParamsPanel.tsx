@@ -481,6 +481,7 @@ export function ParamsTuner({
                                 max={spec.max ?? 1}
                                 step={spec.step ?? (spec.type === "int" ? 1 : 0.01)}
                                 value={Number(value)}
+                                aria-label={spec.label}
                                 disabled={disabled}
                                 onChange={(e) => set(spec, Number(e.target.value))}
                                 className="mt-1 w-full accent-alea-600"
@@ -489,6 +490,7 @@ export function ParamsTuner({
                         {spec.type === "bool" && (
                             <select
                                 value={String(value === true)}
+                                aria-label={spec.label}
                                 disabled={disabled}
                                 onChange={(e) => set(spec, e.target.value)}
                                 className={`mt-1 ${field}`}
@@ -500,6 +502,7 @@ export function ParamsTuner({
                         {spec.type === "select" && (
                             <select
                                 value={String(value)}
+                                aria-label={spec.label}
                                 disabled={disabled}
                                 onChange={(e) => set(spec, e.target.value)}
                                 className={`mt-1 ${field}`}
@@ -515,6 +518,7 @@ export function ParamsTuner({
                             <input
                                 type="color"
                                 value={String(value)}
+                                aria-label={spec.label}
                                 disabled={disabled}
                                 onChange={(e) => set(spec, e.target.value)}
                                 className="mt-1 h-8 w-full rounded border border-border bg-background p-0"
