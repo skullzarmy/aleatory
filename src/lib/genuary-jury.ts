@@ -162,7 +162,7 @@ export async function readDesk(juror: string): Promise<JuryDesk> {
     const now = getGenuaryNow();
     const awards = theAwards();
     const [playlist, picks, saves, ballots, eligible] = await Promise.all([
-        theaterPlaylist(),
+        theaterPlaylist({ hidden: true }),
         getAllPicks(),
         getAllSaves(),
         getAllBallots(),

@@ -2,7 +2,7 @@ import { Lock } from "lucide-react";
 import { GENUARY, GENUARY_DAYS, genuaryDayDate } from "@/lib/genuary";
 import { dayArtSeed, renderGenerativeSvg } from "@/lib/genuary-art";
 import type { StoredPrompt } from "@/lib/genuary-themes";
-import { GenuaryInMemoryBadge, alsoAcceptedLabel } from "./GenuaryTribute";
+import { alsoAcceptedLabel, inMemoryLabel } from "./GenuaryTribute";
 
 export interface GenuaryDayTileMeta {
     readonly entryCount?: number;
@@ -78,12 +78,11 @@ export function DayGrid({
                 )}
             </div>
 
-            <ol className="mt-6 grid grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-3 md:grid-cols-6 lg:grid-cols-8">
+            <ol className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-7">
                 {days.map((day) => {
                     const prompt = themesPublished ? prompts?.[day] : undefined;
                     const locked = day > revealedThroughDay && !prompt;
                     const isActive = activeDay === day;
-                    const honored = Boolean(prompt?.inMemoryOf);
                     const meta = dayMeta?.[day];
                     const svg = renderGenerativeSvg(dayArtSeed(day), {
                         size: 120,
@@ -95,14 +94,14 @@ export function DayGrid({
                             <a
                                 href={meta?.href ?? "#how-to-enter"}
                                 className={`group relative flex h-full flex-col overflow-hidden rounded-lg border transition-colors ${
-                                    isActive || honored
+                                    isActive
                                         ? "border-genuary bg-card-background ring-1 ring-genuary"
                                         : locked
                                           ? "border-border/70 bg-card-background/70 hover:border-genuary/60 focus-visible:border-genuary"
                                           : "border-border bg-card-background hover:border-genuary"
                                 }`}
                             >
-                                <div className="relative aspect-square w-full overflow-hidden bg-background/40">
+                                <div className="relative aspect-[3/2] w-full overflow-hidden bg-background/40">
                                     <div
                                         aria-hidden="true"
                                         className={`h-full w-full p-2 transition-opacity duration-200 ${
@@ -137,7 +136,7 @@ export function DayGrid({
                                             {meta.entryCount}
                                         </span>
                                     ) : (
-                                        <span className="font-mono text-[11px] text-genuary">
+                                        <span className="font-mono text-[11px] text-muted-foreground">
                                             {shortDate(day)}
                                         </span>
                                     )}
@@ -145,17 +144,14 @@ export function DayGrid({
 
                                 {prompt && (
                                     <div className="px-2.5 pb-2.5">
-                                        {prompt.inMemoryOf && (
-                                            <span className="mb-1.5 block">
-                                                <GenuaryInMemoryBadge
-                                                    name={prompt.inMemoryOf}
-                                                    size="sm"
-                                                />
-                                            </span>
-                                        )}
-                                        <p className="line-clamp-3 text-xs font-medium leading-snug text-foreground">
+                                        <p className="text-base font-bold leading-tight tracking-tight text-foreground [overflow-wrap:anywhere]">
                                             {prompt.title}
                                         </p>
+                                        {prompt.inMemoryOf && (
+                                            <p className="mt-1.5 text-[11px] leading-snug text-muted-foreground">
+                                                {inMemoryLabel(prompt.inMemoryOf)}
+                                            </p>
+                                        )}
                                         {prompt.alsoAccepted && (
                                             <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
                                                 {alsoAcceptedLabel(prompt.alsoAccepted)}

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { GENUARY_DAYS } from "@/lib/genuary";
-import { GenuaryInMemoryBadge, alsoAcceptedLabel } from "./GenuaryTribute";
+import { alsoAcceptedLabel, inMemoryLabel } from "./GenuaryTribute";
 
 export interface LiveDayCardData {
     readonly day: number;
@@ -68,6 +68,7 @@ export function LiveDayGrid({
                     const dayParam = String(d.day).padStart(2, "0");
                     const isSelected = d.day === selectedDay;
                     const isToday = d.day === todayDay;
+                    const quiet = isToday ? "" : "text-muted-foreground";
 
                     return (
                         <li key={d.day}>
@@ -78,30 +79,28 @@ export function LiveDayGrid({
                                         : "#how-to-enter"
                                 }
                                 aria-current={isSelected && d.revealed ? "page" : undefined}
-                                className={`flex h-full min-h-[112px] flex-col justify-between rounded-xl border p-3 transition-colors ${
+                                className={`flex h-full min-h-[112px] flex-col justify-between rounded-xl border p-3 text-foreground transition-colors ${
+                                    isToday
+                                        ? "border-genuary bg-genuary text-genuary-foreground"
+                                        : isSelected && d.revealed
+                                          ? "border-genuary bg-card-background"
+                                          : d.revealed
+                                            ? "border-border bg-card-background hover:border-genuary"
+                                            : "border-border/60 bg-muted/30 hover:border-border"
+                                } ${
                                     isSelected && d.revealed
-                                        ? "border-genuary bg-card-background ring-2 ring-genuary/70"
-                                        : d.revealed
-                                          ? "border-border bg-card-background hover:border-genuary"
-                                          : "border-border/60 bg-muted/30 text-muted-foreground hover:border-border"
+                                        ? "ring-2 ring-genuary ring-offset-2 ring-offset-background"
+                                        : ""
                                 }`}
                             >
                                 <div>
                                     <div className="flex items-center justify-between gap-1">
-                                        <span
-                                            className={`font-mono text-xs font-bold ${
-                                                isToday || (isSelected && d.revealed)
-                                                    ? "text-genuary"
-                                                    : d.revealed
-                                                      ? "text-foreground"
-                                                      : "text-muted-foreground"
-                                            }`}
-                                        >
+                                        <span className={`font-mono text-xs ${quiet}`}>
                                             Day {d.day}
                                             <span className="sr-only">, </span>
                                         </span>
                                         {isToday ? (
-                                            <span className="rounded bg-genuary-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-genuary-soft-foreground">
+                                            <span className="rounded bg-genuary-foreground px-1.5 py-0.5 font-mono text-[10px] font-semibold text-genuary">
                                                 Today
                                                 <span className="sr-only">, </span>
                                             </span>
@@ -114,34 +113,29 @@ export function LiveDayGrid({
 
                                     {d.promptTitle ? (
                                         <>
-                                            <p
-                                                className={`mt-1.5 line-clamp-2 text-xs font-medium leading-snug ${
-                                                    d.revealed
-                                                        ? "text-foreground"
-                                                        : "text-muted-foreground"
-                                                }`}
-                                            >
+                                            <p className="mt-2 text-base font-bold leading-tight tracking-tight [overflow-wrap:anywhere]">
                                                 {d.promptTitle}
                                                 <span className="sr-only">, </span>
                                             </p>
                                             {d.promptInMemoryOf && (
-                                                <span className="mt-1.5 block">
-                                                    <GenuaryInMemoryBadge
-                                                        name={d.promptInMemoryOf}
-                                                        size="sm"
-                                                    />
+                                                <p
+                                                    className={`mt-1.5 text-[11px] leading-snug ${quiet}`}
+                                                >
+                                                    {inMemoryLabel(d.promptInMemoryOf)}
                                                     <span className="sr-only">, </span>
-                                                </span>
+                                                </p>
                                             )}
                                             {d.promptAlsoAccepted && (
-                                                <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
+                                                <p
+                                                    className={`mt-1 text-[11px] leading-snug ${quiet}`}
+                                                >
                                                     {alsoAcceptedLabel(d.promptAlsoAccepted)}
                                                     <span className="sr-only">, </span>
                                                 </p>
                                             )}
                                         </>
                                     ) : d.revealed ? (
-                                        <p className="mt-1.5 line-clamp-2 text-xs font-medium leading-snug text-foreground">
+                                        <p className="mt-2 text-base font-bold leading-tight tracking-tight">
                                             {d.dateLong}
                                             <span className="sr-only">, </span>
                                         </p>
@@ -155,7 +149,7 @@ export function LiveDayGrid({
                                 {d.revealed && (
                                     <div className="mt-2.5 space-y-1.5">
                                         {d.entryCount !== null && (
-                                            <p className="font-mono text-[11px] text-muted-foreground">
+                                            <p className={`font-mono text-[11px] ${quiet}`}>
                                                 {d.entryCount}{" "}
                                                 {d.entryCount === 1 ? "entry" : "entries"} ·{" "}
                                                 {d.artistCount}{" "}

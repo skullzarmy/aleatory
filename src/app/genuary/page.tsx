@@ -12,13 +12,14 @@ import { PrizesSection } from "@/components/genuary/PrizesSection";
 import { StampCardBand } from "@/components/genuary/StampCardBand";
 import { CollectorsCupStrip } from "@/components/genuary/CollectorsCupStrip";
 import { DayGrid } from "@/components/genuary/DayGrid";
+import { DayThemeHeading } from "@/components/genuary/DayThemeHeading";
 import { DayTurn } from "@/components/genuary/DayTurn";
 import { GenuaryClosing } from "@/components/genuary/GenuaryClosing";
 import { GenuaryFaq } from "@/components/genuary/GenuaryFaq";
 import { GlobeSection } from "@/components/genuary/GlobeSection";
 import { GenuaryHero } from "@/components/genuary/GenuaryHero";
 import { GenuaryTodayCard } from "@/components/genuary/GenuaryTodayCard";
-import { GenuaryInMemoryBadge } from "@/components/genuary/GenuaryTribute";
+import { inMemoryLabel } from "@/components/genuary/GenuaryTribute";
 import { HowToEnter } from "@/components/genuary/HowToEnter";
 import { JuryPicks } from "@/components/genuary/JuryPicks";
 import { JurySection } from "@/components/genuary/JurySection";
@@ -36,7 +37,7 @@ import {
     isGlobeSectionVisible,
     type GenuaryAwardId,
 } from "@/lib/genuary";
-import { fetchGenuaryEntries, type GenuaryChainEntry } from "@/lib/genuary-chain";
+import { fetchGenuaryEntries, onShow, type GenuaryChainEntry } from "@/lib/genuary-chain";
 import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
 import { activeCupWinner } from "@/lib/genuary-cup-core.mjs";
 import { pickedGenerators } from "@/lib/genuary-jury-core";
@@ -223,11 +224,13 @@ export default async function GenuaryPage({
     const defaultDay = todayDay ?? GENUARY_DAYS;
     const selectedDay = parseRequestedDay(rawDay, defaultDay, maxRevealed);
 
+    // A winner keeps its name and its card whether or not it is on show.
+    const entryByAddress = new Map(snapshot.entries.map((e) => [e.address, e]));
+
     // Group entries by counted UTC seal day.
+    const shown = onShow(snapshot.entries);
     const entriesByDay = new Map<number, GenuaryChainEntry[]>();
-    const entryByAddress = new Map<string, GenuaryChainEntry>();
-    for (const entry of snapshot.entries) {
-        entryByAddress.set(entry.address, entry);
+    for (const entry of shown) {
         if (entry.day > maxRevealed) continue;
         const list = entriesByDay.get(entry.day) ?? [];
         list.push(entry);
@@ -304,34 +307,28 @@ export default async function GenuaryPage({
             >
                 <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-border pb-4">
                     <div>
-                        <h2
+                        <DayThemeHeading
+                            as="h2"
                             id="genuary-day-section-heading"
-                            className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl"
-                        >
-                            Day {selectedDay}
-                            {selectedPrompt?.title ? `: ${selectedPrompt.title}` : ""}
-                        </h2>
+                            day={selectedDay}
+                            theme={selectedPrompt?.title}
+                        />
                         {selectedPrompt?.credit && (
-                            <p className="mt-1 text-sm text-muted-foreground">
+                            <p className="mt-2 text-sm text-muted-foreground">
                                 Theme by {selectedPrompt.credit}
                             </p>
                         )}
                         {selectedPrompt?.inMemoryOf && (
-                            <>
-                                <div className="mt-3">
-                                    <GenuaryInMemoryBadge name={selectedPrompt.inMemoryOf} />
-                                </div>
+                            <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted-foreground">
                                 {/* The Today card above carries the explainer on the day itself. */}
-                                {!isSelectedToday && (
-                                    <p className="mt-3 max-w-3xl text-sm leading-relaxed text-foreground sm:text-base">
-                                        {GENUARY.tribute.explainer}
-                                    </p>
-                                )}
-                            </>
+                                {isSelectedToday
+                                    ? inMemoryLabel(selectedPrompt.inMemoryOf)
+                                    : GENUARY.tribute.explainer}
+                            </p>
                         )}
                     </div>
                     <span className="flex flex-wrap gap-x-5 gap-y-1">
-                        {snapshot.entries.length > 0 && (
+                        {shown.length > 0 && (
                             <Link
                                 href="/genuary/theater"
                                 className="text-sm font-medium text-genuary underline underline-offset-4 hover:opacity-80"
@@ -513,11 +510,11 @@ export default async function GenuaryPage({
             <div className="pb-16 sm:pb-20">
                 {storeUnavailable && <EventStoreUnavailableNotice />}
                 <GenuaryClosing
-                    entries={snapshot.entries}
+                    entries={shown}
                     totals={
                         entriesUnread || !cupState || isCupUnread(cupState)
                             ? null
-                            : monthTotals(snapshot.entries, cupState.data)
+                            : monthTotals(shown, cupState.data)
                     }
                 />
                 <Chapter>

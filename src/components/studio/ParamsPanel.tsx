@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { Plus, X } from "lucide-react";
+import { detectParams, withParams } from "@/lib/detect";
 import {
     formatParamValue,
     MAX_PARAMS,
@@ -41,15 +43,62 @@ const TYPES: { id: ParamType; label: string }[] = [
     { id: "select", label: "choice" },
 ];
 
+export interface ParamRows {
+    rows: ParamSpec[];
+    /** Empty when the rows are what the document says. Gates publishing. */
+    errors: string[];
+    change: (rows: ParamSpec[]) => void;
+    settle: () => void;
+}
+
+/**
+ * The declaration while it is being typed. Reading a document drops any
+ * parameter that does not validate, so a field cleared on the way to its next
+ * value stays here, and the document is written only when the whole set is
+ * valid.
+ */
+export function useParamRows(
+    specs: ParamSpec[],
+    onSpecsChange: (specs: ParamSpec[]) => void,
+): ParamRows {
+    const declared = JSON.stringify(specs);
+    const [rows, setRows] = useState(specs);
+    const [seen, setSeen] = useState(declared);
+    const errors = validateSchema(rows);
+
+    // The declaration changed in the document. Either these rows wrote it, and
+    // they stay as typed, or the artist edited the code, and the code wins.
+    if (declared !== seen) {
+        setSeen(declared);
+        const written = JSON.stringify(detectParams(withParams("", rows))?.params ?? []);
+        if (errors.length > 0 || written !== declared) setRows(specs);
+    }
+
+    return {
+        rows,
+        errors,
+        change: (next) => {
+            setRows(next);
+            if (validateSchema(next).length === 0) onSpecsChange(next);
+        },
+        // Leaving a field shows what the document reads back: a default on its
+        // step, a label without the trailing space.
+        settle: () => {
+            if (errors.length === 0) setRows(specs);
+        },
+    };
+}
+
 export function ParamsPanel({
     specs,
+    declaration,
     values,
-    onSpecsChange,
     onValuesChange,
 }: {
+    /** What the document declares, which is what a collector gets. */
     specs: ParamSpec[];
+    declaration: ParamRows;
     values: ParamValues;
-    onSpecsChange: (specs: ParamSpec[]) => void;
     onValuesChange: (values: ParamValues) => void;
 }) {
     return (
@@ -59,7 +108,7 @@ export function ParamsPanel({
                 <p className="mb-4 mt-1 text-xs text-muted-foreground">
                     Up to {MAX_PARAMS}. Names can&apos;t be changed after you publish.
                 </p>
-                <ParamsDeclaration specs={specs} onChange={onSpecsChange} />
+                <ParamsDeclaration {...declaration} />
             </div>
 
             <div className="lg:border-l lg:border-border lg:pl-6">
@@ -75,17 +124,12 @@ export function ParamsPanel({
     );
 }
 
-export function ParamsDeclaration({
-    specs,
-    onChange,
-}: {
-    specs: ParamSpec[];
-    onChange: (specs: ParamSpec[]) => void;
-}) {
-    const errors = validateSchema(specs);
+export function ParamsDeclaration({ rows, errors, change, settle }: ParamRows) {
+    const rowErrors = rows.map((spec) => validateSchema([spec]));
+    const setErrors = errors.filter((e) => !rowErrors.flat().includes(e));
 
     const update = (index: number, patch: Partial<ParamSpec>) => {
-        const next = specs.map((spec, i) => (i === index ? { ...spec, ...patch } : spec));
+        const next = rows.map((spec, i) => (i === index ? { ...spec, ...patch } : spec));
         // A type change carries its own shape, or the row keeps a min/max that
         // means nothing and a default of the wrong kind.
         if (patch.type) {
@@ -125,20 +169,24 @@ export function ParamsDeclaration({
                     default: "one",
                 });
         }
-        onChange(next);
+        change(next);
     };
 
     return (
         <div className="space-y-3">
-            {specs.length === 0 && (
+            {rows.length === 0 && (
                 <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs text-muted-foreground">
                     No parameters yet. Plenty of pieces don&apos;t need any.
                 </p>
             )}
 
-            {specs.map((spec, index) => (
+            {rows.map((spec, index) => (
                 <div
-                    key={`${index}-${spec.id}`}
+                    key={index}
+                    role="group"
+                    aria-label={spec.label || spec.id || `Parameter ${index + 1}`}
+                    aria-describedby={`param-${index}-errors`}
+                    onBlur={settle}
                     className="space-y-3 rounded-lg border border-border p-3"
                 >
                     <div className="flex flex-wrap items-end gap-2">
@@ -177,8 +225,8 @@ export function ParamsDeclaration({
                         </label>
                         <button
                             type="button"
-                            aria-label={`Remove ${spec.label || spec.id}`}
-                            onClick={() => onChange(specs.filter((_, i) => i !== index))}
+                            aria-label={`Remove ${spec.label || spec.id || `parameter ${index + 1}`}`}
+                            onClick={() => change(rows.filter((_, i) => i !== index))}
                             className="rounded border border-border p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
                         >
                             <X size={12} aria-hidden />
@@ -190,35 +238,23 @@ export function ParamsDeclaration({
                             <>
                                 <label className="min-w-0 flex-[1_1_80px]">
                                     <span className={tinyLabel}>Min</span>
-                                    <input
-                                        type="number"
+                                    <NumberInput
                                         value={spec.min ?? 0}
-                                        onChange={(e) =>
-                                            update(index, { min: Number(e.target.value) })
-                                        }
-                                        className={field}
+                                        onChange={(min) => update(index, { min })}
                                     />
                                 </label>
                                 <label className="min-w-0 flex-[1_1_80px]">
                                     <span className={tinyLabel}>Max</span>
-                                    <input
-                                        type="number"
+                                    <NumberInput
                                         value={spec.max ?? 1}
-                                        onChange={(e) =>
-                                            update(index, { max: Number(e.target.value) })
-                                        }
-                                        className={field}
+                                        onChange={(max) => update(index, { max })}
                                     />
                                 </label>
                                 <label className="min-w-0 flex-[1_1_80px]">
                                     <span className={tinyLabel}>Step</span>
-                                    <input
-                                        type="number"
+                                    <NumberInput
                                         value={spec.step ?? (spec.type === "int" ? 1 : 0.01)}
-                                        onChange={(e) =>
-                                            update(index, { step: Number(e.target.value) })
-                                        }
-                                        className={field}
+                                        onChange={(step) => update(index, { step })}
                                     />
                                 </label>
                             </>
@@ -227,13 +263,9 @@ export function ParamsDeclaration({
                         {spec.type === "select" && (
                             <label className="min-w-0 flex-[1_1_220px]">
                                 <span className={tinyLabel}>Options, comma separated</span>
-                                <input
-                                    value={(spec.options ?? []).join(", ")}
-                                    onChange={(e) => {
-                                        const options = e.target.value
-                                            .split(",")
-                                            .map((o) => o.trim())
-                                            .filter(Boolean);
+                                <OptionsInput
+                                    options={spec.options ?? []}
+                                    onChange={(options) => {
                                         const stillValid =
                                             typeof spec.default === "string" &&
                                             options.includes(spec.default);
@@ -242,7 +274,6 @@ export function ParamsDeclaration({
                                             default: stillValid ? spec.default : (options[0] ?? ""),
                                         });
                                     }}
-                                    className={field}
                                 />
                             </label>
                         )}
@@ -268,36 +299,94 @@ export function ParamsDeclaration({
                         </label>
                     </div>
 
-                    <code className="block truncate font-mono text-[11px] text-muted-foreground">
-                        {`$alea.param("${spec.id}", ${JSON.stringify(spec.default)})`}
-                    </code>
+                    <div id={`param-${index}-errors`} aria-live="polite">
+                        <ErrorList errors={rowErrors[index]} />
+                    </div>
+                    {rowErrors[index].length === 0 && (
+                        <code className="block truncate font-mono text-[11px] text-muted-foreground">
+                            {`$alea.param("${spec.id}", ${JSON.stringify(spec.default)})`}
+                        </code>
+                    )}
                 </div>
             ))}
 
             <div className="flex flex-wrap items-center gap-3">
                 <button
                     type="button"
-                    disabled={specs.length >= MAX_PARAMS}
-                    onClick={() => onChange([...specs, newParam(specs)])}
+                    disabled={rows.length >= MAX_PARAMS}
+                    onClick={() => change([...rows, newParam(rows)])}
                     className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
                 >
                     <Plus size={13} aria-hidden /> Add parameter
                 </button>
                 <span className="text-xs text-muted-foreground">
-                    {specs.length} of {MAX_PARAMS}
+                    {rows.length} of {MAX_PARAMS}
                 </span>
             </div>
 
-            {errors.length > 0 && (
-                <ul className="space-y-1 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2">
-                    {errors.map((e) => (
-                        <li key={e} className="text-xs leading-relaxed">
-                            {e}
-                        </li>
-                    ))}
-                </ul>
-            )}
+            <div aria-live="polite">
+                <ErrorList errors={setErrors} />
+            </div>
         </div>
+    );
+}
+
+/** Focusable, so a refused publish can land on what to fix. */
+function ErrorList({ errors }: { errors: string[] }) {
+    if (errors.length === 0) return null;
+    return (
+        <ul
+            data-param-errors
+            tabIndex={-1}
+            className="space-y-1 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2"
+        >
+            {errors.map((e) => (
+                <li key={e} className="text-xs leading-relaxed">
+                    {e}
+                </li>
+            ))}
+        </ul>
+    );
+}
+
+/** An empty field is NaN, which `validateSchema` names and the document never sees. */
+function NumberInput({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+    const empty = !Number.isFinite(value);
+    return (
+        <input
+            type="number"
+            value={empty ? "" : value}
+            onChange={(e) => onChange(e.target.valueAsNumber)}
+            aria-invalid={empty}
+            className={field}
+        />
+    );
+}
+
+/** Keeps the text as typed until the artist leaves, so a comma or a space survives. */
+function OptionsInput({
+    options,
+    onChange,
+}: {
+    options: string[];
+    onChange: (options: string[]) => void;
+}) {
+    const [text, setText] = useState<string | null>(null);
+    return (
+        <input
+            value={text ?? options.join(", ")}
+            onChange={(e) => {
+                setText(e.target.value);
+                onChange(
+                    e.target.value
+                        .split(",")
+                        .map((o) => o.trim())
+                        .filter(Boolean),
+                );
+            }}
+            onBlur={() => setText(null)}
+            className={field}
+        />
     );
 }
 
@@ -345,14 +434,7 @@ function DefaultInput({
             />
         );
     }
-    return (
-        <input
-            type="number"
-            value={Number(spec.default)}
-            onChange={(e) => onChange(Number(e.target.value))}
-            className={field}
-        />
-    );
+    return <NumberInput value={Number(spec.default)} onChange={onChange} />;
 }
 
 /**
@@ -399,6 +481,7 @@ export function ParamsTuner({
                                 max={spec.max ?? 1}
                                 step={spec.step ?? (spec.type === "int" ? 1 : 0.01)}
                                 value={Number(value)}
+                                aria-label={spec.label}
                                 disabled={disabled}
                                 onChange={(e) => set(spec, Number(e.target.value))}
                                 className="mt-1 w-full accent-alea-600"
@@ -407,6 +490,7 @@ export function ParamsTuner({
                         {spec.type === "bool" && (
                             <select
                                 value={String(value === true)}
+                                aria-label={spec.label}
                                 disabled={disabled}
                                 onChange={(e) => set(spec, e.target.value)}
                                 className={`mt-1 ${field}`}
@@ -418,6 +502,7 @@ export function ParamsTuner({
                         {spec.type === "select" && (
                             <select
                                 value={String(value)}
+                                aria-label={spec.label}
                                 disabled={disabled}
                                 onChange={(e) => set(spec, e.target.value)}
                                 className={`mt-1 ${field}`}
@@ -433,6 +518,7 @@ export function ParamsTuner({
                             <input
                                 type="color"
                                 value={String(value)}
+                                aria-label={spec.label}
                                 disabled={disabled}
                                 onChange={(e) => set(spec, e.target.value)}
                                 className="mt-1 h-8 w-full rounded border border-border bg-background p-0"

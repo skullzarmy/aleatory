@@ -20,7 +20,7 @@ import { InMemorySigner } from "@taquito/signer";
 import RateKeeper from "rate-keeper";
 
 const TZKT = process.env.TZKT_API || "https://api.shadownet.tzkt.io";
-const RPC = process.env.TEZOS_RPC || "https://rpc.tzkt.io/shadownet";
+export const RPC = process.env.TEZOS_RPC || "https://rpc.tzkt.io/shadownet";
 const PROVIDER_ADDRESS = process.env.ALEA_PROVIDER_ADDRESS || "";
 const AGENT_SK = process.env.ALEA_AGENT_SK || "";
 import { render as renderPiece, renderConfigFromEnv, type RenderResult } from "./render.mts";
@@ -30,6 +30,7 @@ import { agentTurns } from "./turns.mts";
 import { parseLibraries, resolveLibraries, type DeclaredLibrary } from "./libraries.mts";
 import { decodeParams, type ParamSpec, type ParamValues } from "../src/lib/params";
 import { MAX_GENERATOR_BYTES } from "../src/lib/plan";
+import type { Network } from "../src/lib/config";
 const PINATA_JWT = process.env.PINATA_JWT || "";
 
 const KT1 = /^KT1[1-9A-HJ-NP-Za-km-z]{33}$/;
@@ -809,6 +810,20 @@ export async function pinJson(doc: unknown, name: string): Promise<string> {
     });
     if (!res.ok) throw new Error(`pin json ${res.status}`);
     return `ipfs://${((await res.json()) as { IpfsHash: string }).IpfsHash}`;
+}
+
+const CHAINS: Record<string, Network> = {
+    NetXdQprcVkpaWU: "mainnet",
+    NetXsqzbfFenSTS: "shadownet",
+};
+
+/** The network this provider is on, which its node knows and no setting has to say. */
+export async function nodeNetwork(): Promise<Network> {
+    const chain = await new TezosToolkit(RPC).rpc.getChainId();
+    const network = CHAINS[chain];
+    if (!network)
+        throw new Error(`the node is on ${chain}, which is neither mainnet nor shadownet`);
+    return network;
 }
 
 /**

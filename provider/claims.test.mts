@@ -5,6 +5,12 @@
  * Run: npx tsx provider/claims.test.mts
  */
 import assert from "node:assert/strict";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import mainnet from "../contract/deployments/mainnet.json";
+import shadownet from "../contract/deployments/shadownet.json";
 import {
     addToSpending,
     getClaim,
@@ -172,7 +178,80 @@ class Agent {
     }
 }
 
+/**
+ * The daemon itself, against a node on `chain` that is away for its first
+ * answers, with the environment calling the network something else. Answers
+ * what it told the monitor by the time it asked for a card contract, and which one.
+ */
+async function daemonOn(chain: string, environmentSays: string) {
+    const beats: URLSearchParams[] = [];
+    let log = "";
+    let away = 2;
+    let asked!: (contract: string) => void;
+    const contract = new Promise<string>((resolve) => (asked = resolve));
+    const server = createServer((req, res) => {
+        const { pathname, searchParams } = new URL(req.url ?? "", "http://localhost");
+        const wanted = /contracts\/(KT1\w+)/.exec(pathname);
+        if (pathname === "/beat") beats.push(searchParams);
+        if (wanted) asked(wanted[1]);
+        if (wanted || (pathname.endsWith("/chain_id") && away-- > 0)) {
+            res.writeHead(503).end();
+            return;
+        }
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify(pathname.startsWith("/v1/") ? [] : chain));
+    }).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const here = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const daemon = fork(new URL("./daemon.mts", import.meta.url), {
+        silent: true,
+        env: {
+            ...process.env,
+            TEZOS_RPC: here,
+            TZKT_API: here,
+            ALEA_HEARTBEAT_URL: `${here}/beat`,
+            UPSTASH_REDIS_REST_URL: here,
+            UPSTASH_REDIS_REST_TOKEN: "none",
+            NEXT_PUBLIC_TEZOS_NETWORK: environmentSays,
+            ALEA_PROVIDER_ADDRESS: shadownet.provider,
+            // Taquito's own sandbox key, which everybody has.
+            ALEA_AGENT_SK: "edsk3QoqBuvdamxouPhin7swCvkQNgq4jP5KZPbwWNnwdZpSpJiEbq",
+            PINATA_JWT: "none",
+            CF_ACCOUNT_ID: "none",
+            CF_API_TOKEN: "none",
+            ALEA_PROVIDER_PUSH: "off",
+            ALEA_POLL_MS: "200",
+        },
+    });
+    daemon.stdout?.on("data", (data) => (log += data));
+    daemon.stderr?.on("data", (data) => (log += data));
+    const late = setTimeout(() => asked(`nothing in time:\n${log}`), 60_000);
+    try {
+        return { contract: await contract, beats };
+    } finally {
+        clearTimeout(late);
+        daemon.kill("SIGKILL");
+        server.close();
+    }
+}
+
 async function main() {
+    await test("the minter goes by the provider's node, and the monitor by the pieces", async () => {
+        for (const [chain, { stampCard }, environmentSays] of [
+            ["NetXdQprcVkpaWU", mainnet, "shadownet"],
+            ["NetXsqzbfFenSTS", shadownet, "mainnet"],
+        ] as const) {
+            const { contract, beats } = await daemonOn(chain, environmentSays);
+            assert.equal(contract, stampCard);
+            assert.ok(beats.length > 0 && beats.every((b) => b.get("status") === "up"));
+            const said = beats.map((b) => b.get("msg") ?? "");
+            assert.ok(
+                said.some((msg) => /^stamp cards: .*503.*; 0 scanned/.test(msg)),
+                said.join("\n"),
+            );
+        }
+    });
+
     await test("a claim becomes a card, and leaves the line once it is final", async () => {
         const { chain, deps } = setup();
         await queueClaim(wallet(1), "0a");

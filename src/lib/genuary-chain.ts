@@ -41,7 +41,7 @@ import {
     StoreUnavailableError,
 } from "./genuary-store";
 import { allFactories, readAddresses } from "./router";
-import { indexerJson, type TzktContract } from "./tzkt";
+import { fetchPausedStates, indexerJson, type TzktContract } from "./tzkt";
 import { ipfsImageUrl } from "@/utils/ipfs";
 
 export interface GenuaryChainEntry {
@@ -185,8 +185,9 @@ function entriesCacheKey(windowStartIso: string): string {
 function buildSnapshotFromCandidates(
     raw: RawGenuaryCandidates,
     blocked: ReadonlySet<string>,
-    summaryByAddr: Map<string, GeneratorSummary>,
+    summaryByAddr: ReadonlyMap<string, GeneratorSummary>,
     windowStartIso: string,
+    pauses: ReadonlyMap<string, boolean> = new Map(),
 ): GenuaryCatalogSnapshot {
     const entries: GenuaryChainEntry[] = [];
     const excluded: GenuaryExcludedEntry[] = [];
@@ -230,7 +231,7 @@ function buildSnapshotFromCandidates(
                       minted: 0,
                       editionSize: 0,
                       firstActivity: c.sealedAt,
-                      paused: false,
+                      paused: pauses.get(c.address) ?? false,
                       sealed: true,
                   },
         });
@@ -293,6 +294,8 @@ export async function getGenuaryEntryDays(): Promise<ReadonlyMap<string, number>
 const SCAN_MS = 30_000;
 /** How long a finished scan waits for the catalog, which only dresses its entries. */
 const CATALOG_MS = 10_000;
+/** How long it then waits for the pauses of entries the catalog did not answer for. */
+const PAUSES_MS = 5_000;
 /** Blocks past a day's cutoff, and past a generator's last call, before what was read is kept. */
 const SETTLED_AFTER = 150;
 /** Generators a scan may leave for its next run and still stand for the event. */
@@ -444,18 +447,33 @@ export async function fetchGenuaryEntries({
         ),
     ]);
 
-    // Paused pieces too: a sale is the artist's to pause, and the piece is still an entry.
+    // Paused pieces too: each is still an entry, and `onShow` is what hides it.
     const catalog = await within(Date.now() + CATALOG_MS, () =>
         fetchAllGenerators({ paused: true, sealed: true }),
     ).catch((): GeneratorSummary[] => []);
     const summaryByAddr = new Map(catalog.map((g) => [g.address, g]));
+    const candidates = [...raw.candidates, ...notes.filter((n) => isAhead(n, raw))];
+    const unlisted = candidates.map((c) => c.address).filter((a) => !summaryByAddr.has(a));
+    const pauses = await within(Date.now() + PAUSES_MS, () => fetchPausedStates(unlisted)).catch(
+        () => new Map<string, boolean>(),
+    );
 
     return buildSnapshotFromCandidates(
-        { ...raw, candidates: [...raw.candidates, ...notes.filter((n) => isAhead(n, raw))] },
+        { ...raw, candidates },
         blocked,
         summaryByAddr,
         windowStartIso,
+        pauses,
     );
+}
+
+/**
+ * The entries the public showing has. Pausing its sale is how an artist hides a
+ * piece, here as in the catalog, and it is still an entry for everything that
+ * counts one. A pause that could not be read shows the piece.
+ */
+export function onShow(entries: readonly GenuaryChainEntry[]): GenuaryChainEntry[] {
+    return entries.filter((e) => !e.generatorSummary.paused);
 }
 
 /** An entry read on its own, moments after it was published, and the head it was read at. */

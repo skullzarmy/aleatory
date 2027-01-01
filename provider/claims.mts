@@ -10,7 +10,7 @@
  */
 import { TezosOperationError, TezosToolkit } from "@taquito/taquito";
 import { InMemorySigner } from "@taquito/signer";
-import { NETWORK, RPC, siteUrl } from "../src/lib/config";
+import { NETWORK, siteUrl } from "../src/lib/config";
 import { cardTally, readCardRecord, renderCard } from "../src/lib/genuary-card-art";
 import {
     addToSpending,
@@ -28,7 +28,7 @@ import {
 } from "../src/lib/genuary-store";
 import { feeFor } from "./fees";
 import { buildCardDocument, CARD_IMAGE_SIZE } from "./metadata";
-import { ensureRevealed, pin, pinJson, warmGateway, warmSite } from "./provider.mts";
+import { ensureRevealed, pin, pinJson, RPC, warmGateway, warmSite } from "./provider.mts";
 import { isStuck, keyFor, recordFailure, recordSuccess } from "./stuck.mts";
 import { agentTurns } from "./turns.mts";
 
@@ -410,7 +410,6 @@ const PROBLEM_MS = 60_000;
 /** The longest sleep before the event ends, so a machine that naps finds the opening. */
 const BEFORE_MS = 10 * 60_000;
 const DAILY_TEZ = 100;
-const MAINNET_CHAIN = "NetXdQprcVkpaWU";
 
 /** Turns in a row that have to fail before the monitor hears of it. */
 const FAILURES_TO_REPORT = 4;
@@ -423,9 +422,9 @@ export interface CardMinter {
     readonly stopped: Promise<void>;
 }
 
-/** Signs in to the node, and refuses one on another network than the line's. */
+/** Signs in to the node. */
 async function connect(key: string, log: (message: string) => void): Promise<ClaimDeps> {
-    const tezos = new TezosToolkit(process.env.TEZOS_RPC || RPC[NETWORK]);
+    const tezos = new TezosToolkit(RPC);
     const signer = await InMemorySigner.fromSecretKey(key);
     tezos.setProvider({
         signer,
@@ -434,9 +433,6 @@ async function connect(key: string, log: (message: string) => void): Promise<Cla
             defaultConfirmationCount: 1,
         },
     });
-    if (((await tezos.rpc.getChainId()) === MAINNET_CHAIN) !== (NETWORK === "mainnet")) {
-        throw new Error(`NEXT_PUBLIC_TEZOS_NETWORK is ${NETWORK} and the node is not`);
-    }
     await agentTurns.forCards(() => ensureRevealed(tezos, signer));
     const chain = await cardChain(tezos, STAMP_CARD_CONTRACT);
     const agent = await signer.publicKeyHash();
@@ -508,8 +504,8 @@ export function startCardMinter(
         let lastClaimAt = Date.now();
         while (!stopping()) {
             try {
-                // Signed in from the start, so a wrong key or network shows
-                // on the day it is set and not on the day it is needed.
+                // Signed in from the start, so a wrong key shows on the
+                // day it is set and not on the day it is needed.
                 deps ??= await connect(sk, log);
                 const early = opensAt - Date.now();
                 if (early > 0) {

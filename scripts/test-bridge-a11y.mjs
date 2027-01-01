@@ -1,7 +1,7 @@
 /**
  * Responsive layout, keyboard/interactive, and axe-core WCAG 2.2 AA audit
  * for The Bridge (/bridge/*), Genuary doc routes, the Genuary stamp card and
- * theater, and Studio's Bridge tour.
+ * theater, and Studio's Bridge tour and parameter fields.
  *
  * Run against an existing `npm run build`:
  *   npm run test:bridge-a11y
@@ -336,6 +336,8 @@ try {
         for (const [w, h] of viewports) {
             for (const theme of ["dark", "light"]) {
                 for (const path of [
+                    "/genuary",
+                    "/genuary/draw/1",
                     "/genuary/stamps",
                     EMPTY_CARD,
                     "/genuary/theater",
@@ -350,6 +352,21 @@ try {
                     }
                 }
             }
+        }
+
+        // Any of the 31 themes can be today's, and no word of one may be cut off on a phone.
+        const themes = JSON.parse(readFileSync("src/lib/genuary-themes.json", "utf8")).days;
+        for (const w of [320, 390]) {
+            await openPage("/genuary", w, 700, "light", 2000);
+            const cut = await cdp.eval(`(() => {
+                const h1 = document.querySelector('main h1');
+                if (!h1) return ['no heading'];
+                return ${JSON.stringify(themes.map((t) => t.title))}.filter((title) => {
+                    h1.textContent = title;
+                    return h1.scrollWidth > h1.clientWidth;
+                });
+            })()`);
+            if (cut.length > 0) violations.push(`THEME cut off at ${w}: ${cut.join(", ")}`);
         }
 
         // 2. Verify /bridge/glossary 10 rows ("Learn it in Step N") and anchor scroll clearance
@@ -1098,6 +1115,130 @@ try {
                     `STUDIO BANNER/BUTTON failed: ${JSON.stringify({ ...bannerAndButtonCheck, staysDismissed })}`,
                 );
             }
+
+            // A parameter field can be cleared and retyped: the row stays, keeps
+            // focus and says what is wrong, and the draft keeps its declaration.
+            const clickText = (text) =>
+                cdp.eval(`(async () => {
+                    const all = [...document.querySelectorAll('button')].filter(b => b.offsetParent);
+                    all.find(b => b.textContent?.trim().startsWith('${text}'))?.click();
+                    await new Promise(r => setTimeout(r, 250));
+                })()`);
+            const lastRow = `[...document.querySelectorAll('[role="group"][aria-describedby^="param-"]')].at(-1)`;
+            const fieldIn = (label) =>
+                `[...${lastRow}.querySelectorAll('label')].find(l => l.querySelector('span')?.textContent === '${label}')?.querySelector('input')`;
+            const press = async (key, code) => {
+                for (const type of ["keyDown", "keyUp"])
+                    await cdp.send("Input.dispatchKeyEvent", {
+                        type,
+                        key,
+                        code: key,
+                        windowsVirtualKeyCode: code,
+                    });
+                await new Promise((r) => setTimeout(r, 120));
+            };
+            // What the panel shows, beside what the draft declares (the tab's count).
+            const paramState = (label) =>
+                cdp.eval(`(() => {
+                    const input = ${fieldIn(label)};
+                    return {
+                        value: input?.value ?? null,
+                        focused: Boolean(input) && document.activeElement === input,
+                        rows: document.querySelectorAll('[role="group"][aria-describedby^="param-"]').length,
+                        declared: Number([...document.querySelectorAll('nav[aria-label="Workspace panels"] button')].find(b => b.textContent.startsWith('Parameters')).textContent.replace(/\\D/g, '')),
+                        error: ${lastRow}?.querySelector('[data-param-errors]')?.textContent ?? '',
+                    };
+                })()`);
+            const retype = async (label, text) => {
+                await cdp.eval(`(() => { const i = ${fieldIn(label)}; i.focus(); i.select(); })()`);
+                await press("Backspace", 8);
+                const cleared = await paramState(label);
+                for (const char of text) await cdp.send("Input.insertText", { text: char });
+                await new Promise((r) => setTimeout(r, 120));
+                return { cleared, typed: await paramState(label) };
+            };
+
+            await clickText("Parameters");
+            await clickText("Add parameter");
+            await clickText("Add parameter");
+            const total = (await paramState("Max")).rows;
+            const fieldRuns = [
+                ["Max", "30"],
+                ["Min", "-5.5"],
+                ["Step", "0.05"],
+                ["Default", "0.25"],
+                ["Name in code", "line_scale"],
+                ["Label", "Line scale"],
+            ];
+            for (const [label, text] of fieldRuns) {
+                const { cleared, typed } = await retype(label, text);
+                const ok =
+                    cleared.value === "" &&
+                    cleared.error !== "" &&
+                    typed.value === text &&
+                    typed.error === "" &&
+                    [cleared, typed].every(
+                        (s) => s.focused && s.rows === total && s.declared === total,
+                    );
+                console.log(`studio parameter ${label}:`, JSON.stringify({ ok, cleared, typed }));
+                if (!ok)
+                    violations.push(
+                        `STUDIO PARAMETER ${label} failed: ${JSON.stringify({ cleared, typed })}`,
+                    );
+            }
+
+            await cdp.eval(`(() => {
+                const select = ${lastRow}.querySelector('select');
+                select.value = 'select';
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            })()`);
+            const choice = await retype("Options, comma separated", "red, dark blue, ");
+            if (
+                !choice.cleared.error ||
+                choice.typed.value !== "red, dark blue, " ||
+                choice.typed.error ||
+                choice.typed.rows !== total
+            )
+                violations.push(`STUDIO PARAMETER options failed: ${JSON.stringify(choice)}`);
+
+            // Half-edited, Publish lands on the message and opens nothing.
+            await cdp.eval(`(() => {
+                const select = ${lastRow}.querySelector('select');
+                select.value = 'number';
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            })()`);
+            await retype("Max", "");
+            for (const [w, h, theme] of [
+                [1440, 900, "dark"],
+                [390, 844, "light"],
+            ]) {
+                await setViewportAndTheme(w, h, theme);
+                await cdp.eval(
+                    `document.documentElement.classList.replace('${theme === "dark" ? "light" : "dark"}', '${theme}')`,
+                );
+                await new Promise((r) => setTimeout(r, 400));
+                await auditCurrent(`Studio parameter mid-edit ${w}x${h} ${theme}`);
+                await captureShot(`studio-parameter-mid-edit-${w}-${theme}.png`);
+            }
+            await clickText("Seeds");
+            await clickText("Publish");
+            const publishHeld = await cdp.eval(`({
+                dialog: Boolean(document.querySelector('#preflight-title')),
+                onMessage: document.activeElement?.hasAttribute('data-param-errors') ?? false,
+            })`);
+            await retype("Max", "1");
+            await clickText("Publish");
+            const publishOpens = await cdp.eval(
+                `Boolean(document.querySelector('#preflight-title'))`,
+            );
+            console.log(
+                "studio publish mid-edit:",
+                JSON.stringify({ ...publishHeld, publishOpens }),
+            );
+            if (publishHeld.dialog || !publishHeld.onMessage || !publishOpens)
+                violations.push(
+                    `STUDIO PUBLISH MID-EDIT failed: ${JSON.stringify({ ...publishHeld, publishOpens })}`,
+                );
         }
 
         // 12. Verify /bridge/done OG image returns HTTP 200
