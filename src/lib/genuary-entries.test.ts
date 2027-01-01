@@ -103,7 +103,11 @@ const unnamed = (entries: readonly Entry[]) => entries.map((e) => ({ ...e, name:
 
 async function run() {
     Object.assign(CONTRACTS, { router: ROUTER });
-    const [site, cache] = await Promise.all([import("./genuary-chain"), import("./cache")]);
+    const [site, cache, { theaterPlaylist }] = await Promise.all([
+        import("./genuary-chain"),
+        import("./cache"),
+        import("./genuary-playlist"),
+    ]);
     let chain = new MadeUpTzkt([], 0);
     globalThis.fetch = (input, init) => chain.fetch(input, init);
 
@@ -179,6 +183,29 @@ async function run() {
             assert.deepEqual([card.address, card.name, card.coverUrl], [address, name, coverUrl]);
             assert.ok(card.artists?.length && card.paused, name);
         }
+    });
+
+    await test("a paused piece is off show until its artist resumes it, and still an entry", async () => {
+        const month = madeUpMonth(40, 6);
+        for (const [i, g] of month.entries()) g.paused = i % 2 === 0;
+        const isPaused = new Map(month.map((g) => [g.address, g.paused]));
+        await begin(month, 33);
+        const { entries } = await site.fetchGenuaryEntries();
+        assert.ok(entries.some((e) => isPaused.get(e.address)));
+        const open = entries.flatMap((e) => (isPaused.get(e.address) ? [] : [e.address]));
+        assert.deepEqual(
+            site.onShow(entries).map((e) => e.address),
+            open,
+        );
+        const inTheater = async (opts?: { hidden: boolean }) =>
+            (await theaterPlaylist(opts)).map((e) => e.address);
+        const all = entries.map((e) => e.address);
+        assert.deepEqual(await inTheater(), open);
+        assert.deepEqual(await inTheater({ hidden: true }), all, "the jury has every entry");
+
+        for (const g of month) g.paused = false;
+        await begin(month, 33);
+        assert.deepEqual(await inTheater(), all);
     });
 
     await test("a new entry is in the next scan, and a day's close fixes it as it stood", async () => {

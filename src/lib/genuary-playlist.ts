@@ -1,5 +1,5 @@
-/** Server read behind `/genuary/theater`: every revealed entry, newest first. */
-import { fetchGenuaryEntries } from "./genuary-chain";
+/** Server read behind `/genuary/theater`: every revealed entry on show, newest first. */
+import { fetchGenuaryEntries, onShow } from "./genuary-chain";
 import {
     getGenuaryNow,
     getRevealedPrompts,
@@ -10,7 +10,12 @@ import type { TheaterEntry } from "./genuary-theater";
 import { resolveNames } from "./identity";
 import { shortAddress } from "./utils";
 
-export async function theaterPlaylist(): Promise<TheaterEntry[]> {
+/** `hidden` adds the entries their artists have paused, for the jury. */
+export async function theaterPlaylist({
+    hidden = false,
+}: {
+    readonly hidden?: boolean;
+} = {}): Promise<TheaterEntry[]> {
     const now = getGenuaryNow();
     const maxDay = revealedThroughDay(now);
     if (maxDay === 0) return [];
@@ -21,7 +26,9 @@ export async function theaterPlaylist(): Promise<TheaterEntry[]> {
     if (snapshot.partial && snapshot.entries.length === 0) {
         throw new Error("the entries are out of reach");
     }
-    const entries = snapshot.entries.filter((e) => e.day <= maxDay);
+    const entries = (hidden ? snapshot.entries : onShow(snapshot.entries)).filter(
+        (e) => e.day <= maxDay,
+    );
     const names = await resolveNames(entries.flatMap((e) => e.creators)).catch(
         () => new Map<string, string>(),
     );

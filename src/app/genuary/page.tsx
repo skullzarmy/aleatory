@@ -36,7 +36,7 @@ import {
     isGlobeSectionVisible,
     type GenuaryAwardId,
 } from "@/lib/genuary";
-import { fetchGenuaryEntries, type GenuaryChainEntry } from "@/lib/genuary-chain";
+import { fetchGenuaryEntries, onShow, type GenuaryChainEntry } from "@/lib/genuary-chain";
 import { getCachedCupStandings } from "@/lib/genuary-cup-chain";
 import { activeCupWinner } from "@/lib/genuary-cup-core.mjs";
 import { pickedGenerators } from "@/lib/genuary-jury-core";
@@ -223,11 +223,13 @@ export default async function GenuaryPage({
     const defaultDay = todayDay ?? GENUARY_DAYS;
     const selectedDay = parseRequestedDay(rawDay, defaultDay, maxRevealed);
 
+    // A winner keeps its name and its card whether or not it is on show.
+    const entryByAddress = new Map(snapshot.entries.map((e) => [e.address, e]));
+
     // Group entries by counted UTC seal day.
+    const shown = onShow(snapshot.entries);
     const entriesByDay = new Map<number, GenuaryChainEntry[]>();
-    const entryByAddress = new Map<string, GenuaryChainEntry>();
-    for (const entry of snapshot.entries) {
-        entryByAddress.set(entry.address, entry);
+    for (const entry of shown) {
         if (entry.day > maxRevealed) continue;
         const list = entriesByDay.get(entry.day) ?? [];
         list.push(entry);
@@ -331,7 +333,7 @@ export default async function GenuaryPage({
                         )}
                     </div>
                     <span className="flex flex-wrap gap-x-5 gap-y-1">
-                        {snapshot.entries.length > 0 && (
+                        {shown.length > 0 && (
                             <Link
                                 href="/genuary/theater"
                                 className="text-sm font-medium text-genuary underline underline-offset-4 hover:opacity-80"
@@ -513,11 +515,11 @@ export default async function GenuaryPage({
             <div className="pb-16 sm:pb-20">
                 {storeUnavailable && <EventStoreUnavailableNotice />}
                 <GenuaryClosing
-                    entries={snapshot.entries}
+                    entries={shown}
                     totals={
                         entriesUnread || !cupState || isCupUnread(cupState)
                             ? null
-                            : monthTotals(snapshot.entries, cupState.data)
+                            : monthTotals(shown, cupState.data)
                     }
                 />
                 <Chapter>

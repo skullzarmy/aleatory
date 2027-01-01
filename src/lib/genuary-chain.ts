@@ -444,7 +444,7 @@ export async function fetchGenuaryEntries({
         ),
     ]);
 
-    // Paused pieces too: a sale is the artist's to pause, and the piece is still an entry.
+    // Paused pieces too: each is still an entry, and `onShow` is what hides it.
     const catalog = await within(Date.now() + CATALOG_MS, () =>
         fetchAllGenerators({ paused: true, sealed: true }),
     ).catch((): GeneratorSummary[] => []);
@@ -456,6 +456,15 @@ export async function fetchGenuaryEntries({
         summaryByAddr,
         windowStartIso,
     );
+}
+
+/**
+ * The entries the public showing has. Pausing its sale is how an artist hides a
+ * piece, here as in the catalog, and it is still an entry for everything that
+ * counts one. A pause that could not be read shows the piece.
+ */
+export function onShow(entries: readonly GenuaryChainEntry[]): GenuaryChainEntry[] {
+    return entries.filter((e) => !e.generatorSummary.paused);
 }
 
 /** An entry read on its own, moments after it was published, and the head it was read at. */
