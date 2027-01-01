@@ -43,8 +43,10 @@ export function ArtifactFrame({
     onRandomize?: () => void;
 }) {
     const runnable = Boolean(code && seed);
-    /** True once the published image has actually arrived. */
-    const [ready, setReady] = useState(false);
+    /** The image that has arrived. A cached one loads before React does and
+     *  sends no second event, so nothing may clear this on mount. */
+    const [loadedUrl, setLoadedUrl] = useState<string>();
+    const ready = Boolean(imageUrl) && loadedUrl === imageUrl;
     const [runningOwn, setRunningOwn] = useState(false);
     const [runKey, setRunKey] = useState(0);
     const running = runnable && (runningProp ?? runningOwn);
@@ -58,7 +60,6 @@ export function ArtifactFrame({
     const [attempt, setAttempt] = useState(0);
     const timer = useRef(0);
     useEffect(() => {
-        setReady(false);
         setAttempt(0);
     }, [imageUrl]);
     useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -74,7 +75,7 @@ export function ArtifactFrame({
     useLayoutEffect(() => {
         const img = imgRef.current;
         if (!img?.complete) return;
-        if (img.naturalWidth > 0) setReady(true);
+        if (img.naturalWidth > 0) setLoadedUrl(imageUrl);
         else retry();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [imageUrl, attempt]);
@@ -139,7 +140,7 @@ export function ArtifactFrame({
                         ref={imgRef}
                         src={imageUrl}
                         alt={name}
-                        onLoad={() => setReady(true)}
+                        onLoad={() => setLoadedUrl(imageUrl)}
                         onError={retry}
                         className={`absolute inset-0 h-full w-full object-contain transition-opacity duration-200 ${
                             ready ? "opacity-100" : "pointer-events-none opacity-0"
