@@ -121,7 +121,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ add
                 </div>
 
                 <div style={{ fontSize: 22, color: "#a1a1aa" }}>
-                    {BRAND.name} · Fully on-chain on Tezos
+                    {`${BRAND.name} · Fully on-chain on Tezos`}
                 </div>
             </div>
 
